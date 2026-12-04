@@ -70,7 +70,7 @@ function renderDescription(description: string): {
           inner,
         );
       if (match)
-        return (Number(match[1]) * MILES_TO_KM).toFixed(Number(match[2]));
+        return (Number(match[1]) * MILES_TO_KM).toFixed(Math.max(1, Number(match[2])));
       unknown = true;
       return full;
     },
@@ -78,27 +78,19 @@ function renderDescription(description: string): {
   return { text, unknown };
 }
 
-/** Build a fixed daily schedule, ending on raceDate; rest days retain their offsets. */
-export function parseExplPlan(
+/** Convert source workout facts to a fixed schedule without generating IDs or dates. */
+export function buildExplPlan(
   data: unknown,
   title: string,
   sourceFile: string,
-  raceDate: string,
+  id: string,
   dateAnchor: "race" | "final" = "race",
-): { plan: PlanDefinition; enrollment: Enrollment } {
-  const race = safeDay(raceDate);
-  if (race === undefined)
-    throw new Error("Choose a valid race date between 1900 and 2200.");
+): PlanDefinition {
   if (!filename(sourceFile) || sourceFile === "plans.json")
     throw new Error("Choose a valid EXPL plan.");
   if (typeof title !== "string" || !title.trim() || title.trim().length > 300)
     throw new Error("Give the plan a valid title.");
-  if (
-    !object(data) ||
-    !Array.isArray(data.workouts) ||
-    data.workouts.length < 1 ||
-    data.workouts.length > 728
-  )
+  if (!object(data) || !Array.isArray(data.workouts) || data.workouts.length < 1 || data.workouts.length > 728)
     throw new Error("The EXPL plan has an unsupported number of days.");
   if (dateAnchor !== "race" && dateAnchor !== "final")
     throw new Error("Choose a valid date anchor.");
@@ -116,11 +108,6 @@ export function parseExplPlan(
     -1,
   );
   const goalMatched = dateAnchor === "race" && goalIndex >= 0;
-  const anchorIndex = goalMatched ? goalIndex : data.workouts.length - 1;
-  const start = race - anchorIndex * 86_400_000;
-  const startDate = new Date(start).toISOString().slice(0, 10);
-  if (safeDay(startDate) === undefined)
-    throw new Error("The plan start date is outside the supported range.");
   let hasUnknown = false;
   const counts = new Map<number, number>();
   const sessions: (PlanTemplate & { dayOffset: number })[] = [];
@@ -139,7 +126,7 @@ export function parseExplPlan(
     const description = item.description.trim();
     if (
       item.totalDistance === 0 &&
-      /^rest(?:\s+or\s+cross[- ]training)?[.! ]*$/i.test(description)
+      /^(?:rest(?:\s+or\s+cross[- ]train(?:ing)?)?|off:\s*crosstrain\s*\/\s*strength\s+ok)[.! ]*$/i.test(description)
     )
       return;
     const rendered = renderDescription(description);
@@ -166,7 +153,6 @@ export function parseExplPlan(
   });
   if (!sessions.length)
     throw new Error("This EXPL plan contains no training sessions.");
-  const id = `personal-expl-${crypto.randomUUID()}`;
   const plan: PlanDefinition & { calendarMode: "fixed"; totalDays: number } = {
     id,
     sport: "run",
@@ -185,18 +171,31 @@ export function parseExplPlan(
     mode: "embedded",
     calendarMode: "fixed",
     totalDays: data.workouts.length,
+    ...(goalIndex >= 0 ? { goalDayOffset: goalIndex } : {}),
     sessions,
   };
-  return {
-    plan,
-    enrollment: {
-      id: crypto.randomUUID(),
-      planId: id,
-      startDate,
-      trainingDays: [],
-      createdAt: new Date().toISOString(),
-    },
-  };
+  return plan;
+}
+
+/** Build a personal fixed schedule and anchor its date. */
+export function parseExplPlan(
+  data: unknown,
+  title: string,
+  sourceFile: string,
+  raceDate: string,
+  dateAnchor: "race" | "final" = "race",
+): { plan: PlanDefinition; enrollment: Enrollment } {
+  const race = safeDay(raceDate);
+  if (race === undefined)
+    throw new Error("Choose a valid race date between 1900 and 2200.");
+  const id = `personal-expl-${crypto.randomUUID()}`;
+  const plan = buildExplPlan(data, title, sourceFile, id, dateAnchor);
+  const anchorIndex = dateAnchor === "race" && plan.goalDayOffset !== undefined
+    ? plan.goalDayOffset : plan.totalDays! - 1;
+  const startDate = new Date(race - anchorIndex * 86_400_000).toISOString().slice(0, 10);
+  if (safeDay(startDate) === undefined)
+    throw new Error("The plan start date is outside the supported range.");
+  return { plan, enrollment: { id: crypto.randomUUID(), planId: id, startDate, trainingDays: [], createdAt: new Date().toISOString() } };
 }
 export async function importExplPlan(
   file: string,

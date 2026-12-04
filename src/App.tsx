@@ -40,6 +40,7 @@ import { runningCatalog } from "./data/running-catalog";
 import {
   buildSchedule,
   createEnrollment,
+  planStartDate,
   validateEnrollment,
 } from "./lib/planner";
 import {
@@ -53,7 +54,6 @@ import { importHealthFile } from "./lib/health";
 import { weeklySeries, compareBenchmarks, formatPace } from "./lib/analytics";
 import { parsePersonalPlanCsv, personalPlanTemplate } from "./lib/personalPlan";
 import { addDays, dateKey, demoState, monday } from "./lib/demo";
-import ExplImport from "./components/ExplImport";
 import {
   AthleticArt,
   Empty,
@@ -79,7 +79,6 @@ type Dialog =
   | { kind: "profile" }
   | { kind: "checkin"; date?: string }
   | { kind: "personal" }
-  | { kind: "expl" }
   | { kind: "delete" }
   | null;
 const today = dateKey(new Date());
@@ -125,6 +124,7 @@ function App() {
   const [error, setError] = useState("");
   const [sportFilter, setSportFilter] = useState<Sport | "all">("all");
   const [librarySport, setLibrarySport] = useState<Sport | "all">("all");
+  const [planSearch, setPlanSearch] = useState("");
   const [importProgress, setImportProgress] = useState<number | null>(null);
   const [importMessage, setImportMessage] = useState("");
   const importAbort = useRef<AbortController | null>(null);
@@ -136,8 +136,16 @@ function App() {
     () => [...plans, ...(state.personalPlans ?? [])],
     [state.personalPlans],
   );
-  const libraryPlans = allPlans
-    .filter((p) => librarySport === "all" || p.sport === librarySport)
+  const libraryPlans = plans
+    .filter(
+      (p) =>
+        p.mode === "embedded" &&
+        (librarySport === "all" || p.sport === librarySport),
+    )
+    .filter((p) => {
+      const text = `${p.id} ${p.title} ${p.provider} ${p.summary}`.toLowerCase();
+      return planSearch.toLowerCase().trim().split(/\s+/).every((word) => text.includes(word));
+    })
     .sort((a, b) => {
       const rank = (p: PlanDefinition) =>
         p.id === "swimathon-400"
@@ -759,7 +767,7 @@ function App() {
                                 {p.provider} · Started {prettyDate(e.startDate)}
                                 {e.trainingDays.length
                                   ? ` · Original days: ${e.trainingDays.map((d) => dayNames[d]).join(", ")}`
-                                  : " · Imported calendar"}
+                                  : " · Source calendar"}
                               </p>
                               <span className="tiny muted">
                                 {done} of {ss.length} sessions marked done ·
@@ -782,7 +790,7 @@ function App() {
                               <Settings2 size={16} /> Change weekly days
                             </button>
                             <SourceLink href={p.sourceUrl}>
-                              Source guide
+                              Source reference
                             </SourceLink>
                             <button
                               className="icon-button"
@@ -830,41 +838,14 @@ function App() {
                       <p className="eyebrow">A GOOD PLACE TO BEGIN</p>
                       <h1>Find your next chapter.</h1>
                       <p>
-                        Real programmes. Original sources. A schedule that works
-                        for you.
+                        Choose a built-in plan. Every scheduled workout is here
+                        in the app.
                       </p>
                     </div>
-                    <button
-                      className="button secondary"
-                      onClick={() => setDialog({ kind: "personal" })}
-                    >
-                      <FileUp size={16} /> Import a schedule
-                    </button>
                   </div>
-                  {librarySport === "all" || librarySport === "run" ? (
-                    <div className="expl-callout">
-                      <div>
-                        <span className="mini-overline">
-                          YOUR NEXT START LINE
-                        </span>
-                        <h2>Bring your EXPL.SPACE plan with you.</h2>
-                        <p>
-                          Import a published schedule directly and align it to
-                          your race date. Browse Pfitzinger, Hansons, Higdon and
-                          more.
-                        </p>
-                      </div>
-                      <button
-                        className="button primary"
-                        onClick={() => setDialog({ kind: "expl" })}
-                      >
-                        <Download size={16} /> Import from EXPL.SPACE
-                      </button>
-                    </div>
-                  ) : null}
                   <div className="library-intro">
                     <span className="mini-overline">THE STARTING LINE</span>
-                    <h2>Three sports. Many ways forward.</h2>
+                    <h2>Ready to train.</h2>
                     <p>
                       These are separate published programmes. Combining them is
                       your scheduling choice, and may exceed your time budget.
@@ -894,13 +875,26 @@ function App() {
                       <p>
                         The indoor plans below are made for a trainer. Choose by
                         weekly time and starting ability; some include hard
-                        intervals and rides up to 100 minutes. Full workout
-                        steps run in the linked provider. Trainkit schedules
-                        your rides and tracks your logs; it does not control
+                        intervals. Warm-ups, sets, recoveries and cool-downs are
+                        available in each workout. Trainkit does not control
                         your trainer.
                       </p>
                     </div>
                   ) : null}
+                  <label className="search-field library-search">
+                    <span className="sr-only">Search built-in plans</span>
+                    <input
+                      type="search"
+                      placeholder="Search plans, coaches or distances…"
+                      value={planSearch}
+                      onChange={(e) => setPlanSearch(e.target.value)}
+                    />
+                  </label>
+                  <p className="tiny muted">
+                    {libraryPlans.length} ready-to-use{" "}
+                    {libraryPlans.length === 1 ? "plan" : "plans"}. Choose one
+                    to preview its workouts and start.
+                  </p>
                   <div className="plan-grid">
                     {libraryPlans.map((p) => (
                       <PlanCard
@@ -910,105 +904,118 @@ function App() {
                       />
                     ))}
                   </div>
+                  {!libraryPlans.length ? (
+                    <p className="empty">
+                      No built-in plans match. Try another coach or clear the
+                      search.
+                    </p>
+                  ) : null}
                   {librarySport === "all" || librarySport === "run" ? (
                     <section className="running-directory">
-                      <SectionHeading
-                        title="The running bookshelf"
-                        subtitle="From first steps to 100 miles. Find a guide for where you want to go."
-                      />
-                      <div className="catalog-tools">
-                        <label className="search-field">
-                          <span className="sr-only">Search running guides</span>
-                          <input
-                            type="search"
-                            placeholder="Search by plan, coach or author…"
-                            value={catalogSearch}
-                            onChange={(e) => setCatalogSearch(e.target.value)}
-                          />
-                        </label>
-                        <label>
-                          <span className="sr-only">Filter by distance</span>
-                          <select
-                            value={distance}
-                            onChange={(e) => setDistance(e.target.value)}
-                          >
-                            {[
-                              "All distances",
-                              "C25K",
-                              "5K",
-                              "10K",
-                              "Half",
-                              "Marathon",
-                              "50K",
-                              "50mi",
-                              "100K",
-                              "100mi",
-                            ].map((d) => (
-                              <option key={d}>{d}</option>
-                            ))}
-                          </select>
-                        </label>
-                      </div>
-                      <p className="tiny muted">
-                        A curated directory, not an exhaustive list. Books and
-                        paid plans open at their original source; their workouts
-                        are not bundled here.
-                      </p>
-                      <div className="catalog-list">
-                        {filteredCatalog.map((g) => (
-                          <article className="catalog-entry" key={g.id}>
-                            <div className="catalog-number">
-                              <SportIcon sport="run" size={22} />
-                            </div>
-                            <div className="catalog-main">
-                              <div className="catalog-tags">
-                                <span>
-                                  {g.access === "book"
-                                    ? "BOOK"
-                                    : g.access === "paid"
-                                      ? "PAID GUIDE"
-                                      : "FREE GUIDE"}
-                                </span>
-                                <span>{g.distances.join(" / ")}</span>
+                      <details className="reference-books">
+                        <summary>
+                          Books and external references ·{" "}
+                          {runningCatalog.length}
+                        </summary>
+                        <SectionHeading
+                          title="The running bookshelf"
+                          subtitle="From first steps to 100 miles. Find a guide for where you want to go."
+                        />
+                        <div className="catalog-tools">
+                          <label className="search-field">
+                            <span className="sr-only">
+                              Search running guides
+                            </span>
+                            <input
+                              type="search"
+                              placeholder="Search by plan, coach or author…"
+                              value={catalogSearch}
+                              onChange={(e) => setCatalogSearch(e.target.value)}
+                            />
+                          </label>
+                          <label>
+                            <span className="sr-only">Filter by distance</span>
+                            <select
+                              value={distance}
+                              onChange={(e) => setDistance(e.target.value)}
+                            >
+                              {[
+                                "All distances",
+                                "C25K",
+                                "5K",
+                                "10K",
+                                "Half",
+                                "Marathon",
+                                "50K",
+                                "50mi",
+                                "100K",
+                                "100mi",
+                              ].map((d) => (
+                                <option key={d}>{d}</option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+                        <p className="tiny muted">
+                          A curated directory, not an exhaustive list. Books and
+                          paid plans open at their original source; their
+                          workouts are not bundled here.
+                        </p>
+                        <div className="catalog-list">
+                          {filteredCatalog.map((g) => (
+                            <article className="catalog-entry" key={g.id}>
+                              <div className="catalog-number">
+                                <SportIcon sport="run" size={22} />
                               </div>
-                              <h3>{g.title}</h3>
-                              <p className="catalog-author">
-                                {g.author} · {g.level}
-                              </p>
-                              <p>{g.description}</p>
-                              <span className="tiny muted">
-                                {g.weeks ? `${g.weeks} · ` : ""}
-                                {g.commitment}
-                              </span>
-                            </div>
-                            <SourceLink href={g.sourceUrl}>
-                              View source
-                            </SourceLink>
-                          </article>
-                        ))}
-                      </div>
-                      {!filteredCatalog.length ? (
-                        <p className="empty">
-                          No guides match this search. Try another distance or
-                          author.
-                        </p>
-                      ) : null}
-                      <div className="info-strip">
-                        <Library size={20} />
-                        <p>
-                          Already own a plan? Import a CSV of your own schedule
-                          to put it on your calendar. Only add workouts you have
-                          the right to use.
-                        </p>
-                        <button
-                          className="text-button"
-                          onClick={() => setDialog({ kind: "personal" })}
-                        >
-                          Import schedule <ArrowRight size={15} />
-                        </button>
-                      </div>
+                              <div className="catalog-main">
+                                <div className="catalog-tags">
+                                  <span>
+                                    {g.access === "book"
+                                      ? "BOOK"
+                                      : g.access === "paid"
+                                        ? "PAID GUIDE"
+                                        : "FREE GUIDE"}
+                                  </span>
+                                  <span>{g.distances.join(" / ")}</span>
+                                </div>
+                                <h3>{g.title}</h3>
+                                <p className="catalog-author">
+                                  {g.author} · {g.level}
+                                </p>
+                                <p>{g.description}</p>
+                                <span className="tiny muted">
+                                  {g.weeks ? `${g.weeks} · ` : ""}
+                                  {g.commitment}
+                                </span>
+                              </div>
+                              <SourceLink href={g.sourceUrl}>
+                                View source
+                              </SourceLink>
+                            </article>
+                          ))}
+                        </div>
+                        {!filteredCatalog.length ? (
+                          <p className="empty">
+                            No guides match this search. Try another distance or
+                            author.
+                          </p>
+                        ) : null}
+                      </details>
                     </section>
                   ) : null}
+                  <details className="custom-plan-options">
+                    <summary>Advanced · add a custom schedule</summary>
+                    <p>
+                      For a schedule you already own. Built-in plans above are
+                      ready to use.
+                    </p>
+                    <button
+                      className="button secondary"
+                      onClick={() => setDialog({ kind: "personal" })}
+                    >
+                      <FileUp size={16} /> Add custom schedule
+                    </button>
+                  </details>
                 </>
               ) : null}
               {page === "recovery" ? (
@@ -1449,6 +1456,12 @@ function App() {
             onLog={() =>
               setDialog({ kind: "log", sport: dialog.session.sport })
             }
+            onChoosePlan={() => {
+              setDialog(null);
+              setLibrarySport(dialog.session.sport);
+              setPlanSearch("");
+              navigate("library");
+            }}
           />
         </Modal>
       ) : null}
@@ -1508,29 +1521,6 @@ function App() {
                 personalPlans: [...(s.personalPlans ?? []), p],
               }));
               setDialog({ kind: "enroll", plan: p });
-            }}
-          />
-        </Modal>
-      ) : null}
-      {dialog?.kind === "expl" ? (
-        <Modal
-          title="Import from EXPL.SPACE"
-          subtitle="Choose a real schedule and your race date. Workouts keep their source calendar spacing."
-          onClose={() => setDialog(null)}
-          wide
-        >
-          <ExplImport
-            onCancel={() => setDialog(null)}
-            onImport={(p, e) => {
-              update((s) => ({
-                ...s,
-                personalPlans: [...(s.personalPlans ?? []), p],
-                enrollments: [...s.enrollments, e],
-              }));
-              setWeek(monday(e.startDate));
-              setDialog(null);
-              navigate("plan");
-              setNotice("EXPL.SPACE schedule imported to your calendar.");
             }}
           />
         </Modal>
@@ -1726,7 +1716,7 @@ function PlanCard({
         <div className="row-between">
           <SportBadge sport={p.sport} />
           <span className="guide-label">
-            {p.mode === "guide" ? "SOURCE-LINKED GUIDE" : "BUILT-IN SCHEDULE"}
+            {p.mode === "guide" ? "LEGACY REFERENCE" : "IN-APP WORKOUTS"}
           </span>
         </div>
         <p className="plan-provider">{p.provider}</p>
@@ -1735,7 +1725,7 @@ function PlanCard({
         <div className="plan-facts">
           <span>
             <CalendarDays size={14} />
-            {p.weeks} weeks · {p.sessions.length} sessions
+            {p.weeks} {p.weeks === 1 ? "week" : "weeks"} · {p.sessions.length} sessions
           </span>
           <span>
             <Clock3 size={14} />
@@ -1768,7 +1758,7 @@ function PlanCard({
         </details>
         <div className="plan-card-actions">
           <button className="button primary" onClick={onAdd}>
-            Make a schedule <Plus size={16} />
+            Preview & start <Plus size={16} />
           </button>
           <SourceLink href={p.sourceUrl}>Source</SourceLink>
         </div>
@@ -2238,6 +2228,14 @@ function EnrollmentForm({
   customPlans?: PlanDefinition[];
   onSave: (date: string, days: number[]) => void;
 }) {
+  const fixed = plan.calendarMode === "fixed";
+  const defaultTarget = () => {
+    const end = addDays(today, plan.goalDayOffset ?? (plan.totalDays ?? 1) - 1);
+    return addDays(end, (7 - new Date(`${end}T12:00:00`).getDay()) % 7);
+  };
+  const [anchor, setAnchor] = useState<"start" | "race" | "final">(
+    fixed ? "race" : "start",
+  );
   const [days, setDays] = useState<number[]>(
     plan.calendarMode === "fixed"
       ? []
@@ -2251,25 +2249,110 @@ function EnrollmentForm({
               ? [2, 4, 0]
               : [1, 2, 3, 4, 5, 6, 0].slice(0, plan.sessionsPerWeek),
   );
-  const [start, setStart] = useState(today);
+  const [start, setStart] = useState(fixed ? defaultTarget : today);
+  const [previewWeek, setPreviewWeek] = useState(1);
   const [error, setError] = useState("");
+  let calculatedStart: string | undefined;
+  try {
+    calculatedStart = planStartDate(plan, start, anchor);
+  } catch {
+    // The date field can be temporarily empty while it is being edited.
+  }
   return (
     <form
       className="form"
       onSubmit={(e) => {
         e.preventDefault();
-        const err = validateEnrollment(plan.id, start, days, customPlans);
+        let firstDay: string;
+        try {
+          firstDay = planStartDate(plan, start, anchor);
+        } catch (error) {
+          setError(
+            error instanceof Error
+              ? error.message
+              : "Choose a valid plan date.",
+          );
+          return;
+        }
+        const err = validateEnrollment(plan.id, firstDay, days, customPlans);
         if (err) {
           setError(err);
           return;
         }
-        onSave(start, days);
+        onSave(firstDay, days);
       }}
     >
       <SportBadge sport={plan.sport} />
       <p className="muted">{plan.summary}</p>
+      <details className="plan-workout-preview">
+        <summary>Preview every workout</summary>
+        <label>
+          Preview week
+          <select
+            value={previewWeek}
+            onChange={(e) => setPreviewWeek(Number(e.target.value))}
+          >
+            {Array.from({ length: plan.weeks }, (_, i) => (
+              <option key={i} value={i + 1}>
+                Week {i + 1}
+              </option>
+            ))}
+          </select>
+        </label>
+        {plan.sessions
+          .filter((s) => s.week === previewWeek)
+          .map((s) => (
+            <article key={s.id}>
+              <h3>{s.title}</h3>
+              <p className="workout-prescription">{s.detail}</p>
+            </article>
+          ))}
+        {fixed ? (
+          <p className="tiny muted">
+            Unlisted days have no scheduled workout. Original gaps remain in
+            place.
+          </p>
+        ) : null}
+      </details>
+      {fixed ? (
+        <label>
+          Schedule by
+          <select
+            value={anchor}
+            onChange={(e) => {
+              const next = e.target.value as "start" | "race" | "final";
+              const firstDay = calculatedStart ?? today;
+              setAnchor(next);
+              setStart(
+                next === "start"
+                  ? firstDay
+                  : addDays(
+                      firstDay,
+                      next === "race"
+                        ? (plan.goalDayOffset ?? plan.totalDays! - 1)
+                        : plan.totalDays! - 1,
+                    ),
+              );
+            }}
+          >
+            <option value="race">
+              {plan.goalDayOffset !== undefined
+                ? "Goal race date"
+                : "Final programme date"}
+            </option>
+            <option value="start">Start date</option>
+            <option value="final">
+              Final day, including post-race recovery
+            </option>
+          </select>
+        </label>
+      ) : null}
       <label>
-        Plan start date
+        {anchor === "start"
+          ? "Plan start date"
+          : anchor === "race" && plan.goalDayOffset !== undefined
+            ? "Goal race date"
+            : "Final programme date"}
         <input
           type="date"
           value={start}
@@ -2277,6 +2360,12 @@ function EnrollmentForm({
           required
         />
       </label>
+      {fixed && calculatedStart ? (
+        <p className="tiny muted">
+          Your plan begins {prettyDate(calculatedStart, { month: "short", day: "numeric", year: "numeric" })} and keeps all {plan.totalDays} source days,
+          including recovery after the goal event when prescribed.
+        </p>
+      ) : null}
       {plan.calendarMode !== "fixed" ? (
         <fieldset>
           <legend>Days that work for you</legend>
@@ -2295,8 +2384,8 @@ function EnrollmentForm({
         </fieldset>
       ) : (
         <p className="tiny muted">
-          This imported plan keeps its original day offsets from your chosen
-          start date.
+          This plan keeps its original sequence and rest days. Weekly days
+          remain adjustable after starting.
         </p>
       )}
       <div className="info-strip">
@@ -2308,7 +2397,11 @@ function EnrollmentForm({
         </p>
       </div>
       <p className="tiny muted">{plan.prerequisite}</p>
-      <SourceLink href={plan.sourceUrl}>Read the original programme</SourceLink>
+      <details>
+        <summary>Source & plan notes</summary>
+        <p>{plan.sourceNote}</p>
+        <SourceLink href={plan.sourceUrl}>Source reference</SourceLink>
+      </details>
       {error ? (
         <p className="alert error" role="alert">
           {error}
@@ -2316,7 +2409,7 @@ function EnrollmentForm({
       ) : null}
       <div className="form-actions">
         <button className="button primary" type="submit">
-          Add to my calendar <ArrowRight size={17} />
+          Start plan <ArrowRight size={17} />
         </button>
       </div>
     </form>
@@ -2327,11 +2420,13 @@ function SessionForm({
   plan,
   onSave,
   onLog,
+  onChoosePlan,
 }: {
   session: ScheduledSession;
   plan?: PlanDefinition;
   onSave: (value: AppState["overrides"][string]) => void;
   onLog: () => void;
+  onChoosePlan: () => void;
 }) {
   const [date, setDate] = useState(s.date);
   const [duration, setDuration] = useState(
@@ -2363,11 +2458,20 @@ function SessionForm({
       </div>
       <div className="session-guidance">
         <h3>
-          {plan?.mode === "guide"
-            ? "Source-linked workout"
-            : "Original session guidance"}
+          {plan?.mode === "guide" ? "Older reference calendar" : "Your workout"}
         </h3>
-        <p>{s.detail}</p>
+        {plan?.mode === "guide" ? (
+          <div>
+            <p>
+              This older calendar does not include complete workout steps.
+              The library now offers plans with instructions inside Trainkit.
+            </p>
+            <button className="button secondary" type="button" onClick={onChoosePlan}>
+              Choose a complete plan <ArrowRight size={16} />
+            </button>
+          </div>
+        ) : null}
+        <p className="workout-prescription">{s.detail}</p>
         {s.distanceKm !== undefined ? (
           <p>
             <strong>
@@ -2375,10 +2479,13 @@ function SessionForm({
             </strong>
           </p>
         ) : null}
-        <SourceLink href={s.sourceUrl}>Open publisher workout</SourceLink>
-        {plan?.attribution ? (
-          <p className="tiny muted">{plan.attribution}</p>
-        ) : null}
+        <details>
+          <summary>Source & attribution</summary>
+          <SourceLink href={s.sourceUrl}>Source reference</SourceLink>
+          {plan?.attribution ? (
+            <p className="tiny muted">{plan.attribution}</p>
+          ) : null}
+        </details>
       </div>
       <div className="form-grid">
         <label>

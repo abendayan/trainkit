@@ -19,6 +19,16 @@ const data = {
 };
 afterEach(() => vi.unstubAllGlobals());
 describe("EXPL plans", () => {
+  it("keeps cross-training alternatives and optional off-days as recovery gaps", () => {
+    const { plan, enrollment } = parseExplPlan({ workouts: [
+      { description: "Rest or Cross-Train", totalDistance: 0 },
+      { description: "Off: Crosstrain / Strength OK", totalDistance: 0 },
+      { description: "Easy [[ 1 * multiplier|number:0 ]] [[ units ]]", totalDistance: 1 },
+    ] }, "Rest gaps", "test.json", "2027-03-03");
+    expect(plan.sessions).toHaveLength(1);
+    expect(plan.sessions[0]).toMatchObject({ dayOffset: 2, detail: "Easy 1.6 km" });
+    expect(buildSchedule([enrollment], {}, [plan]).map(s => s.date)).toEqual(["2027-03-03"]);
+  });
   it("preserves daily positions and ends on the race date without executing expressions", () => {
     const { plan, enrollment } = parseExplPlan(
       data,
@@ -33,7 +43,7 @@ describe("EXPL plans", () => {
       week: 1,
       sequence: 1,
       dayOffset: 1,
-      detail: "Easy 8 km",
+      detail: "Easy 8.0 km",
     });
     expect(plan.sessions[0].distanceKm).toBeCloseTo(8.04672);
     expect(plan.sessions[1].title).toMatch(/day total/i);

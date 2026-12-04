@@ -1,5 +1,9 @@
 import type { PlanDefinition, PlanTemplate } from "../types";
 import { additionalPlans } from "./indoor-and-beginner";
+import { explBuiltInPlans } from "./expl-builtins";
+import { completeSwimmingPlans } from "./complete-swimming";
+import { completeCyclingPlans } from "./complete-cycling";
+import { completeUltraPlans } from "./complete-ultra";
 
 const NHS =
   "https://www.nhs.uk/better-health/get-active/get-running-with-couch-to-5k/couch-to-5k-running-plan/";
@@ -103,7 +107,7 @@ const swimming: PlanTemplate[] = swimMetres.map((metres, i) => ({
       : SWIMMING,
 }));
 
-export const plans: PlanDefinition[] = [
+const sourcePlans: PlanDefinition[] = [
   {
     id: "nhs-c25k",
     sport: "run",
@@ -158,4 +162,16 @@ export const plans: PlanDefinition[] = [
     sessions: swimming,
   },
   ...additionalPlans,
+  ...explBuiltInPlans,
+];
+
+// Preserve IDs and template IDs so existing calendars gain the complete sets
+// without losing their dates, completion records or weekday adjustments.
+const completeReplacements = new Map(
+  completeSwimmingPlans.map((plan) => [plan.id, plan]),
+);
+export const plans: PlanDefinition[] = [
+  ...sourcePlans.map((plan) => completeReplacements.get(plan.id) ?? plan),
+  ...completeCyclingPlans,
+  ...completeUltraPlans,
 ];

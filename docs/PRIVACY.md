@@ -12,7 +12,9 @@ Importing a file is a deliberate local action. Trainkit does not send the file o
 
 ## Network requests
 
-The web app must be downloaded from its host, and a browser connection can expose ordinary network metadata to the hosting provider. EXPL plan import makes a GET request to Trainkit's `/api/expl` endpoint, which retrieves public plan JSON from the fixed origin `https://www.expl.space/resources/` using a validated plan filename. The request carries the selected filename, not health records, account credentials or an arbitrary URL. EXPL requests pass through Trainkit's hosting provider, so ordinary request metadata may appear in provider or deployment logs. No analytics service is configured in this app.
+The web app must be downloaded from its host, and a browser connection can expose ordinary network metadata to the hosting provider. The built-in EXPL schedules are bundled locally: browsing and starting them do not fetch plan JSON or transmit health data. The repository's optional maintenance updater retrieves public schedule JSON from `https://www.expl.space/resources/` to refresh the checked-in snapshot; that is a maintainer-initiated development task, not an in-app sync. No analytics service is configured in this app.
+
+The main library contains global plan definitions. Plan enrollments, calendar changes, imported CSV schedules and workout logs are saved in the current browser's IndexedDB. The browser does not send those selections or personal schedules to plan publishers.
 
 CSV schedule import is parsed locally in the browser. JSON backup is created locally and downloaded to your chosen location. If you put a backup in a cloud drive or share it, that storage or sharing service will handle the file under its own policies.
 

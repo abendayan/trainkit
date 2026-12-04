@@ -53,6 +53,7 @@ export interface PlanDefinition {
   sessions: PlanTemplate[];
   calendarMode?: "fixed";
   totalDays?: number;
+  goalDayOffset?: number;
 }
 export interface RunningGuide {
   id: string;

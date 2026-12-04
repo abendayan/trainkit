@@ -1,7 +1,25 @@
 import { describe, expect, it } from "vitest";
 import { plans } from "../data/plans";
-import { buildSchedule, createEnrollment, validateEnrollment } from "./planner";
+import { buildSchedule, createEnrollment, planStartDate, validateEnrollment } from "./planner";
 import type { PlanDefinition } from "../types";
+
+describe("built-in plan date anchors", () => {
+  const plan: PlanDefinition = {
+    ...plans[0], calendarMode: "fixed", totalDays: 14, goalDayOffset: 9,
+  };
+  it("aligns the goal while retaining the later recovery days", () => {
+    expect(planStartDate(plan, "2027-03-14", "race")).toBe("2027-03-05");
+    expect(planStartDate(plan, "2027-03-14", "final")).toBe("2027-03-01");
+    expect(planStartDate(plan, "2027-03-14", "start")).toBe("2027-03-14");
+    expect(planStartDate({ ...plan, goalDayOffset: undefined }, "2027-03-14", "race")).toBe("2027-03-01");
+  });
+  it("rejects invalid dates, unsupported anchors and date-range underflow", () => {
+    expect(() => planStartDate(plan, "2027-02-29", "start")).toThrow(/valid date/);
+    expect(() => planStartDate(plans[0], "2027-03-14", "race")).toThrow(/start date/);
+    expect(() => planStartDate(plan, "1900-01-01", "race")).toThrow(/range/);
+    expect(() => planStartDate({ ...plan, goalDayOffset: 14 }, "2027-03-14", "race")).toThrow(/invalid date anchor/);
+  });
+});
 
 describe("published programme data", () => {
   it("keeps the final cycling week’s fourth ride and unspecified 50km duration", () => {

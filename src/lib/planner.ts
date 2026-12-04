@@ -19,6 +19,31 @@ export function civilDay(value: string): number | null {
 export function dateString(stamp: number): string {
   return new Date(stamp).toISOString().slice(0, 10);
 }
+export type PlanDateAnchor = "start" | "race" | "final";
+export function planStartDate(
+  plan: PlanDefinition,
+  selectedDate: string,
+  anchor: PlanDateAnchor,
+): string {
+  const target = civilDay(selectedDate);
+  if (target === null)
+    throw new Error("Choose a valid date between 1900 and 2200.");
+  if (anchor === "start") return selectedDate;
+  if (plan.calendarMode !== "fixed" || !plan.totalDays)
+    throw new Error("This plan uses a start date and your chosen weekdays.");
+  const offset =
+    anchor === "race"
+      ? (plan.goalDayOffset ?? plan.totalDays - 1)
+      : plan.totalDays - 1;
+  if (!Number.isInteger(offset) || offset < 0 || offset >= plan.totalDays)
+    throw new Error("This plan has an invalid date anchor.");
+  const start = dateString(target - offset * DAY);
+  if (civilDay(start) === null)
+    throw new Error(
+      "The full plan would begin outside the supported date range.",
+    );
+  return start;
+}
 
 function planFor(
   id: string,
