@@ -1,6 +1,7 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import expl from "./api/expl.js";
+import sync from "./api/sync.js";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 export default defineConfig({
@@ -9,11 +10,17 @@ export default defineConfig({
     {
       name: "trainkit-local-plan-proxy",
       configureServer(server) {
+        server.middlewares.use("/api/sync", (req, res) => {
+          void sync(req, res);
+        });
         server.middlewares.use("/api/expl", (req, res) => {
           void expl(req, res);
         });
       },
       configurePreviewServer(server) {
+        server.middlewares.use("/api/sync", (req, res) => {
+          void sync(req, res);
+        });
         server.middlewares.use("/api/expl", (req, res) => {
           void expl(req, res);
         });

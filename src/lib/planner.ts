@@ -152,7 +152,7 @@ export function buildSchedule(
     let nextSkillDate = weekDates(start, 1, enrollment.trainingDays)[0];
     let activeSkillShown = false;
     for (const template of plan.sessions) {
-      const slot = `${template.week}:${plan.calendarMode === "fixed" ? template.dayOffset : template.sequence}`;
+      const slot = `${template.week}:${plan.calendarMode === "fixed" ? template.dayOffset : template.sequence}${plan.multiSport ? `:${template.sequence}` : ""}`;
       if (
         !Number.isInteger(template.week) ||
         template.week < 1 ||
@@ -214,7 +214,11 @@ export function buildSchedule(
       // A lesson booking never advances the learner. Keep the first unfinished
       // skill active until instructor-reviewed completion. Preserve any later
       // completed history if the learner reopens an earlier skill.
-      if (plan.progression === "skills" && activeSkillShown && status !== "done")
+      if (
+        plan.progression === "skills" &&
+        activeSkillShown &&
+        status !== "done"
+      )
         continue;
       const modified =
         (validDate !== undefined && validDate !== originalDate) ||
@@ -224,7 +228,7 @@ export function buildSchedule(
         id,
         enrollmentId: enrollment.id,
         templateId: template.id,
-        sport: plan.sport,
+        sport: template.sport ?? plan.sport,
         ...(plan.progression ? { progression: plan.progression } : {}),
         date: validDate ?? originalDate,
         status,

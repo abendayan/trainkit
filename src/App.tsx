@@ -68,6 +68,17 @@ import WeeklyDaysEditor from "./components/WeeklyDaysEditor";
 import Recovery from "./components/Recovery";
 import RecoveryCheckinForm from "./components/RecoveryCheckinForm";
 import { mergeRecoveryMetrics } from "./lib/recovery";
+import PlanningHub, { applyAlternatives } from "./features/planning";
+import PlanFit from "./features/planning/PlanFit";
+import InsightsHub, { includedWorkouts } from "./features/insights";
+import ConnectionsHub, {
+  useConnections,
+  clearSnapshots,
+  recordSnapshot,
+} from "./features/connections";
+import { clearSyncPairing } from "./features/connections/cloud";
+import AthleteHub from "./features/athlete";
+import { planContentId } from "./lib/planVersion";
 
 type Page = "today" | "plan" | "progress" | "recovery" | "library" | "data";
 type Dialog =
@@ -118,12 +129,17 @@ function App() {
   const [loaded, setLoaded] = useState(false);
   const [persistenceReady, setPersistenceReady] = useState(false);
   const [page, setPage] = useState<Page>("today");
+  const [planWorkspace, setPlanWorkspace] = useState<
+    "calendar" | "availability" | "athlete"
+  >("calendar");
+  const [toolkitSection, setToolkitSection] = useState("races");
   const [dialog, setDialog] = useState<Dialog>(null);
   const [week, setWeek] = useState(monday(today));
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [sportFilter, setSportFilter] = useState<Sport | "all">("all");
   const [librarySport, setLibrarySport] = useState<Sport | "all">("all");
+  const [libraryMulti, setLibraryMulti] = useState(false);
   const [planSearch, setPlanSearch] = useState("");
   const [importProgress, setImportProgress] = useState<number | null>(null);
   const [importMessage, setImportMessage] = useState("");
@@ -132,6 +148,19 @@ function App() {
   const [catalogSearch, setCatalogSearch] = useState("");
   const [distance, setDistance] = useState("All distances");
   const state = demo ?? real;
+  useConnections(
+    real,
+    setReal,
+    !loaded || !persistenceReady || !!demo,
+    setError,
+  );
+  const analysisState = useMemo(
+    () => ({
+      ...state,
+      workouts: includedWorkouts(state.workouts, state.insights),
+    }),
+    [state],
+  );
   const allPlans = useMemo(
     () => [...plans, ...(state.personalPlans ?? [])],
     [state.personalPlans],
@@ -140,27 +169,39 @@ function App() {
     .filter(
       (p) =>
         p.mode === "embedded" &&
-        (librarySport === "all" || p.sport === librarySport),
+        (libraryMulti
+          ? p.multiSport
+          : librarySport === "all" ||
+            (!p.multiSport && p.sport === librarySport)),
     )
     .filter((p) => {
-      const text = `${p.id} ${p.title} ${p.provider} ${p.summary}`.toLowerCase();
-      return planSearch.toLowerCase().trim().split(/\s+/).every((word) => text.includes(word));
+      const text =
+        `${p.id} ${p.title} ${p.provider} ${p.summary}`.toLowerCase();
+      return planSearch
+        .toLowerCase()
+        .trim()
+        .split(/\s+/)
+        .every((word) => text.includes(word));
     })
     .sort((a, b) => {
       const rank = (p: PlanDefinition) =>
         p.progression === "skills"
           ? -3
           : p.id === "swimathon-400"
-          ? -2
-          : p.id === "bc-sofa50" || p.id === "se-fitness"
-            ? 1
-            : 0;
+            ? -2
+            : p.id === "bc-sofa50" || p.id === "se-fitness"
+              ? 1
+              : 0;
       return rank(a) - rank(b);
     });
   const schedule = useMemo(
     () =>
-      buildSchedule(state.enrollments, state.overrides, state.personalPlans),
-    [state.enrollments, state.overrides, state.personalPlans],
+      applyAlternatives(
+        buildSchedule(state.enrollments, state.overrides, state.personalPlans),
+        state.planning,
+        state.personalPlans,
+      ),
+    [state.enrollments, state.overrides, state.personalPlans, state.planning],
   );
   const update = (fn: (s: AppState) => AppState) => {
     if (demo) setDemo((s) => fn(s!));
@@ -207,14 +248,23 @@ function App() {
   const weekSessions = schedule.filter(
     (s) => s.date >= week && s.date <= addDays(week, 6),
   );
-  const plannedMinutes = weekSessions
-    .filter((s) => s.status !== "skipped")
-    .reduce((n, s) => n + (s.durationMin ?? 0), 0);
+  const plannedMinutes =
+    weekSessions
+      .filter((s) => s.status !== "skipped")
+      .reduce((n, s) => n + (s.durationMin ?? 0), 0) +
+    (state.athlete?.strength ?? [])
+      .filter(
+        (s) =>
+          s.date >= week &&
+          s.date <= addDays(week, 6) &&
+          s.status !== "skipped",
+      )
+      .reduce((n, s) => n + s.durationMin, 0);
   const unknownMinutes = weekSessions.filter(
     (s) => s.status !== "skipped" && s.durationMin === undefined,
   ).length;
   const currentWeek = monday(today);
-  const recorded = state.workouts.filter(
+  const recorded = analysisState.workouts.filter(
     (w) => w.date >= currentWeek && w.date <= addDays(currentWeek, 6),
   );
   const next = schedule.find((s) => s.date >= today && s.status === "planned");
@@ -224,13 +274,25 @@ function App() {
     s: ScheduledSession,
     value: AppState["overrides"][string],
   ) =>
-    update((st) => ({
-      ...st,
-      overrides: {
-        ...st.overrides,
-        [s.id]: { ...st.overrides[s.id], ...value },
-      },
-    }));
+    update((st) => {
+      const alternatives = { ...st.planning?.alternatives };
+      const changedBlock =
+        !!s.substitutionSource &&
+        value.durationMin !== undefined &&
+        value.durationMin !== s.durationMin;
+      if (changedBlock) delete alternatives[s.id];
+      return {
+        ...st,
+        planning:
+          changedBlock && st.planning
+            ? { ...st.planning, alternatives }
+            : st.planning,
+        overrides: {
+          ...st.overrides,
+          [s.id]: { ...st.overrides[s.id], ...value },
+        },
+      };
+    });
   const navigate = (p: Page) => {
     setPage(p);
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -289,7 +351,17 @@ function App() {
   const uploadBackup = async (file: File) => {
     try {
       const restored = parseBackup(await file.text());
-      setReal(restored);
+      await recordSnapshot(real, new Date(), true);
+      setReal({
+        ...restored,
+        connections: restored.connections
+          ? {
+              ...restored.connections,
+              healthEnabled: false,
+              healthStatus: "idle",
+            }
+          : undefined,
+      });
       setPersistenceReady(true);
       setNotice("Backup restored to your personal data.");
     } catch (e) {
@@ -347,8 +419,8 @@ function App() {
           <div className="local-badge">
             <ShieldCheck size={18} />
             <div>
-              <strong>Yours, by design.</strong>
-              <span>Training data stays on this device.</span>
+              <strong>Private by default.</strong>
+              <span>You control your training data.</span>
             </div>
           </div>
           <button
@@ -685,168 +757,257 @@ function App() {
               ) : null}
               {page === "plan" ? (
                 <>
-                  <div className="page-heading">
-                    <div>
-                      <p className="eyebrow">
-                        INTENTION, WITH SOME BREATHING ROOM
-                      </p>
-                      <h1>Your plan. Your week.</h1>
-                      <p>
-                        Source guidance meets your calendar. Every adjustment
-                        stays in your hands.
-                      </p>
-                    </div>
-                    <button
-                      className="button primary"
-                      onClick={() => navigate("library")}
-                    >
-                      <Plus size={17} /> Add a plan
-                    </button>
+                  <div
+                    className="workspace-tabs"
+                    role="group"
+                    aria-label="Plan workspace"
+                  >
+                    {(
+                      [
+                        ["calendar", "Calendar"],
+                        ["availability", "Fit my week"],
+                        ["athlete", "Athlete toolkit"],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        className={`button ${planWorkspace === id ? "primary" : "secondary"}`}
+                        key={id}
+                        aria-pressed={planWorkspace === id}
+                        onClick={() => setPlanWorkspace(id)}
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </div>
-                  <section className="panel calendar-panel">
-                    <WeekCalendar
-                      week={week}
-                      sessions={weekSessions}
-                      onChange={setWeek}
-                      onSession={(s) =>
-                        setDialog({ kind: "session", session: s })
+                  {planWorkspace === "availability" ? (
+                    <PlanningHub
+                      state={state}
+                      schedule={schedule}
+                      onChange={(next) => update(() => next)}
+                      onOpenSession={(session) =>
+                        setDialog({ kind: "session", session })
                       }
-                      expanded
                     />
-                    <div className="budget-row">
-                      <div>
-                        <Clock3 size={17} />
-                        <strong>{minutes(plannedMinutes)} known time</strong>
-                        <span>/ {minutes(budget)} budget</span>
-                      </div>
-                      {plannedMinutes > budget ? (
-                        <span className="warning-text">Over budget</span>
-                      ) : null}
-                    </div>
-                    {unknownMinutes ? (
-                      <p className="muted tiny">
-                        {unknownMinutes} unknown-duration session(s) excluded.
-                        Open the session to enter your own time block.
-                      </p>
-                    ) : null}
-                  </section>
-                  <SectionHeading
-                    title="Your programmes"
-                    subtitle="Separate plans, fitted into one real week."
-                  />
-                  {!state.enrollments.length ? (
-                    <Empty
-                      title="A fresh calendar is a good place to start."
-                      action={
+                  ) : null}
+                  {planWorkspace === "athlete" ? (
+                    <AthleteHub
+                      initialTab={toolkitSection}
+                      state={state}
+                      schedule={schedule}
+                      onChange={(next) => update(() => next)}
+                    />
+                  ) : null}
+                  {planWorkspace === "calendar" ? (
+                    <>
+                      <div className="page-heading">
+                        <div>
+                          <p className="eyebrow">
+                            INTENTION, WITH SOME BREATHING ROOM
+                          </p>
+                          <h1>Your plan. Your week.</h1>
+                          <p>
+                            Source guidance meets your calendar. Every
+                            adjustment stays in your hands.
+                          </p>
+                        </div>
                         <button
                           className="button primary"
                           onClick={() => navigate("library")}
                         >
-                          Find a plan <ArrowRight size={16} />
+                          <Plus size={17} /> Add a plan
                         </button>
-                      }
-                    >
-                      Choose a published programme for your sport, then choose
-                      the days that work for you.
-                    </Empty>
-                  ) : (
-                    <div className="enrolled-list">
-                      {state.enrollments.map((e) => {
-                        const p = allPlans.find((p) => p.id === e.planId);
-                        if (!p) return null;
-                        const ss = schedule.filter(
-                          (s) => s.enrollmentId === e.id,
-                        );
-                        const done = ss.filter(
-                          (s) => s.status === "done",
-                        ).length;
-                        const currentLesson = p.progression === "skills"
-                          ? ss.find((s) => s.status !== "done") ?? ss.at(-1)
-                          : undefined;
-                        return (
-                          <article className="enrolled-plan" key={e.id}>
-                            <SportBadge sport={p.sport} />
-                            <div>
-                              <h3>{p.title}</h3>
-                              <p>
-                                {p.provider} · Started {prettyDate(e.startDate)}
-                                {p.progression === "skills"
-                                  ? " · At your pace"
-                                  : e.trainingDays.length
-                                  ? ` · Original days: ${e.trainingDays.map((d) => dayNames[d]).join(", ")}`
-                                  : " · Source calendar"}
+                      </div>
+                      <section className="panel calendar-panel">
+                        <WeekCalendar
+                          week={week}
+                          sessions={weekSessions}
+                          onChange={setWeek}
+                          onSession={(s) =>
+                            setDialog({ kind: "session", session: s })
+                          }
+                          expanded
+                        />
+                        <div className="budget-row">
+                          <div>
+                            <Clock3 size={17} />
+                            <strong>
+                              {minutes(plannedMinutes)} known time
+                            </strong>
+                            <span>/ {minutes(budget)} budget</span>
+                          </div>
+                          {plannedMinutes > budget ? (
+                            <span className="warning-text">Over budget</span>
+                          ) : null}
+                        </div>
+                        {unknownMinutes ? (
+                          <p className="muted tiny">
+                            {unknownMinutes} unknown-duration session(s)
+                            excluded. Open the session to enter your own time
+                            block.
+                          </p>
+                        ) : null}
+                      </section>
+                      {(state.athlete?.strength ?? []).some(
+                        (s) => s.date >= week && s.date <= addDays(week, 6),
+                      ) ? (
+                        <section className="panel athlete-hub">
+                          <h2>Strength this week</h2>
+                          {(state.athlete?.strength ?? [])
+                            .filter(
+                              (s) =>
+                                s.date >= week && s.date <= addDays(week, 6),
+                            )
+                            .map((s) => (
+                              <p key={s.id}>
+                                {prettyDate(s.date)} · NHS strength foundations
+                                · {s.durationMin} min · {s.status}
                               </p>
-                              <span className="tiny muted">
-                                {done} of {p.progression === "skills" ? p.sessions.length : ss.length}{" "}
-                                {p.progression === "skills" ? "skills reviewed with your instructor" : "sessions marked done"} ·
-                                Calendar placement by you
-                                {ss.some((s) => s.modified)
-                                  ? ` · ${ss.filter((s) => s.modified).length} adjusted`
-                                  : ""}
-                              </span>
-                            </div>
-                            {currentLesson ? (
-                              <button
-                                className="button secondary"
-                                onClick={() => setDialog({ kind: "session", session: currentLesson })}
-                              >
-                                {done === p.sessions.length ? "Review course" : "Open current lesson"}
-                                <ArrowRight size={16} />
-                              </button>
-                            ) : (
+                            ))}
+                          <button
+                            className="button secondary"
+                            onClick={() => {
+                              setToolkitSection("strength");
+                              setPlanWorkspace("athlete");
+                            }}
+                          >
+                            Open strength guide & bookings
+                          </button>
+                        </section>
+                      ) : null}
+                      <SectionHeading
+                        title="Your programmes"
+                        subtitle="Separate plans, fitted into one real week."
+                      />
+                      {!state.enrollments.length ? (
+                        <Empty
+                          title="A fresh calendar is a good place to start."
+                          action={
                             <button
-                              className="button secondary"
-                              onClick={() =>
-                                setDialog({
-                                  kind: "weekdays",
-                                  plan: p,
-                                  enrollment: e,
-                                })
-                              }
+                              className="button primary"
+                              onClick={() => navigate("library")}
                             >
-                              <Settings2 size={16} /> Change weekly days
+                              Find a plan <ArrowRight size={16} />
                             </button>
-                            )}
-                            <SourceLink href={p.sourceUrl}>
-                              Source reference
-                            </SourceLink>
-                            <button
-                              className="icon-button"
-                              aria-label={`Remove ${p.title} from calendar`}
-                              onClick={() => {
-                                if (
-                                  window.confirm(
-                                    `Remove ${p.title} from your calendar? Recorded activities will stay.`,
-                                  )
-                                ) {
-                                  update((s) => ({
-                                    ...s,
-                                    enrollments: s.enrollments.filter(
-                                      (x) => x.id !== e.id,
-                                    ),
-                                  }));
-                                  setNotice(
-                                    "Plan removed. Recorded activities kept.",
-                                  );
-                                }
-                              }}
-                            >
-                              <Trash2 size={17} />
-                            </button>
-                          </article>
-                        );
-                      })}
-                    </div>
-                  )}
-                  <div className="info-strip">
-                    <CircleHelp size={19} />
-                    <p>
-                      Missed sessions never become a backlog. Move, shorten or
-                      skip a session as needed. Marking done updates the
-                      calendar; use <strong>Log activity</strong> to record what
-                      you actually did.
-                    </p>
-                  </div>
+                          }
+                        >
+                          Choose a published programme for your sport, then
+                          choose the days that work for you.
+                        </Empty>
+                      ) : (
+                        <div className="enrolled-list">
+                          {state.enrollments.map((e) => {
+                            const p = allPlans.find((p) => p.id === e.planId);
+                            if (!p) return null;
+                            const ss = schedule.filter(
+                              (s) => s.enrollmentId === e.id,
+                            );
+                            const done = ss.filter(
+                              (s) => s.status === "done",
+                            ).length;
+                            const currentLesson =
+                              p.progression === "skills"
+                                ? (ss.find((s) => s.status !== "done") ??
+                                  ss.at(-1))
+                                : undefined;
+                            return (
+                              <article className="enrolled-plan" key={e.id}>
+                                <SportBadge sport={p.sport} />
+                                <div>
+                                  <h3>{p.title}</h3>
+                                  <p>
+                                    {p.provider} · Started{" "}
+                                    {prettyDate(e.startDate)}
+                                    {p.progression === "skills"
+                                      ? " · At your pace"
+                                      : e.trainingDays.length
+                                        ? ` · Original days: ${e.trainingDays.map((d) => dayNames[d]).join(", ")}`
+                                        : " · Source calendar"}
+                                  </p>
+                                  <span className="tiny muted">
+                                    {done} of{" "}
+                                    {p.progression === "skills"
+                                      ? p.sessions.length
+                                      : ss.length}{" "}
+                                    {p.progression === "skills"
+                                      ? "skills reviewed with your instructor"
+                                      : "sessions marked done"}{" "}
+                                    · Calendar placement by you
+                                    {ss.some((s) => s.modified)
+                                      ? ` · ${ss.filter((s) => s.modified).length} adjusted`
+                                      : ""}
+                                  </span>
+                                </div>
+                                {currentLesson ? (
+                                  <button
+                                    className="button secondary"
+                                    onClick={() =>
+                                      setDialog({
+                                        kind: "session",
+                                        session: currentLesson,
+                                      })
+                                    }
+                                  >
+                                    {done === p.sessions.length
+                                      ? "Review course"
+                                      : "Open current lesson"}
+                                    <ArrowRight size={16} />
+                                  </button>
+                                ) : (
+                                  <button
+                                    className="button secondary"
+                                    onClick={() =>
+                                      setDialog({
+                                        kind: "weekdays",
+                                        plan: p,
+                                        enrollment: e,
+                                      })
+                                    }
+                                  >
+                                    <Settings2 size={16} /> Change weekly days
+                                  </button>
+                                )}
+                                <SourceLink href={p.sourceUrl}>
+                                  Source reference
+                                </SourceLink>
+                                <button
+                                  className="icon-button"
+                                  aria-label={`Remove ${p.title} from calendar`}
+                                  onClick={() => {
+                                    if (
+                                      window.confirm(
+                                        `Remove ${p.title} from your calendar? Recorded activities will stay.`,
+                                      )
+                                    ) {
+                                      update((s) => ({
+                                        ...s,
+                                        enrollments: s.enrollments.filter(
+                                          (x) => x.id !== e.id,
+                                        ),
+                                      }));
+                                      setNotice(
+                                        "Plan removed. Recorded activities kept.",
+                                      );
+                                    }
+                                  }}
+                                >
+                                  <Trash2 size={17} />
+                                </button>
+                              </article>
+                            );
+                          })}
+                        </div>
+                      )}
+                      <div className="info-strip">
+                        <CircleHelp size={19} />
+                        <p>
+                          Missed sessions never become a backlog. Move, shorten
+                          or skip a session as needed. Marking done updates the
+                          calendar; use <strong>Log activity</strong> to record
+                          what you actually did.
+                        </p>
+                      </div>
+                    </>
+                  ) : null}
                 </>
               ) : null}
               {page === "library" ? (
@@ -865,23 +1026,32 @@ function App() {
                     <span className="mini-overline">THE STARTING LINE</span>
                     <h2>Ready to train.</h2>
                     <p>
-                      These are separate published programmes. Combining them is
-                      your scheduling choice, and may exceed your time budget.
+                      Choose a single-sport programme or a published triathlon
+                      plan. Review combined training and recovery in Fit my
+                      week.
                     </p>
                   </div>
                   <SportFilters
                     value={librarySport}
-                    onChange={setLibrarySport}
+                    onChange={(sport) => {
+                      setLibrarySport(sport);
+                      setLibraryMulti(false);
+                    }}
+                    multi={libraryMulti}
+                    onMulti={() => {
+                      setLibraryMulti(true);
+                      setLibrarySport("all");
+                    }}
                     label="Filter plans by sport"
                   />
                   {librarySport === "swim" ? (
                     <div className="info-strip">
                       <CircleHelp size={19} />
                       <p>
-                        Cannot swim a length yet? The learn-to-swim course starts
-                        with water confidence and supported skills, with a
-                        qualified instructor in the water. Once you can swim 25 m
-                        safely, Swimathon 400 m builds swimming fitness.
+                        Cannot swim a length yet? The learn-to-swim course
+                        starts with water confidence and supported skills, with
+                        a qualified instructor in the water. Once you can swim
+                        25 m safely, Swimathon 400 m builds swimming fitness.
                       </p>
                     </div>
                   ) : librarySport === "bike" ? (
@@ -1035,7 +1205,7 @@ function App() {
               ) : null}
               {page === "recovery" ? (
                 <Recovery
-                  state={state}
+                  state={analysisState}
                   today={today}
                   onCheckIn={(date) => setDialog({ kind: "checkin", date })}
                   onDeleteCheckIn={(date) => {
@@ -1075,8 +1245,13 @@ function App() {
                     </button>
                   </div>
                   <SportFilters value={sportFilter} onChange={setSportFilter} />
-                  <Progress
+                  <InsightsHub
                     state={state}
+                    schedule={schedule}
+                    onChange={(next) => update(() => next)}
+                  />
+                  <Progress
+                    state={analysisState}
                     sport={sportFilter}
                     onRecovery={() => navigate("recovery")}
                     onEdit={(w) => setDialog({ kind: "edit", workout: w })}
@@ -1228,9 +1403,11 @@ function App() {
                         <ShieldCheck size={24} className="green" />
                         <h3>Private by default.</h3>
                         <p>
-                          No account. No health-data upload. This web app uses a
-                          manual snapshot, with no live HealthKit connection or
-                          automatic refresh.
+                          Records are stored locally by default. Browser Health
+                          imports are manual; the native iPhone companion can
+                          refresh through HealthKit. Optional cloud transfer
+                          uploads an encrypted snapshot only when you request
+                          it.
                         </p>
                         <p className="tiny muted">
                           Browser storage can be cleared or evicted. A different
@@ -1306,6 +1483,15 @@ function App() {
                                 dailyMetrics: [],
                                 recoveryMetrics: [],
                                 lastImport: undefined,
+                                connections: s.connections
+                                  ? {
+                                      ...s.connections,
+                                      healthEnabled: false,
+                                      healthStatus: "idle",
+                                      healthMessage:
+                                        "Health import deleted. Automatic refresh stopped; enable it again when wanted.",
+                                    }
+                                  : undefined,
                               }));
                               setNotice("Imported Health records deleted.");
                             }
@@ -1323,6 +1509,11 @@ function App() {
                       </section>
                     </div>
                   </div>
+                  <ConnectionsHub
+                    state={state}
+                    onChange={(next) => update(() => next)}
+                    disabled={!!demo}
+                  />
                 </>
               ) : null}
             </>
@@ -1401,6 +1592,7 @@ function App() {
         >
           <EnrollmentForm
             plan={dialog.plan}
+            state={analysisState}
             customPlans={state.personalPlans}
             onSave={(start, days) => {
               const e = createEnrollment(
@@ -1410,15 +1602,19 @@ function App() {
                 state.personalPlans,
               );
               update((s) => ({ ...s, enrollments: [...s.enrollments, e] }));
-              const firstLesson = dialog.plan.progression === "skills"
-                ? buildSchedule([e], {}, state.personalPlans)[0]
-                : undefined;
+              const firstLesson =
+                dialog.plan.progression === "skills"
+                  ? buildSchedule([e], {}, state.personalPlans)[0]
+                  : undefined;
               setWeek(monday(firstLesson?.date ?? start));
+              setPlanWorkspace("calendar");
               setDialog(null);
               navigate("plan");
-              setNotice(dialog.plan.progression === "skills"
-                ? "Your course is ready. Begin with your instructor."
-                : "Your plan has a place in the calendar.");
+              setNotice(
+                dialog.plan.progression === "skills"
+                  ? "Your course is ready. Begin with your instructor."
+                  : "Your plan has a place in the calendar.",
+              );
             }}
           />
         </Modal>
@@ -1548,7 +1744,7 @@ function App() {
       {dialog?.kind === "delete" ? (
         <Modal
           title="Delete your personal training data?"
-          subtitle="This removes your logs, plans, imports and check-ins from this browser. This action cannot be undone."
+          subtitle="This removes your records, local recovery points and saved pairing code from this device. Delete cloud versions first in Your data → Encrypted device transfer if you also want to remove remote backups."
           onClose={() => setDialog(null)}
         >
           <p>Download a JSON backup first if you would like to keep a copy.</p>
@@ -1561,7 +1757,9 @@ function App() {
             </button>
             <button
               className="button danger-button"
-              onClick={() => {
+              onClick={async () => {
+                await clearSnapshots();
+                await clearSyncPairing();
                 setReal(initialState());
                 setPersistenceReady(true);
                 setDialog(null);
@@ -1672,12 +1870,16 @@ function WeekCalendar({
                         {s.status === "done"
                           ? "Done"
                           : s.status === "skipped"
-                            ? s.progression === "skills" ? "Paused" : "Skipped"
+                            ? s.progression === "skills"
+                              ? "Paused"
+                              : "Skipped"
                             : s.durationMin !== undefined
                               ? `${Math.round(s.durationMin)}m`
                               : s.distanceKm !== undefined
                                 ? distanceLabel(s.distanceKm, s.sport, true)
-                                : s.progression === "skills" ? "Lesson" : "View"}
+                                : s.progression === "skills"
+                                  ? "Lesson"
+                                  : "View"}
                       </small>
                       {s.modified ? (
                         <span
@@ -1734,9 +1936,17 @@ function PlanCard({
       </div>
       <div className="plan-card-body">
         <div className="row-between">
-          <SportBadge sport={p.sport} />
+          {p.multiSport ? (
+            <span className="sport-badge">Swim · Bike · Run</span>
+          ) : (
+            <SportBadge sport={p.sport} />
+          )}
           <span className="guide-label">
-            {p.mode === "guide" ? "LEGACY REFERENCE" : p.progression === "skills" ? "IN-APP LESSONS" : "IN-APP WORKOUTS"}
+            {p.mode === "guide"
+              ? "LEGACY REFERENCE"
+              : p.progression === "skills"
+                ? "IN-APP LESSONS"
+                : "IN-APP WORKOUTS"}
           </span>
         </div>
         <p className="plan-provider">{p.provider}</p>
@@ -1754,8 +1964,10 @@ function PlanCard({
             {p.progression === "skills"
               ? "At your pace"
               : p.id === "bc-sofa50"
-              ? "3–4 / week"
-              : `${p.sessionsPerWeek} / week`}
+                ? "3–4 / week"
+                : p.multiSport
+                  ? "3–9 sport entries / week"
+                  : `${p.sessionsPerWeek} / week`}
           </span>
           {hasKnownTime ? (
             <span>
@@ -1776,6 +1988,11 @@ function PlanCard({
         ) : null}
         <details>
           <summary>Before you begin & source notes</summary>
+          <p className="tiny muted">
+            Bundled content ID: {planContentId(p)}. This identifies Trainkit’s
+            workout content, not a publisher edition. Source corrections and
+            adaptations are listed below.
+          </p>
           <p>{p.prerequisite}</p>
           <p>{p.sourceNote}</p>
           {p.attribution ? <p className="tiny">{p.attribution}</p> : null}
@@ -1795,11 +2012,15 @@ function SportFilters({
   onChange,
   includeAll = true,
   label = "Filter activities by sport",
+  multi = false,
+  onMulti,
 }: {
   value: Sport | "all";
   onChange: (s: Sport | "all") => void;
   includeAll?: boolean;
   label?: string;
+  multi?: boolean;
+  onMulti?: () => void;
 }) {
   return (
     <div className="sport-filters" role="group" aria-label={label}>
@@ -1808,14 +2029,23 @@ function SportFilters({
         .map((s) => (
           <button
             key={s}
-            className={value === s ? "active" : ""}
+            className={value === s && !multi ? "active" : ""}
             onClick={() => onChange(s)}
-            aria-pressed={value === s}
+            aria-pressed={value === s && !multi}
           >
             {s !== "all" ? <SportIcon sport={s} size={17} /> : null}
             {s === "all" ? "All training" : sportNames[s]}
           </button>
         ))}
+      {onMulti ? (
+        <button
+          className={multi ? "active" : ""}
+          aria-pressed={multi}
+          onClick={onMulti}
+        >
+          Triathlon
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -2245,10 +2475,12 @@ function DayPicker({
 }
 function EnrollmentForm({
   plan,
+  state,
   customPlans,
   onSave,
 }: {
   plan: PlanDefinition;
+  state: AppState;
   customPlans?: PlanDefinition[];
   onSave: (date: string, days: number[]) => void;
 }) {
@@ -2307,11 +2539,18 @@ function EnrollmentForm({
         onSave(firstDay, days);
       }}
     >
-      <SportBadge sport={plan.sport} />
+      {plan.multiSport ? (
+        <span className="sport-badge">Swim · Bike · Run</span>
+      ) : (
+        <SportBadge sport={plan.sport} />
+      )}
       <p className="muted">{plan.summary}</p>
+      <PlanFit state={state} plan={plan} />
       {skills ? <SwimLessonContext /> : null}
       <details className="plan-workout-preview">
-        <summary>{skills ? "Preview every lesson" : "Preview every workout"}</summary>
+        <summary>
+          {skills ? "Preview every lesson" : "Preview every workout"}
+        </summary>
         <label>
           {skills ? "Preview skill" : "Preview week"}
           <select
@@ -2388,29 +2627,44 @@ function EnrollmentForm({
       </label>
       {fixed && calculatedStart ? (
         <p className="tiny muted">
-          Your plan begins {prettyDate(calculatedStart, { month: "short", day: "numeric", year: "numeric" })} and keeps all {plan.totalDays} source days,
-          including recovery after the goal event when prescribed.
+          Your plan begins{" "}
+          {prettyDate(calculatedStart, {
+            month: "short",
+            day: "numeric",
+            year: "numeric",
+          })}{" "}
+          and keeps all {plan.totalDays} source days, including recovery after
+          the goal event when prescribed.
         </p>
       ) : null}
       {plan.calendarMode !== "fixed" ? (
         <fieldset>
-          <legend>{skills ? "First lesson weekday" : "Days that work for you"}</legend>
-          <DayPicker days={days} onChange={skills ? (next) => {
-            const selected = next.find((day) => !days.includes(day));
-            setDays(selected === undefined ? [] : [selected]);
-          } : setDays} />
+          <legend>
+            {skills ? "First lesson weekday" : "Days that work for you"}
+          </legend>
+          <DayPicker
+            days={days}
+            onChange={
+              skills
+                ? (next) => {
+                    const selected = next.find((day) => !days.includes(day));
+                    setDays(selected === undefined ? [] : [selected]);
+                  }
+                : setDays
+            }
+          />
           <p className="tiny muted">
             {skills
               ? "Choose one weekday for your first booking. Only your current skill goes on the calendar. After instructor-reviewed completion, the next skill is provisionally booked a week later; move that date to fit your lessons. There is no nine-week deadline."
               : plan.id === "nhs-c25k"
-              ? "Choose three separated days, with a rest day between runs."
-              : plan.id === "bc-sofa50"
-                ? "Choose four days: most weeks have three rides; the final week has four."
-                : plan.id === "se-fitness"
-                  ? "Choose two days. Trainkit places the 20 source sessions across your calendar; the publisher does not prescribe a 10-week programme."
-                  : customPlans?.some((p) => p.id === plan.id)
-                    ? `Choose at least ${plan.sessionsPerWeek} days for your imported schedule.`
-                    : `Choose ${plan.sessionsPerWeek} days. Weekday placement is your calendar arrangement; keep recovery between demanding sessions.`}
+                ? "Choose three separated days, with a rest day between runs."
+                : plan.id === "bc-sofa50"
+                  ? "Choose four days: most weeks have three rides; the final week has four."
+                  : plan.id === "se-fitness"
+                    ? "Choose two days. Trainkit places the 20 source sessions across your calendar; the publisher does not prescribe a 10-week programme."
+                    : customPlans?.some((p) => p.id === plan.id)
+                      ? `Choose at least ${plan.sessionsPerWeek} days for your imported schedule.`
+                      : `Choose ${plan.sessionsPerWeek} days. Weekday placement is your calendar arrangement; keep recovery between demanding sessions.`}
           </p>
         </fieldset>
       ) : (
@@ -2425,13 +2679,17 @@ function EnrollmentForm({
           {skills
             ? "Keep practising a skill until you and your instructor are ready to move on. Attending a lesson or reaching its date never advances the course automatically."
             : plan.mode === "guide"
-            ? "This schedules source-linked calendar entries. Open the publisher guide for full workout instructions; an account or paid access may be required. Unknown durations stay unknown until you set a time block."
-            : "Calendar placement is your choice. Moving or shortening sessions is your adaptation of the source schedule."}
+              ? "This schedules source-linked calendar entries. Open the publisher guide for full workout instructions; an account or paid access may be required. Unknown durations stay unknown until you set a time block."
+              : "Calendar placement is your choice. Moving or shortening sessions is your adaptation of the source schedule."}
         </p>
       </div>
       <p className="tiny muted">{plan.prerequisite}</p>
       <details>
         <summary>Source & plan notes</summary>
+        <p className="tiny muted">
+          Bundled content ID: {planContentId(plan)} · source corrections and
+          calendar adaptations are documented here.
+        </p>
         <p>{plan.sourceNote}</p>
         <SourceLink href={plan.sourceUrl}>Source reference</SourceLink>
       </details>
@@ -2480,6 +2738,10 @@ function SessionForm({
   );
   const [status, setStatus] = useState(s.status);
   const skills = plan?.progression === "skills";
+  const guideOnly = plan?.mode === "guide" && !s.substitutionSource;
+  const displayedSource = s.substitutionSource
+    ? plans.find((p) => p.id === s.substitutionSource?.planId)
+    : plan;
   const [instructorReady, setInstructorReady] = useState(s.status === "done");
   const [error, setError] = useState("");
   return (
@@ -2492,34 +2754,52 @@ function SessionForm({
           return;
         }
         if (skills && status === "done" && !instructorReady) {
-          setError("Confirm that your instructor agrees you are ready before advancing.");
+          setError(
+            "Confirm that your instructor agrees you are ready before advancing.",
+          );
           return;
         }
         onSave({
           date,
           status,
-          ...(duration ? { durationMin: Number(duration) } : {}),
+          ...(duration &&
+          (!s.substitutionSource || Number(duration) !== s.durationMin)
+            ? { durationMin: Number(duration) }
+            : {}),
         });
       }}
     >
       <div className="row-between">
         <SportBadge sport={s.sport} />
         <span className="session-week">
-          {plan?.provider} · {skills ? `Skill ${s.week} of ${plan.sessions.length}` : `Source week ${s.week}`}
+          {displayedSource?.provider ?? plan?.provider} ·{" "}
+          {skills
+            ? `Skill ${s.week} of ${plan.sessions.length}`
+            : s.substitutionSource
+              ? "Selected source workout"
+              : `Source week ${s.week}`}
         </span>
       </div>
       {skills ? <SwimLessonContext /> : null}
       <div className="session-guidance">
         <h3>
-          {plan?.mode === "guide" ? "Older reference calendar" : skills ? "Your lesson" : "Your workout"}
+          {guideOnly
+            ? "Older reference calendar"
+            : skills
+              ? "Your lesson"
+              : "Your workout"}
         </h3>
-        {plan?.mode === "guide" ? (
+        {guideOnly ? (
           <div>
             <p>
-              This older calendar does not include complete workout steps.
-              The library now offers plans with instructions inside Trainkit.
+              This older calendar does not include complete workout steps. The
+              library now offers plans with instructions inside Trainkit.
             </p>
-            <button className="button secondary" type="button" onClick={onChoosePlan}>
+            <button
+              className="button secondary"
+              type="button"
+              onClick={onChoosePlan}
+            >
               Choose a complete plan <ArrowRight size={16} />
             </button>
           </div>
@@ -2535,8 +2815,8 @@ function SessionForm({
         <details>
           <summary>Source & attribution</summary>
           <SourceLink href={s.sourceUrl}>Source reference</SourceLink>
-          {plan?.attribution ? (
-            <p className="tiny muted">{plan.attribution}</p>
+          {displayedSource?.attribution ? (
+            <p className="tiny muted">{displayedSource.attribution}</p>
           ) : null}
         </details>
       </div>
@@ -2563,6 +2843,13 @@ function SessionForm({
           />
         </label>
       </div>
+      {s.substitutionSource ? (
+        <p className="alert">
+          This is your selected source substitution. Changing its time block
+          here returns to the original plan workout with your new calendar
+          block. To choose another complete workout, use Fit my week.
+        </p>
+      ) : null}
       <p className="tiny muted">
         {skills
           ? "Move the date to repeat or rebook this skill. It stays your current lesson until you and your instructor are ready to advance. A time block reserves calendar time; it is not a required practice duration."
@@ -2581,12 +2868,16 @@ function SessionForm({
             >
               {st === "done" ? <Check size={15} /> : null}
               {skills
-                ? st === "planned" ? "Keep practising" : st === "done" ? "Ready to advance" : "Pause lesson"
+                ? st === "planned"
+                  ? "Keep practising"
+                  : st === "done"
+                    ? "Ready to advance"
+                    : "Pause lesson"
                 : st === "planned"
-                ? "Planned"
-                : st === "done"
-                  ? "Done"
-                  : "Skipped"}
+                  ? "Planned"
+                  : st === "done"
+                    ? "Done"
+                    : "Skipped"}
             </button>
           ))}
         </div>
@@ -2598,7 +2889,8 @@ function SessionForm({
             checked={instructorReady}
             onChange={(e) => setInstructorReady(e.target.checked)}
           />
-          My swimming instructor agrees I am comfortable with this skill and ready to move on.
+          My swimming instructor agrees I am comfortable with this skill and
+          ready to move on.
         </label>
       ) : null}
       {error ? (

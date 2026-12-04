@@ -1,27 +1,27 @@
-# Trainkit MVP
+# Trainkit product scope
 
-Trainkit helps an adult with a full-time job fit published endurance training into a real week and review recorded progress. It is an iPhone-friendly, installable React/TypeScript web app hosted on Vercel. The GitHub source is abendayan/trainkit. Health records stay in browser IndexedDB; no backend, analytics or health-data upload is required.
+Trainkit helps working adults plan running, cycling and swimming around a real week, log completed activity and review it with recovery and personal context. It is an iPhone-friendly React/TypeScript web app with a native iPhone companion. It is not a workout execution system.
 
-## Acceptance
+## Implemented scope
 
-- Running, cycling and swimming each have at least one real, attributed plan. NHS Couch to 5K can use OGL content; restricted programmes use original factual metadata and official guide links. Clearly distinguish a source-prescribed workout from a user time block or scheduling adaptation.
-- Running additionally has a searchable directory of major published systems including Pfitzinger, covering C25K through 100-mile ultras. Book and paid plans link to official sources. Personal CSV schedule import lets athletes use plans they already own without presenting invented or unauthorized copied schedules as original authors' work. This is a broad, expandable directory, not a claim to exhaust every running plan ever published.
-- User chooses start date, training days and weekly time budget. Calendar shows sessions, original guidance and source links; moving, shortening, skipping and completing a session persists. Budget conflicts are visible. Missed sessions are never automatically stacked. Running schedule preserves rest days at enrolment.
-- Manually log all three sports with optional distance, RPE and repeatable benchmark label; never fill missing values with zero. Record separate fatigue/stress/soreness answers without an invented readiness score.
-- Apple Health XML and ZIP import works locally in a worker with progress/cancel, validated units, supported workouts and resting-HR aggregation, deduplication, limits and actionable errors. Label imported snapshot; explain manual refresh and browser storage. No raw export retained. No live HealthKit claim.
-- Progress shows actual weekly recorded time, within-sport distance/pace and repeated benchmark results. It distinguishes observed changes from fitness or causation claims. Meaningful empty states; optional explicitly labeled demo data can be entered and exited without mixing it with personal data.
-- JSON backup/restore and deletion; iPhone layout and large controls; accessible forms and dialogs. App shell works offline after first visit. Build and focused tests pass; main workflow verified in browser.
+- A ready-to-start library of 27 attributed plans and courses, including running, swimming, cycling and a complete 12-week sprint triathlon schedule; previews preserve source details and disclose unknowns.
+- Calendar enrollment, source-preserving edits, separate activity logs, manual recovery check-ins, and user-reviewed multi-sport availability and time-cap proposals.
+- Same-sport alternatives selected from complete embedded source workouts, busy-week preview/undo, recent plan-fit comparisons, planned/actual matching with partial substitution, and analysis exclusions that preserve raw activity history.
+- Sport-specific insights including running splits, cycling power/FTP and swimming measures where recorded; recovery review without a readiness score.
+- Athlete toolkit for A/B/C races, taper/checklists and ultra aid details, NHS strength foundations with simple drawings, fueling tolerance notes, equipment tracking, personal context and weekly review.
+- Apple Health XML/ZIP import on the web and optional native read-only HealthKit foreground refresh. No background HealthKit delivery.
+- Calendar `.ics` file import/export for supported data; there is no live OAuth calendar connection. Unsupported recurrences and named time zones are warned about.
+- Local IndexedDB storage, automatic local recovery snapshots, JSON backup, encrypted backup file, and optional explicit encrypted Vercel ciphertext transfer. Remote versions are reviewed replacements; there is no auto-sync or merge.
 
-## Explicit limits
+## Remaining proof and boundaries
 
-No native HealthKit bridge, automatic wearable sync, account sync, diagnosis, AI-generated coaching, race prediction, proprietary plan reproduction or readiness percentage. Direct automatic Health reads require a signed iOS app in a later phase. The PWA is usable immediately using manual logging/imports.
+The native app has an unsigned Simulator build. Physical iPhone signing, HealthKit capability configuration and real-device permission/sample verification are still required. A server-offline reload, bundled-plan browsing and offline enrollment persistence passed in macOS Safari. Physical-iPhone offline behavior still needs verification; the in-app browser failed this check. Static bundled source and plan-version metadata does not imply dynamic prescription updates. Optional device transfer is not live synchronization. Workout execution/control is out of scope. Summaries and proposals are descriptive tools, not medical advice, injury prediction or personalized coaching. See [feature status](FEATURE_STATUS.md) for the implementation matrix and [verification log](VERIFICATION.md) for recorded checks.
 
 ## Architecture / ownership
 
-- `src/types.ts`: shared contracts.
-- `src/data/plans.ts`, `src/lib/planner.ts`: attributed plan metadata and deterministic local calendar.
-- `src/lib/health*.ts`, import worker, `src/lib/analytics.ts`, `src/lib/storage.ts`: import/normalization, charts and persistence.
-- `src/App.tsx`, `src/components/`, `src/styles.css`: product UI and workflow state.
-- `research/`: source evidence and limitations; product copy must respect those limits.
-
-Stop when these flows pass. Add no paid services or server credentials to meet this slice.
+- `src/data/`: bundled attributed plan snapshots and complete source-plan schedules.
+- `src/features/planning/`: availability, combined review, calendar exchange, alternatives and schedule proposals.
+- `src/features/athlete/`: races, fueling, strength, equipment, context and weekly review.
+- `src/features/insights/`: comparisons, matching and analysis controls.
+- `src/features/connections/` and `ios/Trainkit/`: local backup/recovery, encrypted transfer and native HealthKit bridge.
+- `research/`: evidence and source boundaries; product copy should preserve them.

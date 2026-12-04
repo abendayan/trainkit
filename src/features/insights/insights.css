@@ -1,0 +1,210 @@
+.tk-insights {
+  margin: 2rem 0;
+  min-width: 0;
+}
+.tk-insights *,
+.tk-insights *::before,
+.tk-insights *::after {
+  box-sizing: border-box;
+}
+.tk-insights h2 {
+  margin: 0.5rem 0;
+}
+.tk-insights h3,
+.tk-insights h4 {
+  margin: 0.35rem 0 0.8rem;
+}
+.tk-insights h4 {
+  margin-top: 1.5rem;
+}
+.tk-insights p {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.tk-insights-heading {
+  max-width: 70ch;
+}
+.tk-insights .tk-card {
+  margin-top: 1rem;
+  padding: 1.25rem;
+  border: 1px solid var(--line, #deded8);
+  border-radius: 18px;
+  background: var(--paper, #fff);
+  min-width: 0;
+}
+.tk-insights .tk-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+.tk-insights .tk-stat-grid article {
+  min-width: 0;
+  padding: 1rem;
+  background: #f3f4ef;
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+}
+.tk-insights .tk-stat-grid p {
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
+}
+.tk-insights label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  min-width: 0;
+}
+.tk-insights select,
+.tk-insights input,
+.tk-insights textarea {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.7rem;
+  color: #242a25;
+  background: #fff;
+  border: 1px solid #b6bfb3;
+  border-radius: 8px;
+  font: inherit;
+}
+.tk-insights button {
+  width: fit-content;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0.6rem 0.85rem;
+  border: 1px solid #8a9b88;
+  border-radius: 8px;
+  background: #f1f5ed;
+  color: #213b2a;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: normal;
+}
+.tk-insights
+  :is(button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid #457758;
+  outline-offset: 3px;
+}
+.tk-insights .tk-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+  margin: 1rem 0;
+  align-items: start;
+}
+.tk-insights .tk-full {
+  grid-column: 1 / -1;
+}
+.tk-insights .tk-inline,
+.tk-insights .tk-quick-rpe {
+  display: flex;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+  align-items: end;
+  margin-top: 1rem;
+}
+.tk-insights .tk-inline {
+  align-items: center;
+  justify-content: space-between;
+}
+.tk-insights .tk-inline strong {
+  overflow-wrap: anywhere;
+}
+.tk-insights small {
+  display: block;
+  margin-top: 0.3rem;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  font-weight: normal;
+}
+.tk-insights summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.75rem 0;
+  min-height: 44px;
+}
+.tk-insights .tk-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 0.75rem 0;
+  border: 1px solid #dde2d8;
+  border-radius: 8px;
+}
+.tk-insights table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  text-align: left;
+}
+.tk-insights th,
+.tk-insights td {
+  padding: 0.75rem;
+  vertical-align: top;
+  min-width: 100px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid #e2e6de;
+}
+.tk-insights th {
+  background: #f3f5ef;
+  font-weight: 600;
+}
+.tk-insights .tk-duplicate {
+  padding: 0.75rem 0;
+  border-top: 1px solid #dce1d6;
+}
+.tk-insights .tk-duplicate > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  align-items: center;
+  margin: 0.5rem 0;
+}
+.tk-insights .tk-duplicate span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.tk-insights .tk-duplicate button {
+  flex-shrink: 0;
+  max-width: 45%;
+}
+.tk-insights .tk-notice,
+.tk-insights .tk-error {
+  padding: 0.8rem;
+  border-radius: 8px;
+}
+.tk-insights .tk-notice {
+  background: #e8f0e3;
+  color: #244b2a;
+}
+.tk-insights .tk-error {
+  background: #fff0e9;
+  color: #853219;
+}
+.tk-insights .tk-context {
+  font-size: 0.85rem;
+  padding: 0.5rem;
+  background: #f3f4ef;
+}
+@media (max-width: 650px) {
+  .tk-insights .tk-stat-grid,
+  .tk-insights .tk-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tk-insights .tk-card {
+    padding: 0.9rem;
+  }
+  .tk-insights .tk-duplicate > div {
+    align-items: start;
+    flex-direction: column;
+  }
+  .tk-insights .tk-duplicate button {
+    max-width: 100%;
+  }
+  .tk-insights .tk-full {
+    grid-column: 1;
+  }
+}

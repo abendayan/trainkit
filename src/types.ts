@@ -1,3 +1,8 @@
+import type { PlanningState } from "./features/planning";
+import type { InsightsState } from "./features/insights";
+import type { ConnectionsState } from "./features/connections";
+import type { AthleteState } from "./features/athlete/model";
+
 export type Sport = "run" | "bike" | "swim";
 export type Intent = "easy" | "moderate" | "hard" | "unspecified";
 export interface Workout {
@@ -27,6 +32,7 @@ export interface RecoveryMetric {
   hrvMs?: number;
 }
 export interface PlanTemplate {
+  sport?: Sport;
   id: string;
   week: number;
   sequence: number;
@@ -38,6 +44,7 @@ export interface PlanTemplate {
   dayOffset?: number;
 }
 export interface PlanDefinition {
+  multiSport?: boolean;
   id: string;
   sport: Sport;
   title: string;
@@ -82,6 +89,7 @@ export interface SessionOverride {
   durationMin?: number;
 }
 export interface ScheduledSession extends PlanTemplate {
+  substitutionSource?: { planId: string; templateId: string };
   progression?: "skills";
   enrollmentId: string;
   templateId: string;
@@ -117,6 +125,10 @@ export interface ImportMetadata {
   warnings: string[];
 }
 export interface AppState {
+  planning?: PlanningState;
+  insights?: InsightsState;
+  connections?: ConnectionsState;
+  athlete?: AthleteState;
   version: 1;
   profile: Profile;
   enrollments: Enrollment[];

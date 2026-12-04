@@ -1,5 +1,9 @@
 import { get, set } from "idb-keyval";
 import type { AppState, Workout } from "../types";
+import { validatePlanning } from "../features/planning/model";
+import { validateInsights } from "../features/insights/model";
+import { validateConnections } from "../features/connections/model";
+import { validateAthlete } from "../features/athlete/model";
 
 const KEY = "trainkit-state-v1";
 export function initialState(): AppState {
@@ -73,6 +77,14 @@ const workout = (v: unknown): v is Workout =>
   optional(v.notes, (x) => str(x, 10000)) &&
   optional(v.benchmark, (x) => str(x, 300));
 function validate(v: unknown): v is AppState {
+  if (
+    !obj(v) ||
+    !optional(v.planning, validatePlanning) ||
+    !optional(v.insights, validateInsights) ||
+    !optional(v.connections, validateConnections) ||
+    !optional(v.athlete, validateAthlete)
+  )
+    return false;
   if (
     !obj(v) ||
     v.version !== 1 ||

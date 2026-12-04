@@ -5,6 +5,7 @@ import { completeSwimmingPlans } from "./complete-swimming";
 import { completeCyclingPlans } from "./complete-cycling";
 import { completeUltraPlans } from "./complete-ultra";
 import { learnToSwimPlan } from "./learn-to-swim";
+import { completeTriathlonPlan } from "./complete-triathlon";
 
 const NHS =
   "https://www.nhs.uk/better-health/get-active/get-running-with-couch-to-5k/couch-to-5k-running-plan/";
@@ -176,4 +177,5 @@ export const plans: PlanDefinition[] = [
   ...completeCyclingPlans,
   ...completeUltraPlans,
   learnToSwimPlan,
+  completeTriathlonPlan,
 ];

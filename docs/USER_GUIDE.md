@@ -1,10 +1,10 @@
 # Trainkit user guide
 
-Trainkit helps place a published endurance plan into a usable calendar and keep a record of what you actually do. Calendar sessions and recorded activities are separate: checking off or moving a plan session does not create a workout log.
+Trainkit helps place published endurance plans into a usable calendar, fit several sports around a real week, and keep a record of what you actually do. Calendar sessions and recorded activities are separate: checking off or moving a plan session does not create a workout log.
 
 ## Set up your calendar
 
-Open **Plan library** to browse 26 ready-to-start global plans and courses: NHS Couch to 5K; 18 locally bundled EXPL.SPACE running plans (13 Pfitzinger and five Hansons); adult learn-to-swim foundations, Swimathon 400 m and SwimJim beginner swimming; three indoor cycling plans (two repeatable TWHEELS weeks and BODY BIKE's six-week programme); and Andrew Miller Coaching's 25-week 100-mile plan. The EXPL snapshot contains 34 plans total; ten MEE and six Higdon entries are guide-only and hidden from the main library because complete prescriptions or cross-training details are not verified. Use the sport filters and search to find an in-app plan. Starting the bundled plans does not require a plan import or a live EXPL request.
+Open **Plan library** to browse 27 ready-to-start global plans and courses: NHS Couch to 5K; 18 locally bundled EXPL.SPACE running plans (13 Pfitzinger and five Hansons); adult learn-to-swim foundations, Swimathon 400 m and SwimJim beginner swimming; three indoor cycling plans (two repeatable TWHEELS weeks and BODY BIKE's six-week programme); Andrew Miller Coaching's 25-week 100-mile plan; and California Triathlon's complete 12-week sprint plan. The EXPL snapshot contains 34 plans total; ten MEE and six Higdon entries are guide-only and hidden from the main library because complete prescriptions or cross-training details are not verified. Use the sport filters and search to find an in-app plan. Starting the bundled plans does not require a plan import or a live EXPL request.
 
 Expand **Books and external references** to browse 41 curated running guide and book links; these are references, not ready-to-start schedules. Other older guide-only programmes are also hidden from the main library but remain available to existing enrollments. Personal schedules you add are stored separately and are not listed in the main global catalog.
 
@@ -28,6 +28,38 @@ To rearrange weekdays, open **My plan → Your programmes → Change weekly days
 
 Past dates and completed/skipped sessions stay in place. With **Keep named race dates fixed** selected, explicit race/goal-event titles also stay in place. A week is left unchanged if one side of its swap is protected. Warnings flag newly consecutive running days and overlap with another programme; check the source plan's recovery guidance before applying. Source workout details and existing time blocks are preserved.
 
+## Fit several sports into your week
+
+In **My plan → Fit my week**, set a primary goal and sport, supporting sports, available minutes and preferred start time for each weekday, protected rest days, pool access, and setup/changing and round-trip travel time by sport. Add date ranges when travel or other commitments make you unavailable. These preferences support review; they do not automatically change the publisher's schedule.
+
+The combined weekly review shows scheduled workouts alongside known setup and travel time, daily availability conflicts, and your recovery/strength context. Choose a proposal such as a weekly time cap, preview the affected sessions, then accept or decline. Proposals may suggest skips from supporting sports first; they do not rewrite a workout prescription or move a goal date. Review adjacent hard days and conflicts yourself against the source guidance.
+
+Use the session's time-window alternative control to find a complete same-sport workout in an embedded source plan whose stated duration plus your setup/travel allowance fits. This does not shorten or invent a workout. Bricks and races, linked multisport legs, completed sessions and instructional skills are not offered as standalone alternatives. Accepted alternatives keep their source reference so the original plan prescription remains identifiable. A busy-week preview lets you review proposed changes before saving; use its history/undo controls where available. Undo only applies while the affected session still matches the saved reference/state.
+
+Plan fit compares recent prescribed volume with recent recorded volume. Planned/actual matching lives in insights and can represent a partial substitution explicitly; a partial match is not counted as a full equivalent workout. These views depend on complete logging and describe records only.
+
+The native companion also offers **Your data → Apple Calendar connection**. Connect explicitly, select source calendars and a date range, then read busy time. Training export shows a dated preview and requires confirmation before adding to a selected writable calendar. Existing events are skipped, never moved or deleted. Calendar account syncing is controlled by Apple; choose a private destination. Signed-device verification remains required.
+
+Calendar exchange is under **Fit my week**. Export creates an `.ics` file for supported sessions and optional weekly-review reminders; import reads supported busy periods from a calendar `.ics` file. This is user-controlled file exchange, not OAuth or live synchronization. Unsupported recurrence forms and named time zones are surfaced with warnings; review imported dates and time zones in your calendar before relying on them.
+
+## Athlete toolkit
+
+Open **My plan → Athlete toolkit** for race, strength, fueling, equipment, context and weekly-review tabs. Add A/B/C race events with sport, distance/elevation, taper notes and a checklist. For ultras, record aid-station details. These are planning notes, not race predictions or an automatically generated taper.
+
+The strength tab provides a simple illustrated NHS adult strength foundation routine and lets you book, complete or skip sessions. It is source-linked guidance, not individualized strength coaching. The fueling log separates **planned** from **actual** food and drink and can record carbohydrate, fluid, session duration, tolerance (1–5) and notes. It helps you remember what you practiced; it does not prescribe intake targets. See [athlete-support evidence](../research/athlete-support.md).
+
+Equipment records can associate selected workouts with shoes, a bike, trainer or other item. Distance and user-entered service/calibration intervals are bookkeeping reminders; unknown workout distances remain unknown. Context entries let you annotate illness, travel, menstrual cycle, return to training or another factor. They are not diagnoses and do not automatically modify sessions.
+
+Weekly review summarizes recorded sessions, minutes, active days, logged strength and check-ins for a selected week. You can add a personal weekly endurance-minute goal and notes about what worked, what got in the way and a next step. Missing records do not mean rest days.
+
+## Activity insights and recovery review
+
+Insights distinguish the raw activity history from the records included in analysis. Use the analysis exclusion control to remove a duplicate or unwanted imported record from totals and comparisons; the original activity stays in history and can be included again. This does not delete it from Trainkit.
+
+Planned/actual matching connects a calendar session with recorded activity. Where only part of a multisport workout was completed or matched, record it as a partial substitution so the display remains explicit. Sport summaries stay separate: running pace splits and comparable runs, cycling power and trainer-specific FTP history, and swimming distance/pace where available. Compare like measurement setups and review notes, conditions and source context. FTP changes, splits and matched sessions are descriptions, not proof of improved fitness or workout equivalence.
+
+Recovery includes manual check-ins and available Health-derived metrics with source selectors. Review sleep, resting heart rate, HRV SDNN and training context separately. Missing readings remain missing, sources are not combined, and displayed comparisons are not readiness thresholds or clinical assessments.
+
 ## Optional: import a schedule you already own
 
 In the plan library, expand **Advanced · add a custom schedule**, choose **Add custom schedule**, download the CSV template, and replace its example rows with your own schedule. Use one row per workout, one sport per imported plan, and keep the template's column names and order. Enter the week, session number, sport (`run`, `bike`, or `swim`), title, duration in minutes and/or distance in kilometres, and optional notes. Commas or line breaks inside a field should be enclosed in double quotes. An optional source URL must use HTTPS.
@@ -50,7 +82,7 @@ Training context uses actual logged activities, not planned workouts or calendar
 
 ## Import an Apple Health snapshot
 
-Trainkit does not read Health automatically. To import a snapshot on iPhone, open Apple Health, tap your profile picture, choose **Export All Health Data**, and save the ZIP in Files. In Trainkit's **Your data** area, choose the ZIP, or an extracted `export.xml`. Processing happens in a browser worker. Supported records are running, cycling and swimming workouts, resting heart rate, asleep duration and HRV SDNN. Imported workouts are deduplicated; resting heart rate and HRV are averaged by day and source. Unsupported or invalid values may be skipped with an import note.
+In the website/browser version, Health data is imported by a user-selected snapshot; automatic HealthKit access is available only in the native iPhone companion described below. To import a snapshot on iPhone, open Apple Health, tap your profile picture, choose **Export All Health Data**, and save the ZIP in Files. In Trainkit's **Your data** area, choose the ZIP, or an extracted `export.xml`. Processing happens in a browser worker. Supported records are running, cycling and swimming workouts, resting heart rate, asleep duration and HRV SDNN. Imported workouts are deduplicated; resting heart rate and HRV are averaged by day and source. Unsupported or invalid values may be skipped with an import note.
 
 Sleep excludes in-bed/awake categories and combines overlapping asleep records within each source. Segments separated by at most 90 minutes form one session without counting the gaps; the source-local end date labels that session. Naps on the same end date are included. This attribution rule and device estimates can differ from Apple Health's own reconciliation. More than 24-hour sessions or source-day totals are omitted. Reimporting replaces the supplied daily aggregates rather than adding them again, and preserves other previously imported metric fields absent from the new snapshot. No individual sleep stages or HRV samples are stored after processing. The sleep-record limit is 200,000.
 
@@ -58,10 +90,16 @@ This is a snapshot. Export and import again whenever you want to refresh it. The
 
 ## Back up, restore or delete data
 
-In **Your data**, download a JSON backup to keep a portable copy of your plans, logs, check-ins and imported records. Store it somewhere private: it contains health and training information. To restore, select the JSON file and confirm replacement. Restore replaces the current personal data in this browser; download a current backup first if you need to keep it.
+In **Your data**, download a JSON backup to keep a portable copy of your plans, logs, check-ins and imported records. Store it somewhere private: it contains health and training information. To restore, select the JSON file and confirm replacement. Restore replaces current personal data; download a current backup first if you need to keep it.
 
 You can delete the Apple Health import while keeping manual logs and plans, or delete all personal Trainkit data from this browser. Deletion cannot be undone unless you have a backup.
 
+## Native iPhone HealthKit
+
+In the native iPhone companion, open **Your data → Apple Health connection → Enable Apple Health** and approve the requested read types. Trainkit reads workouts, sleep analysis, resting heart rate and HRV SDNN. It never writes Health samples. When enabled, it refreshes up to the last 365 days when the app opens or returns to the foreground. **Refresh now** runs an immediate read; **Stop automatic refresh** stops future reads without deleting existing records. No background refresh is enabled. Apple does not report read denial to apps, so an empty result can indicate no data, limited access or denied access; review Apple Health → profile → Apps → Trainkit.
+
+The web browser cannot connect to HealthKit automatically. Continue to use the manual export/import workflow there. HealthKit is a native-app feature; the current iOS project has an unsigned Simulator build, and signing plus real-device access still require verification (see [iPhone build notes](../ios/README.md)).
+
 ## Install on iPhone
 
-Open Trainkit in Safari and use **Share → Add to Home Screen** to add it to your Home Screen. Personal data remains in that browser on that device; there is no account sync. Back up regularly. Offline behavior is not a supported or verified promise.
+Open Trainkit in Safari and use **Share → Add to Home Screen** to add the website to your Home Screen. Browser data stays in that browser profile. The native iPhone companion is a separate installation with its own local data and HealthKit connection. Optional encrypted backup export and explicit encrypted Vercel transfer can move a reviewed backup between devices. Transfer requires a pairing code and passphrase and does not sync or merge automatically. A server-offline reload, bundled-plan browsing and offline enrollment persistence passed in macOS Safari. Physical-iPhone offline behavior still needs verification; the in-app browser failed this check.

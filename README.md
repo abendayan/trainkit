@@ -1,6 +1,6 @@
 # Trainkit
 
-Trainkit is an iPhone-friendly training planner and log for running, cycling and swimming. It puts published plan schedules on a calendar, records completed workouts, and can review local Apple Health export snapshots. It is a web app/PWA; it does not connect directly to HealthKit.
+Trainkit is an iPhone-friendly training planner and log for running, cycling and swimming. It combines published plan calendars, weekly availability, workout logging, recovery review and athlete planning tools. The website supports local Apple Health export snapshots; the native iPhone companion has an optional read-only HealthKit connection that refreshes while the app is open or returns to the foreground.
 
 Deployed on Vercel: [trainkit-gamma.vercel.app](https://trainkit-gamma.vercel.app/). The connected workspace currently requires Vercel sign-in. On iPhone, open the app in Safari and use Share → Add to Home Screen. Start in **Plan library → Preview & start**, or explore the separate demo first.
 
@@ -17,7 +17,7 @@ Open the local URL printed by Vite. To create a production build, run `npm run b
 
 ## Built-in plans
 
-The main library has 26 ready-to-start plans and courses: NHS Couch to 5K; 18 of the locally bundled EXPL.SPACE schedules (13 Pfitzinger and five Hansons); adult learn-to-swim foundations, Swimathon 400 m and SwimJim beginner swimming; three indoor cycling plans (two repeatable TWHEELS weeks and BODY BIKE's six-week plan); and Andrew Miller Coaching's 25-week 100-mile plan. These plans include the available daily workout prescriptions in the app, so no plan import is required. Preview every week or skill and open source notes before starting. Where a publisher leaves a measurement unspecified, Trainkit does not fill it in with a guess.
+The main library has 27 ready-to-start plans and courses: NHS Couch to 5K; 18 locally bundled EXPL.SPACE schedules (13 Pfitzinger and five Hansons); adult learn-to-swim foundations, Swimathon 400 m and SwimJim beginner swimming; three indoor cycling plans (two repeatable TWHEELS weeks and BODY BIKE's six-week plan); Andrew Miller Coaching's 25-week 100-mile plan; and California Triathlon's complete 12-week sprint schedule. Preview every week or skill and open source notes before starting. Where a publisher leaves a measurement unspecified, Trainkit does not fill it in with a guess.
 
 The learn-to-swim course follows U.S. Masters Swimming’s nine-skill teaching progression, with all lesson instructions in the app. It starts without a swimming-distance prerequisite and requires a qualified adult swim instructor in the water. Only the current skill is booked; learners can repeat or pause it, and advance after confirming instructor agreement. These are skill stages, not a nine-week programme. Breath-holding challenges are omitted as a disclosed safety adaptation.
 
@@ -27,7 +27,7 @@ On fixed-calendar plans such as EXPL and Andrew Miller's ultra plan, choose the 
 
 The 41-item running directory is a separate, collapsed collection of external guide and book references, not ready-to-start schedules. Other source-linked entries remain available for existing enrollments. The main library contains global plans; personal CSV schedules are added through the optional advanced importer. Import only schedules you have the right to use.
 
-Trainkit also supports manual activity logs, recovery check-ins and trends, optional Apple Health XML/ZIP snapshots, and JSON backup/restore. See [the user guide](docs/USER_GUIDE.md) and [privacy notes](docs/PRIVACY.md) for usage and data handling. The app does not connect directly to HealthKit.
+Trainkit also supports combined availability planning, reviewed schedule adjustments and source-plan alternatives, recent plan-fit comparisons, planned/actual matching, sport-specific insight (including FTP and running splits), duplicate exclusion from analysis while retaining raw history, recovery review, race checklists, NHS strength foundations, fueling tolerance logs, equipment tracking and weekly personal review. Calendar integration is `.ics` file exchange for a supported subset, not live OAuth synchronization. See [the user guide](docs/USER_GUIDE.md), [feature status](docs/FEATURE_STATUS.md) and [privacy notes](docs/PRIVACY.md).
 
 ## Project
 
@@ -37,4 +37,4 @@ Plans link to their publishers and include source notes. NHS Couch to 5K is avai
 
 ## Scope and limits
 
-Trainkit stores health and training data in this browser's IndexedDB. There is no account, cross-device sync, native HealthKit bridge, automatic wearable refresh, medical diagnosis, or coaching guarantee. Browser storage can be evicted; download a private backup if you need to preserve your records. The running reference directory is curated and not exhaustive. Use each plan's prerequisites and safety guidance. Offline operation is not currently documented as a supported feature.
+Trainkit stores health and training data locally by default. There is no account or automatic cross-device sync. Optional encrypted backup export and explicit encrypted Vercel device transfer are available; the transfer sends ciphertext only, requires user action and does not merge devices. The native HealthKit app has only been built unsigned for Simulator; signed physical-iPhone HealthKit verification remains. Offline reload, plan browsing and enrollment persistence passed in macOS Safari; physical-iPhone offline verification remains. The running reference directory is curated and not exhaustive. Use each plan's prerequisites and safety guidance. Trainkit does not execute or control workouts.

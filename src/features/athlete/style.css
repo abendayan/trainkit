@@ -1,0 +1,151 @@
+.athlete-hub {
+  margin-block: 24px;
+  min-width: 0;
+}
+.athlete-hub h3 {
+  margin-block: 18px 10px;
+}
+.athlete-hub p {
+  line-height: 1.65;
+}
+.athlete-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 20px 0;
+}
+.athlete-tabs .button {
+  min-height: 44px;
+  flex: 1 1 145px;
+  white-space: normal;
+}
+.athlete-form {
+  max-width: 720px;
+  margin: 20px 0;
+  padding: 20px;
+  border: 1px solid #dce3d6;
+  border-radius: 16px;
+  background: #fafbf7;
+}
+.athlete-form input,
+.athlete-form select,
+.athlete-form textarea {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.athlete-form textarea {
+  min-height: 90px;
+}
+.athlete-records {
+  display: grid;
+  gap: 14px;
+}
+.athlete-records article {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid #dce3d6;
+  border-radius: 14px;
+}
+.athlete-records article p,
+.athlete-records li {
+  overflow-wrap: anywhere;
+}
+.athlete-records details {
+  margin: 14px 0;
+}
+.athlete-records label:not(.athlete-check) {
+  display: grid;
+  gap: 7px;
+  margin: 12px 0;
+}
+.athlete-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 0;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.athlete-check input[type="checkbox"] {
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+}
+.athlete-pre {
+  white-space: pre-wrap;
+}
+.athlete-stats {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.athlete-stats p {
+  flex: 1 1 110px;
+  background: #eef3e8;
+  padding: 14px;
+  border-radius: 12px;
+}
+.athlete-stats strong {
+  display: block;
+  font-size: 25px;
+}
+.strength-guide details {
+  padding: 12px 0;
+  border-bottom: 1px solid #dce3d6;
+}
+.movement-demo {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.movement-demo svg {
+  width: 160px;
+  max-width: 100%;
+}
+.workspace-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
+}
+.workspace-tabs button {
+  flex: 1 1 120px;
+  min-height: 44px;
+  white-space: normal;
+}
+.plan-fit {
+  background: #f1f5eb;
+  padding: 16px;
+  border-radius: 14px;
+  margin: 15px 0;
+}
+.plan-fit dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.plan-fit dt {
+  color: #53675c;
+}
+.plan-fit dd {
+  margin: 0;
+  font-weight: 600;
+}
+@media (max-width: 480px) {
+  .athlete-form {
+    padding: 14px;
+  }
+  .athlete-records article {
+    padding: 14px;
+  }
+  .athlete-hub .form-actions {
+    align-items: stretch;
+  }
+  .athlete-hub .form-actions .button {
+    flex: 1 1 100%;
+  }
+}
