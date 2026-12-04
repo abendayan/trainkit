@@ -1,0 +1,43 @@
+import { defineConfig } from "vitest/config";
+import react from "@vitejs/plugin-react";
+import expl from "./api/expl.ts";
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+export default defineConfig({
+  plugins: [
+    react(),
+    {
+      name: "trainkit-local-plan-proxy",
+      configureServer(server) {
+        server.middlewares.use("/api/expl", (req, res) => {
+          void expl(req, res);
+        });
+      },
+      configurePreviewServer(server) {
+        server.middlewares.use("/api/expl", (req, res) => {
+          void expl(req, res);
+        });
+      },
+    },
+    {
+      name: "trainkit-offline-shell",
+      generateBundle(_, bundle) {
+        const assets = Object.keys(bundle)
+          .filter((name) => name.startsWith("assets/"))
+          .map((name) => `/${name}`);
+        const build = createHash("sha256")
+          .update(assets.join("|"))
+          .digest("hex")
+          .slice(0, 12);
+        const source = readFileSync(
+          new URL("./scripts/sw.template.js", import.meta.url),
+          "utf8",
+        )
+          .replace("__BUILD__", build)
+          .replace("__ASSET_MANIFEST__", JSON.stringify(assets));
+        this.emitFile({ type: "asset", fileName: "sw.js", source });
+      },
+    },
+  ],
+  test: { environment: "node" },
+});

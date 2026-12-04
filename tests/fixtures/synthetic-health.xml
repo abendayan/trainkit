@@ -1,0 +1,7 @@
+<?xml version="1.0"?><HealthData>
+<Workout workoutActivityType="HKWorkoutActivityTypeRunning" duration="30" durationUnit="min" startDate="2026-12-03 07:00:00 +0200" sourceName="Synthetic Watch" totalDistance="5" totalDistanceUnit="km"/>
+<Workout workoutActivityType="HKWorkoutActivityTypeCycling" duration="3600" durationUnit="s" startDate="2026-12-02 07:00:00 +0200" sourceName="Synthetic Watch"><WorkoutStatistics type="HKQuantityTypeIdentifierDistanceCycling" sum="20" unit="km"/></Workout>
+<Workout workoutActivityType="HKWorkoutActivityTypeSwimming" duration="25" durationUnit="min" startDate="2026-12-01 07:00:00 +0200" sourceName="Synthetic Watch"><WorkoutStatistics type="HKQuantityTypeIdentifierDistanceSwimming" sum="1000" unit="m"/></Workout>
+<Record type="HKQuantityTypeIdentifierRestingHeartRate" value="57" unit="count/min" startDate="2026-12-03 07:00:00 +0200" sourceName="Synthetic Watch"/>
+<Record type="HKQuantityTypeIdentifierRestingHeartRate" value="61" unit="count/min" startDate="2026-12-03 07:00:00 +0200" sourceName="Synthetic Ring"/>
+</HealthData>

@@ -1,0 +1,2526 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
+import {
+  ArrowDownToLine,
+  ArrowRight,
+  ArrowUpRight,
+  CalendarDays,
+  ChartNoAxesColumnIncreasing,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  CircleHelp,
+  Clock3,
+  Database,
+  Download,
+  FileUp,
+  Flag,
+  Leaf,
+  Library,
+  LoaderCircle,
+  Menu,
+  Plus,
+  Settings2,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
+import type {
+  AppState,
+  CheckIn,
+  PlanDefinition,
+  ScheduledSession,
+  Sport,
+  Workout,
+} from "./types";
+import { plans } from "./data/plans";
+import { runningCatalog } from "./data/running-catalog";
+import {
+  buildSchedule,
+  createEnrollment,
+  validateEnrollment,
+} from "./lib/planner";
+import {
+  initialState,
+  loadState,
+  saveState,
+  parseBackup,
+  mergeWorkouts,
+} from "./lib/storage";
+import { importHealthFile } from "./lib/health";
+import { weeklySeries, compareBenchmarks, formatPace } from "./lib/analytics";
+import { parsePersonalPlanCsv, personalPlanTemplate } from "./lib/personalPlan";
+import { addDays, dateKey, demoState, monday } from "./lib/demo";
+import ExplImport from "./components/ExplImport";
+import {
+  AthleticArt,
+  Empty,
+  Modal,
+  SourceLink,
+  SportBadge,
+  SportIcon,
+  sportNames,
+} from "./components/Primitives";
+import ActivityTrend from "./components/ActivityTrend";
+
+type Page = "today" | "plan" | "progress" | "library" | "data";
+type Dialog =
+  | { kind: "log"; sport?: Sport }
+  | { kind: "enroll"; plan: PlanDefinition }
+  | { kind: "session"; session: ScheduledSession }
+  | { kind: "edit"; workout: Workout }
+  | { kind: "profile" }
+  | { kind: "checkin" }
+  | { kind: "personal" }
+  | { kind: "expl" }
+  | { kind: "delete" }
+  | null;
+const today = dateKey(new Date());
+const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const navItems = [
+  { id: "today", label: "Today", icon: Leaf },
+  { id: "plan", label: "My plan", icon: CalendarDays },
+  { id: "progress", label: "Progress", icon: ChartNoAxesColumnIncreasing },
+  { id: "library", label: "Plan library", icon: Library },
+  { id: "data", label: "Your data", icon: Database },
+] as const;
+const prettyDate = (
+  date: string,
+  options: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" },
+) => new Date(`${date}T12:00:00`).toLocaleDateString("en", options);
+const minutes = (n: number) =>
+  n >= 60
+    ? `${Math.floor(n / 60)}h${n % 60 ? ` ${Math.round(n % 60)}m` : ""}`
+    : `${Math.round(n)} min`;
+function distanceLabel(distance: number, sport: Sport, compact = false) {
+  if (sport === "swim" || distance < 1)
+    return `${Math.round(distance * 1000)}${compact ? "m" : " m"}`;
+  return `${Number(distance.toFixed(1))}${compact ? "k" : " km"}`;
+}
+function download(text: string, name: string, type = "application/json") {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function App() {
+  const [real, setReal] = useState<AppState>(initialState);
+  const [demo, setDemo] = useState<AppState | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [persistenceReady, setPersistenceReady] = useState(false);
+  const [page, setPage] = useState<Page>("today");
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [week, setWeek] = useState(monday(today));
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [sportFilter, setSportFilter] = useState<Sport | "all">("all");
+  const [importProgress, setImportProgress] = useState<number | null>(null);
+  const [importMessage, setImportMessage] = useState("");
+  const importAbort = useRef<AbortController | null>(null);
+  const saveQueue = useRef(Promise.resolve());
+  const [catalogSearch, setCatalogSearch] = useState("");
+  const [distance, setDistance] = useState("All distances");
+  const state = demo ?? real;
+  const allPlans = useMemo(
+    () => [...plans, ...(state.personalPlans ?? [])],
+    [state.personalPlans],
+  );
+  const schedule = useMemo(
+    () =>
+      buildSchedule(state.enrollments, state.overrides, state.personalPlans),
+    [state.enrollments, state.overrides, state.personalPlans],
+  );
+  const update = (fn: (s: AppState) => AppState) => {
+    if (demo) setDemo((s) => fn(s!));
+    else setReal(fn);
+  };
+  useEffect(() => {
+    let active = true;
+    loadState()
+      .then((s) => {
+        if (active) {
+          setReal(s);
+          setPersistenceReady(true);
+          setLoaded(true);
+        }
+      })
+      .catch((e) => {
+        if (active) {
+          setError(
+            `Could not read browser storage: ${String(e)}. You can still use Trainkit this visit.`,
+          );
+          setLoaded(true);
+        }
+      });
+    return () => {
+      active = false;
+      importAbort.current?.abort();
+    };
+  }, []);
+  useEffect(() => {
+    if (!loaded || !persistenceReady) return;
+    saveQueue.current = saveQueue.current
+      .then(() => saveState(real))
+      .catch(() =>
+        setError(
+          "Changes could not be saved to this browser. Download a backup from Your data.",
+        ),
+      );
+  }, [real, loaded, persistenceReady]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(""), 4500);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  const weekSessions = schedule.filter(
+    (s) => s.date >= week && s.date <= addDays(week, 6),
+  );
+  const plannedMinutes = weekSessions
+    .filter((s) => s.status !== "skipped")
+    .reduce((n, s) => n + (s.durationMin ?? 0), 0);
+  const unknownMinutes = weekSessions.filter(
+    (s) => s.status !== "skipped" && s.durationMin === undefined,
+  ).length;
+  const currentWeek = monday(today);
+  const recorded = state.workouts.filter(
+    (w) => w.date >= currentWeek && w.date <= addDays(currentWeek, 6),
+  );
+  const next = schedule.find((s) => s.date >= today && s.status === "planned");
+  const todayCheck = state.checkIns.find((c) => c.date === today);
+  const budget = state.profile.weeklyBudgetMin;
+  const setOverride = (
+    s: ScheduledSession,
+    value: AppState["overrides"][string],
+  ) =>
+    update((st) => ({
+      ...st,
+      overrides: {
+        ...st.overrides,
+        [s.id]: { ...st.overrides[s.id], ...value },
+      },
+    }));
+  const navigate = (p: Page) => {
+    setPage(p);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  };
+  const handleImport = async (file: File) => {
+    if (demo) {
+      setError("Exit the demo to import into your personal data.");
+      return;
+    }
+    const controller = new AbortController();
+    importAbort.current = controller;
+    setImportProgress(0);
+    setImportMessage("Reading your export on this device…");
+    setError("");
+    try {
+      const data = await importHealthFile(
+        file,
+        setImportProgress,
+        controller.signal,
+      );
+      setReal((s) => {
+        const metrics = new Map(
+          s.dailyMetrics.map((m) => [`${m.date}|${m.source}`, m]),
+        );
+        data.dailyMetrics.forEach((m) =>
+          metrics.set(`${m.date}|${m.source}`, m),
+        );
+        return {
+          ...s,
+          workouts: mergeWorkouts(s.workouts, data.workouts),
+          dailyMetrics: [...metrics.values()].sort((a, b) =>
+            a.date.localeCompare(b.date),
+          ),
+          lastImport: {
+            importedAt: new Date().toISOString(),
+            workouts: data.workouts.length,
+            warnings: data.warnings,
+          },
+        };
+      });
+      setImportMessage(
+        `Import complete. Found ${data.workouts.length} supported workouts and ${data.dailyMetrics.length} resting heart rate days. Repeated records are deduplicated.`,
+      );
+    } catch (e) {
+      setImportMessage("");
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setImportProgress(null);
+      importAbort.current = null;
+    }
+  };
+  const uploadBackup = async (file: File) => {
+    try {
+      const restored = parseBackup(await file.text());
+      setReal(restored);
+      setPersistenceReady(true);
+      setNotice("Backup restored to your personal data.");
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "Could not restore this backup.",
+      );
+    }
+  };
+  const filteredCatalog = runningCatalog.filter(
+    (g) =>
+      (distance === "All distances" || g.distances.includes(distance)) &&
+      `${g.title} ${g.author} ${g.description}`
+        .toLowerCase()
+        .includes(catalogSearch.toLowerCase()),
+  );
+  return (
+    <div className="app-shell">
+      <a className="skip-link" href="#main-content">
+        Skip to content
+      </a>
+      <aside className="sidebar">
+        <a
+          href="#"
+          className="brand"
+          onClick={(e) => {
+            e.preventDefault();
+            navigate("today");
+          }}
+        >
+          <span className="brand-mark">
+            <span />
+            <span />
+            <span />
+          </span>
+          trainkit
+        </a>
+        <div className="workspace-label">YOUR EVERYDAY ENDURANCE</div>
+        <nav aria-label="Main navigation">
+          {navItems.map((n) => (
+            <button
+              key={n.id}
+              className={`nav-link ${page === n.id ? "active" : ""}`}
+              onClick={() => navigate(n.id)}
+              aria-current={page === n.id ? "page" : undefined}
+            >
+              <n.icon size={20} />
+              {n.label}
+              {n.id === "library" ? (
+                <span className="new-pill">EXPLORE</span>
+              ) : null}
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="local-badge">
+            <ShieldCheck size={18} />
+            <div>
+              <strong>Yours, by design.</strong>
+              <span>Training data stays on this device.</span>
+            </div>
+          </div>
+          <button
+            className="profile-button"
+            onClick={() => setDialog({ kind: "profile" })}
+          >
+            <span className="avatar">
+              {state.profile.name
+                ? state.profile.name.charAt(0).toUpperCase()
+                : "Y"}
+            </span>
+            <span>
+              <strong>{state.profile.name || "Your training space"}</strong>
+              <small>Time & preferences</small>
+            </span>
+            <Settings2 size={17} />
+          </button>
+        </div>
+      </aside>
+      <div className="main-wrap">
+        <header className="topbar">
+          <span className="mobile-brand">
+            <span className="brand-mark">
+              <span />
+              <span />
+              <span />
+            </span>
+            trainkit
+          </span>
+          <div className="breadcrumb">
+            Your training space <span>/</span>{" "}
+            {navItems.find((n) => n.id === page)?.label}
+          </div>
+          <div className="topbar-right">
+            <span className="device-status">
+              <span /> On-device storage
+            </span>
+            <button
+              className="icon-button"
+              aria-label="Time and preferences"
+              onClick={() => setDialog({ kind: "profile" })}
+            >
+              <Settings2 size={18} />
+            </button>
+            <button
+              className="button small primary"
+              onClick={() => setDialog({ kind: "log" })}
+            >
+              <Plus size={16} /> Log activity
+            </button>
+          </div>
+        </header>
+        {demo ? (
+          <div className="demo-banner">
+            <span>
+              <Sparkles size={16} />
+              <strong>Demo space</strong>
+              <span>Illustrative data. Your personal space is separate.</span>
+            </span>
+            <button
+              onClick={() => {
+                setDemo(null);
+                setNotice("Back in your personal space.");
+              }}
+            >
+              Exit demo <X size={15} />
+            </button>
+          </div>
+        ) : null}
+        <main id="main-content" tabIndex={-1}>
+          {error ? (
+            <div className="alert error" role="alert">
+              <span>{error}</span>
+              <button
+                className="icon-button"
+                aria-label="Dismiss error"
+                onClick={() => setError("")}
+              >
+                <X size={16} />
+              </button>
+            </div>
+          ) : null}
+          {!loaded ? (
+            <div className="loading">
+              <LoaderCircle className="spin" /> Opening your training space…
+            </div>
+          ) : (
+            <>
+              {page === "today" ? (
+                <>
+                  <div className="page-heading">
+                    <div>
+                      <p className="eyebrow">
+                        {prettyDate(today, {
+                          weekday: "long",
+                          month: "long",
+                          day: "numeric",
+                        })}
+                      </p>
+                      <h1>
+                        A little structure.
+                        <br className="mobile-only" /> A lot of possibility.
+                      </h1>
+                      <p>Make room for training. Keep room for life.</p>
+                    </div>
+                    <button
+                      className="button secondary"
+                      onClick={() => setDialog({ kind: "profile" })}
+                    >
+                      <Clock3 size={16} /> {minutes(budget)} / week{" "}
+                      <Settings2 size={14} />
+                    </button>
+                  </div>
+                  <section className="hero-panel">
+                    <div className="hero-copy">
+                      <span className="hero-kicker">
+                        <span /> BUILT AROUND YOUR REAL LIFE
+                      </span>
+                      <h2>
+                        {state.enrollments.length
+                          ? "Your next chapter\nstarts with one session."
+                          : "Big goals.\nA week that works."}
+                      </h2>
+                      <p>
+                        {state.enrollments.length
+                          ? "A plan is a starting point. Move, shorten or skip a session when life asks you to."
+                          : "Running, cycling, swimming. Find a published plan and give it a place in your week."}
+                      </p>
+                      <div className="hero-actions">
+                        <button
+                          className="button lime"
+                          onClick={() =>
+                            next
+                              ? setDialog({ kind: "session", session: next })
+                              : navigate("library")
+                          }
+                        >
+                          {next ? "See next session" : "Find your first plan"}
+                          <ArrowRight size={17} />
+                        </button>
+                        {!demo && !state.enrollments.length ? (
+                          <button
+                            className="hero-demo"
+                            onClick={() => setDemo(demoState())}
+                          >
+                            Explore demo <ArrowUpRight size={15} />
+                          </button>
+                        ) : null}
+                      </div>
+                      <div className="hero-sports">
+                        {(["run", "bike", "swim"] as Sport[]).map((s) => (
+                          <span key={s}>
+                            <SportIcon sport={s} size={16} />
+                            {sportNames[s]}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <AthleticArt />
+                  </section>
+                  <div className="dashboard-columns">
+                    <section className="week-section">
+                      <SectionHeading
+                        title="Your week, at a glance"
+                        subtitle="A little intention goes a long way."
+                        action={
+                          <button
+                            className="text-button"
+                            onClick={() => navigate("plan")}
+                          >
+                            View calendar <ArrowRight size={15} />
+                          </button>
+                        }
+                      />
+                      <WeekCalendar
+                        week={week}
+                        sessions={weekSessions}
+                        onChange={setWeek}
+                        onSession={(s) =>
+                          setDialog({ kind: "session", session: s })
+                        }
+                      />
+                      <div className="budget-row">
+                        <div>
+                          <Clock3 size={17} />
+                          <strong>{minutes(plannedMinutes)} planned</strong>
+                          <span>of {minutes(budget)} available</span>
+                        </div>
+                        <button
+                          className="text-button"
+                          onClick={() => setDialog({ kind: "profile" })}
+                        >
+                          Edit budget
+                        </button>
+                      </div>
+                      <div
+                        className={`budget-track ${plannedMinutes > budget ? "over" : ""}`}
+                      >
+                        <span
+                          style={{
+                            width: `${Math.min(100, (plannedMinutes / budget) * 100)}%`,
+                          }}
+                        />
+                      </div>
+                      {plannedMinutes > budget ? (
+                        <p className="warning-text">
+                          {minutes(plannedMinutes - budget)} over your weekly
+                          budget. Adjust any session to make room.
+                        </p>
+                      ) : null}
+                      {unknownMinutes ? (
+                        <p className="muted tiny">
+                          {unknownMinutes} session
+                          {unknownMinutes > 1 ? "s have" : " has"} no published
+                          duration and {unknownMinutes > 1 ? "are" : "is"}{" "}
+                          excluded from this total. Add your own time block.
+                        </p>
+                      ) : null}
+                    </section>
+                    <section className="next-section">
+                      <SectionHeading
+                        title="Up next"
+                        action={
+                          <span className="tiny muted">
+                            ONE SESSION AT A TIME
+                          </span>
+                        }
+                      />
+                      {next ? (
+                        <button
+                          className={`next-workout ${next.sport}`}
+                          onClick={() =>
+                            setDialog({ kind: "session", session: next })
+                          }
+                        >
+                          <div className="row-between">
+                            <SportBadge sport={next.sport} />
+                            <ArrowUpRight size={19} />
+                          </div>
+                          <p className="next-date">
+                            {prettyDate(next.date, {
+                              weekday: "long",
+                              month: "short",
+                              day: "numeric",
+                            })}
+                          </p>
+                          <h3>{next.title}</h3>
+                          <p className="next-details">
+                            {next.durationMin !== undefined
+                              ? minutes(next.durationMin)
+                              : "Time block not set"}
+                            {next.distanceKm !== undefined
+                              ? ` · ${distanceLabel(next.distanceKm, next.sport)}`
+                              : ""}
+                          </p>
+                          <span className="workout-footer">
+                            View session & adjust <ArrowRight size={15} />
+                          </span>
+                        </button>
+                      ) : (
+                        <div className="next-empty">
+                          <Flag size={25} />
+                          <h3>Start with a direction.</h3>
+                          <p>
+                            Your next session will appear here when you add a
+                            plan.
+                          </p>
+                          <button
+                            className="text-button"
+                            onClick={() => navigate("library")}
+                          >
+                            Explore plans <ArrowRight size={15} />
+                          </button>
+                        </div>
+                      )}
+                    </section>
+                  </div>
+                  <div className="dashboard-bottom">
+                    <section className="checkin-card">
+                      <div className="round-icon">
+                        <Leaf size={22} />
+                      </div>
+                      <div>
+                        <h3>
+                          {todayCheck
+                            ? "Thanks for checking in."
+                            : "How are you arriving today?"}
+                        </h3>
+                        <p>
+                          {todayCheck
+                            ? `Fatigue ${todayCheck.fatigue}/5 · Stress ${todayCheck.stress}/5 · Soreness ${todayCheck.soreness}/5`
+                            : "Your energy, stress and soreness are part of the picture."}
+                        </p>
+                      </div>
+                      <button
+                        className="button secondary"
+                        onClick={() => setDialog({ kind: "checkin" })}
+                      >
+                        {todayCheck ? "Edit check-in" : "Check in"}
+                        <ArrowRight size={15} />
+                      </button>
+                    </section>
+                    <section className="week-stat">
+                      <span className="eyebrow">RECORDED THIS WEEK</span>
+                      <div>
+                        <strong>
+                          {minutes(
+                            recorded.reduce((sum, w) => sum + w.durationMin, 0),
+                          )}
+                        </strong>
+                        <span>{recorded.length} activities</span>
+                      </div>
+                      <button
+                        className="text-button"
+                        onClick={() => navigate("progress")}
+                      >
+                        See your progress <ArrowRight size={14} />
+                      </button>
+                    </section>
+                  </div>
+                  <div className="page-footnote">
+                    <span>CONSISTENCY HAS ROOM FOR FLEXIBILITY.</span>
+                    <span>
+                      Built for the long run. And the ride. And the swim.
+                    </span>
+                  </div>
+                </>
+              ) : null}
+              {page === "plan" ? (
+                <>
+                  <div className="page-heading">
+                    <div>
+                      <p className="eyebrow">
+                        INTENTION, WITH SOME BREATHING ROOM
+                      </p>
+                      <h1>Your plan. Your week.</h1>
+                      <p>
+                        Source guidance meets your calendar. Every adjustment
+                        stays in your hands.
+                      </p>
+                    </div>
+                    <button
+                      className="button primary"
+                      onClick={() => navigate("library")}
+                    >
+                      <Plus size={17} /> Add a plan
+                    </button>
+                  </div>
+                  <section className="panel calendar-panel">
+                    <WeekCalendar
+                      week={week}
+                      sessions={weekSessions}
+                      onChange={setWeek}
+                      onSession={(s) =>
+                        setDialog({ kind: "session", session: s })
+                      }
+                      expanded
+                    />
+                    <div className="budget-row">
+                      <div>
+                        <Clock3 size={17} />
+                        <strong>{minutes(plannedMinutes)} known time</strong>
+                        <span>/ {minutes(budget)} budget</span>
+                      </div>
+                      {plannedMinutes > budget ? (
+                        <span className="warning-text">Over budget</span>
+                      ) : null}
+                    </div>
+                    {unknownMinutes ? (
+                      <p className="muted tiny">
+                        {unknownMinutes} unknown-duration session(s) excluded.
+                        Open the session to enter your own time block.
+                      </p>
+                    ) : null}
+                  </section>
+                  <SectionHeading
+                    title="Your programmes"
+                    subtitle="Separate plans, fitted into one real week."
+                  />
+                  {!state.enrollments.length ? (
+                    <Empty
+                      title="A fresh calendar is a good place to start."
+                      action={
+                        <button
+                          className="button primary"
+                          onClick={() => navigate("library")}
+                        >
+                          Find a plan <ArrowRight size={16} />
+                        </button>
+                      }
+                    >
+                      Choose a published programme for your sport, then choose
+                      the days that work for you.
+                    </Empty>
+                  ) : (
+                    <div className="enrolled-list">
+                      {state.enrollments.map((e) => {
+                        const p = allPlans.find((p) => p.id === e.planId);
+                        if (!p) return null;
+                        const ss = schedule.filter(
+                          (s) => s.enrollmentId === e.id,
+                        );
+                        const done = ss.filter(
+                          (s) => s.status === "done",
+                        ).length;
+                        return (
+                          <article className="enrolled-plan" key={e.id}>
+                            <SportBadge sport={p.sport} />
+                            <div>
+                              <h3>{p.title}</h3>
+                              <p>
+                                {p.provider} · Started {prettyDate(e.startDate)}{" "}
+                                ·{" "}
+                                {e.trainingDays
+                                  .map((d) => dayNames[d])
+                                  .join(", ")}
+                              </p>
+                              <span className="tiny muted">
+                                {done} of {ss.length} sessions marked done ·
+                                Calendar placement by you
+                              </span>
+                            </div>
+                            <SourceLink href={p.sourceUrl}>
+                              Source guide
+                            </SourceLink>
+                            <button
+                              className="icon-button"
+                              aria-label={`Remove ${p.title} from calendar`}
+                              onClick={() => {
+                                if (
+                                  window.confirm(
+                                    `Remove ${p.title} from your calendar? Recorded activities will stay.`,
+                                  )
+                                ) {
+                                  update((s) => ({
+                                    ...s,
+                                    enrollments: s.enrollments.filter(
+                                      (x) => x.id !== e.id,
+                                    ),
+                                  }));
+                                  setNotice(
+                                    "Plan removed. Recorded activities kept.",
+                                  );
+                                }
+                              }}
+                            >
+                              <Trash2 size={17} />
+                            </button>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <div className="info-strip">
+                    <CircleHelp size={19} />
+                    <p>
+                      Missed sessions never become a backlog. Move, shorten or
+                      skip a session as needed. Marking done updates the
+                      calendar; use <strong>Log activity</strong> to record what
+                      you actually did.
+                    </p>
+                  </div>
+                </>
+              ) : null}
+              {page === "library" ? (
+                <>
+                  <div className="page-heading">
+                    <div>
+                      <p className="eyebrow">A GOOD PLACE TO BEGIN</p>
+                      <h1>Find your next chapter.</h1>
+                      <p>
+                        Real programmes. Original sources. A schedule that works
+                        for you.
+                      </p>
+                    </div>
+                    <button
+                      className="button secondary"
+                      onClick={() => setDialog({ kind: "personal" })}
+                    >
+                      <FileUp size={16} /> Import a schedule
+                    </button>
+                  </div>
+                  <div className="expl-callout">
+                    <div>
+                      <span className="mini-overline">
+                        YOUR NEXT START LINE
+                      </span>
+                      <h2>Bring your EXPL.SPACE plan with you.</h2>
+                      <p>
+                        Import a published schedule directly and align it to
+                        your race date. Browse Pfitzinger, Hansons, Higdon and
+                        more.
+                      </p>
+                    </div>
+                    <button
+                      className="button primary"
+                      onClick={() => setDialog({ kind: "expl" })}
+                    >
+                      <Download size={16} /> Import from EXPL.SPACE
+                    </button>
+                  </div>
+                  <div className="library-intro">
+                    <span className="mini-overline">THE STARTING LINE</span>
+                    <h2>Three sports. Many ways forward.</h2>
+                    <p>
+                      These are separate published programmes. Combining them is
+                      your scheduling choice, and may exceed your time budget.
+                    </p>
+                  </div>
+                  <div className="plan-grid">
+                    {allPlans.map((p) => (
+                      <PlanCard
+                        key={p.id}
+                        plan={p}
+                        onAdd={() => setDialog({ kind: "enroll", plan: p })}
+                      />
+                    ))}
+                  </div>
+                  <section className="running-directory">
+                    <SectionHeading
+                      title="The running bookshelf"
+                      subtitle="From first steps to 100 miles. Find a guide for where you want to go."
+                    />
+                    <div className="catalog-tools">
+                      <label className="search-field">
+                        <span className="sr-only">Search running guides</span>
+                        <input
+                          type="search"
+                          placeholder="Search by plan, coach or author…"
+                          value={catalogSearch}
+                          onChange={(e) => setCatalogSearch(e.target.value)}
+                        />
+                      </label>
+                      <label>
+                        <span className="sr-only">Filter by distance</span>
+                        <select
+                          value={distance}
+                          onChange={(e) => setDistance(e.target.value)}
+                        >
+                          {[
+                            "All distances",
+                            "C25K",
+                            "5K",
+                            "10K",
+                            "Half",
+                            "Marathon",
+                            "50K",
+                            "50mi",
+                            "100K",
+                            "100mi",
+                          ].map((d) => (
+                            <option key={d}>{d}</option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    <p className="tiny muted">
+                      A curated directory, not an exhaustive list. Books and
+                      paid plans open at their original source; their workouts
+                      are not bundled here.
+                    </p>
+                    <div className="catalog-list">
+                      {filteredCatalog.map((g) => (
+                        <article className="catalog-entry" key={g.id}>
+                          <div className="catalog-number">
+                            <SportIcon sport="run" size={22} />
+                          </div>
+                          <div className="catalog-main">
+                            <div className="catalog-tags">
+                              <span>
+                                {g.access === "book"
+                                  ? "BOOK"
+                                  : g.access === "paid"
+                                    ? "PAID GUIDE"
+                                    : "FREE GUIDE"}
+                              </span>
+                              <span>{g.distances.join(" / ")}</span>
+                            </div>
+                            <h3>{g.title}</h3>
+                            <p className="catalog-author">
+                              {g.author} · {g.level}
+                            </p>
+                            <p>{g.description}</p>
+                            <span className="tiny muted">
+                              {g.weeks ? `${g.weeks} · ` : ""}
+                              {g.commitment}
+                            </span>
+                          </div>
+                          <SourceLink href={g.sourceUrl}>
+                            View source
+                          </SourceLink>
+                        </article>
+                      ))}
+                    </div>
+                    {!filteredCatalog.length ? (
+                      <p className="empty">
+                        No guides match this search. Try another distance or
+                        author.
+                      </p>
+                    ) : null}
+                    <div className="info-strip">
+                      <Library size={20} />
+                      <p>
+                        Already own a plan? Import a CSV of your own schedule to
+                        put it on your calendar. Only add workouts you have the
+                        right to use.
+                      </p>
+                      <button
+                        className="text-button"
+                        onClick={() => setDialog({ kind: "personal" })}
+                      >
+                        Import schedule <ArrowRight size={15} />
+                      </button>
+                    </div>
+                  </section>
+                </>
+              ) : null}
+              {page === "progress" ? (
+                <>
+                  <div className="page-heading">
+                    <div>
+                      <p className="eyebrow">THE WORK YOU PUT IN</p>
+                      <h1>See your training take shape.</h1>
+                      <p>
+                        Your recorded activity, with context. Progress is more
+                        than a single number.
+                      </p>
+                    </div>
+                    <button
+                      className="button secondary"
+                      onClick={() => setDialog({ kind: "log" })}
+                    >
+                      <Plus size={16} /> Log activity
+                    </button>
+                  </div>
+                  <SportFilters value={sportFilter} onChange={setSportFilter} />
+                  <Progress
+                    state={state}
+                    sport={sportFilter}
+                    onEdit={(w) => setDialog({ kind: "edit", workout: w })}
+                    onDelete={(w) => {
+                      if (
+                        window.confirm(
+                          `Delete this ${sportNames[w.sport].toLowerCase()} activity from ${prettyDate(w.date)}?`,
+                        )
+                      ) {
+                        update((s) => ({
+                          ...s,
+                          workouts: s.workouts.filter((x) => x.id !== w.id),
+                        }));
+                        setNotice("Activity deleted.");
+                      }
+                    }}
+                  />
+                </>
+              ) : null}
+              {page === "data" ? (
+                <>
+                  <div className="page-heading">
+                    <div>
+                      <p className="eyebrow">YOUR RECORDS. YOUR CONTROL.</p>
+                      <h1>A home for your training.</h1>
+                      <p>
+                        Import a snapshot, keep a backup, and decide what stays.
+                      </p>
+                    </div>
+                    <span className="privacy-pill">
+                      <ShieldCheck size={16} /> On this device
+                    </span>
+                  </div>
+                  <div className="data-grid">
+                    <section className="panel import-panel">
+                      <span className="data-icon">
+                        <Database size={28} />
+                      </span>
+                      <h2>Bring your Apple Health history.</h2>
+                      <p>
+                        Import an export file to see your running, cycling,
+                        swimming and daily resting heart rate alongside your
+                        manual logs.
+                      </p>
+                      <div className="snapshot-label">
+                        IMPORTED SNAPSHOT · MANUAL REFRESH
+                      </div>
+                      <ol className="import-steps">
+                        <li>
+                          <span>1</span>Open Health on your iPhone and tap your
+                          profile picture.
+                        </li>
+                        <li>
+                          <span>2</span>Choose Export All Health Data, then save
+                          the export to Files.
+                        </li>
+                        <li>
+                          <span>3</span>Select the ZIP, or its extracted
+                          export.xml, below.
+                        </li>
+                      </ol>
+                      {demo ? (
+                        <p className="alert">
+                          Exit the demo to import personal health records.
+                        </p>
+                      ) : (
+                        <label
+                          className={`button primary file-button ${importProgress !== null ? "disabled" : ""}`}
+                        >
+                          <FileUp size={17} />
+                          {importProgress !== null
+                            ? "Processing on this device…"
+                            : "Choose Health export"}
+                          <input
+                            type="file"
+                            accept=".zip,.xml,application/zip,text/xml"
+                            disabled={importProgress !== null}
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) void handleImport(f);
+                              e.currentTarget.value = "";
+                            }}
+                          />
+                        </label>
+                      )}
+                      {importProgress !== null ? (
+                        <div className="import-progress" role="status">
+                          <progress max={100} value={importProgress} />
+                          <span>
+                            {Math.round(importProgress)}% · Processing locally
+                          </span>
+                          <button
+                            className="text-button"
+                            onClick={() => importAbort.current?.abort()}
+                          >
+                            Cancel import
+                          </button>
+                        </div>
+                      ) : null}
+                      {importMessage ? (
+                        <p className="import-result" role="status">
+                          {importMessage}
+                        </p>
+                      ) : null}
+                      {state.lastImport ? (
+                        <div className="last-import">
+                          <Check size={17} />
+                          <div>
+                            <strong>
+                              Last imported{" "}
+                              {new Date(
+                                state.lastImport.importedAt,
+                              ).toLocaleDateString()}
+                            </strong>
+                            <p>
+                              {state.lastImport.workouts} supported workouts
+                              found. Import a new export whenever you want to
+                              refresh.
+                            </p>
+                            {state.lastImport.warnings.length ? (
+                              <details>
+                                <summary>
+                                  {state.lastImport.warnings.length} import
+                                  note(s)
+                                </summary>
+                                <ul>
+                                  {state.lastImport.warnings.map((w, i) => (
+                                    <li key={i}>{w}</li>
+                                  ))}
+                                </ul>
+                              </details>
+                            ) : null}
+                          </div>
+                        </div>
+                      ) : null}
+                      <p className="tiny muted">
+                        Your file is processed locally. The raw export is not
+                        retained. Only supported activity records and daily
+                        resting heart rate are saved. Export time-zone offsets
+                        are used to preserve the recorded day.
+                      </p>
+                      <SourceLink href="https://support.apple.com/en-by/guide/iphone/iph5ede58c3d/ios">
+                        Apple export instructions
+                      </SourceLink>
+                    </section>
+                    <div className="data-side">
+                      <section className="panel">
+                        <ShieldCheck size={24} className="green" />
+                        <h3>Private by default.</h3>
+                        <p>
+                          No account. No health-data upload. This web app uses a
+                          manual snapshot, with no live HealthKit connection or
+                          automatic refresh.
+                        </p>
+                        <p className="tiny muted">
+                          Browser storage can be cleared or evicted. A different
+                          browser or device has its own separate records. Keep
+                          regular backups.
+                        </p>
+                      </section>
+                      <section className="panel">
+                        <h3>Your portable training log.</h3>
+                        <p>
+                          {state.workouts.length} recorded activities ·{" "}
+                          {state.enrollments.length} plans ·{" "}
+                          {state.checkIns.length} check-ins
+                        </p>
+                        <button
+                          className="button secondary full"
+                          onClick={() =>
+                            download(
+                              JSON.stringify(state, null, 2),
+                              `trainkit-${demo ? "demo-" : ""}${today}.json`,
+                            )
+                          }
+                        >
+                          <Download size={16} /> Download JSON backup
+                        </button>
+                        <label
+                          className={`button secondary full file-button ${demo ? "disabled" : ""}`}
+                        >
+                          <FileUp size={16} /> Restore backup
+                          <input
+                            type="file"
+                            accept=".json,application/json"
+                            disabled={!!demo}
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (
+                                f &&
+                                window.confirm(
+                                  "Replace your personal training data with this backup? Download a current backup first if you want to keep it.",
+                                )
+                              )
+                                void uploadBackup(f);
+                              e.currentTarget.value = "";
+                            }}
+                          />
+                        </label>
+                        <p className="tiny muted">
+                          A backup contains your training and health records.
+                          Store it somewhere private. Restoring replaces this
+                          device’s personal records.
+                        </p>
+                      </section>
+                      <section className="panel danger-panel">
+                        <h3>A clean slate.</h3>
+                        <p>
+                          Remove imported records only, or delete all training
+                          data from this browser.
+                        </p>
+                        <button
+                          className="text-button"
+                          disabled={!!demo}
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                "Delete imported Health workouts and resting heart rate? Manual logs and plans will stay.",
+                              )
+                            ) {
+                              setReal((s) => ({
+                                ...s,
+                                workouts: s.workouts.filter(
+                                  (w) => w.source !== "apple-health",
+                                ),
+                                dailyMetrics: [],
+                                lastImport: undefined,
+                              }));
+                              setNotice("Imported Health records deleted.");
+                            }
+                          }}
+                        >
+                          Delete Health import
+                        </button>
+                        <button
+                          className="text-button danger"
+                          disabled={!!demo}
+                          onClick={() => setDialog({ kind: "delete" })}
+                        >
+                          Delete all personal data <Trash2 size={14} />
+                        </button>
+                      </section>
+                    </div>
+                  </div>
+                </>
+              ) : null}
+            </>
+          )}
+        </main>
+        <nav className="bottom-nav" aria-label="Mobile navigation">
+          {navItems.map((n) => (
+            <button
+              key={n.id}
+              className={page === n.id ? "active" : ""}
+              aria-current={page === n.id ? "page" : undefined}
+              onClick={() => navigate(n.id)}
+            >
+              <n.icon size={21} />
+              <span>
+                {n.id === "library"
+                  ? "Library"
+                  : n.id === "data"
+                    ? "Data"
+                    : n.label}
+              </span>
+            </button>
+          ))}
+        </nav>
+      </div>
+      {notice ? (
+        <div className="toast" role="status">
+          <Check size={18} />
+          {notice}
+        </div>
+      ) : null}
+      {dialog?.kind === "log" ? (
+        <Modal
+          title="A little work, worth recording."
+          subtitle="Record what actually happened. Optional fields can stay empty."
+          onClose={() => setDialog(null)}
+        >
+          <LogForm
+            sport={dialog.sport}
+            onSave={(w) => {
+              update((s) => ({
+                ...s,
+                workouts: mergeWorkouts(s.workouts, [w]),
+              }));
+              setDialog(null);
+              setNotice("Activity recorded. That counts.");
+            }}
+          />
+        </Modal>
+      ) : null}
+      {dialog?.kind === "edit" ? (
+        <Modal
+          title="Edit your activity."
+          subtitle="Correct your record or add a repeatable benchmark label."
+          onClose={() => setDialog(null)}
+        >
+          <LogForm
+            existing={dialog.workout}
+            sport={dialog.workout.sport}
+            onSave={(w) => {
+              update((s) => ({
+                ...s,
+                workouts: s.workouts.map((x) => (x.id === w.id ? w : x)),
+              }));
+              setDialog(null);
+              setNotice("Activity updated.");
+            }}
+          />
+        </Modal>
+      ) : null}
+      {dialog?.kind === "enroll" ? (
+        <Modal
+          title="Make it part of your week."
+          subtitle={dialog.plan.title}
+          onClose={() => setDialog(null)}
+        >
+          <EnrollmentForm
+            plan={dialog.plan}
+            customPlans={state.personalPlans}
+            onSave={(start, days) => {
+              const e = createEnrollment(
+                dialog.plan.id,
+                start,
+                days,
+                state.personalPlans,
+              );
+              update((s) => ({ ...s, enrollments: [...s.enrollments, e] }));
+              setWeek(monday(start));
+              setDialog(null);
+              navigate("plan");
+              setNotice("Your plan has a place in the calendar.");
+            }}
+          />
+        </Modal>
+      ) : null}
+      {dialog?.kind === "session" ? (
+        <Modal
+          title={dialog.session.title}
+          subtitle={`${sportNames[dialog.session.sport]} · ${prettyDate(dialog.session.date, { weekday: "long", month: "long", day: "numeric" })}`}
+          onClose={() => setDialog(null)}
+        >
+          <SessionForm
+            session={dialog.session}
+            plan={allPlans.find((p) =>
+              state.enrollments.some(
+                (e) =>
+                  e.id === dialog.session.enrollmentId && e.planId === p.id,
+              ),
+            )}
+            onSave={(value) => {
+              setOverride(dialog.session, value);
+              setDialog(null);
+              setNotice("Session updated. Your week, your way.");
+            }}
+            onLog={() =>
+              setDialog({ kind: "log", sport: dialog.session.sport })
+            }
+          />
+        </Modal>
+      ) : null}
+      {dialog?.kind === "profile" ? (
+        <Modal
+          title="Give training some room."
+          subtitle="Set a realistic time budget. You can change it whenever life changes."
+          onClose={() => setDialog(null)}
+        >
+          <ProfileForm
+            state={state}
+            onSave={(profile) => {
+              update((s) => ({ ...s, profile }));
+              setDialog(null);
+              setNotice("Your preferences are saved.");
+            }}
+          />
+        </Modal>
+      ) : null}
+      {dialog?.kind === "checkin" ? (
+        <Modal
+          title="How are you arriving today?"
+          subtitle="Three separate observations. No readiness score, just useful context."
+          onClose={() => setDialog(null)}
+        >
+          <CheckinForm
+            existing={todayCheck}
+            onSave={(c) => {
+              update((s) => ({
+                ...s,
+                checkIns: [...s.checkIns.filter((c) => c.date !== today), c],
+              }));
+              setDialog(null);
+              setNotice("Check-in saved. Make room for how you feel.");
+            }}
+          />
+        </Modal>
+      ) : null}
+      {dialog?.kind === "personal" ? (
+        <Modal
+          title="Bring your own schedule."
+          subtitle="For a plan you own or have permission to use."
+          onClose={() => setDialog(null)}
+        >
+          <PersonalPlanForm
+            onSave={(p) => {
+              update((s) => ({
+                ...s,
+                personalPlans: [...(s.personalPlans ?? []), p],
+              }));
+              setDialog({ kind: "enroll", plan: p });
+            }}
+          />
+        </Modal>
+      ) : null}
+      {dialog?.kind === "expl" ? (
+        <Modal
+          title="Import from EXPL.SPACE"
+          subtitle="Choose a real schedule and your race date. Workouts keep their source calendar spacing."
+          onClose={() => setDialog(null)}
+          wide
+        >
+          <ExplImport
+            onCancel={() => setDialog(null)}
+            onImport={(p, e) => {
+              update((s) => ({
+                ...s,
+                personalPlans: [...(s.personalPlans ?? []), p],
+                enrollments: [...s.enrollments, e],
+              }));
+              setWeek(monday(e.startDate));
+              setDialog(null);
+              navigate("plan");
+              setNotice("EXPL.SPACE schedule imported to your calendar.");
+            }}
+          />
+        </Modal>
+      ) : null}
+      {dialog?.kind === "delete" ? (
+        <Modal
+          title="Delete your personal training data?"
+          subtitle="This removes your logs, plans, imports and check-ins from this browser. This action cannot be undone."
+          onClose={() => setDialog(null)}
+        >
+          <p>Download a JSON backup first if you would like to keep a copy.</p>
+          <div className="form-actions">
+            <button
+              className="button secondary"
+              onClick={() => setDialog(null)}
+            >
+              Keep my data
+            </button>
+            <button
+              className="button danger-button"
+              onClick={() => {
+                setReal(initialState());
+                setPersistenceReady(true);
+                setDialog(null);
+                setNotice("All personal training data deleted.");
+              }}
+            >
+              <Trash2 size={16} /> Delete all data
+            </button>
+          </div>
+        </Modal>
+      ) : null}
+    </div>
+  );
+}
+function SectionHeading({
+  title,
+  subtitle,
+  action,
+}: {
+  title: string;
+  subtitle?: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="section-heading">
+      <div>
+        <h2>{title}</h2>
+        {subtitle ? <p>{subtitle}</p> : null}
+      </div>
+      {action}
+    </div>
+  );
+}
+function WeekCalendar({
+  week,
+  sessions,
+  onChange,
+  onSession,
+  expanded = false,
+}: {
+  week: string;
+  sessions: ScheduledSession[];
+  onChange: (d: string) => void;
+  onSession: (s: ScheduledSession) => void;
+  expanded?: boolean;
+}) {
+  return (
+    <div className={`week-calendar ${expanded ? "expanded" : ""}`}>
+      <div className="calendar-toolbar">
+        <strong>
+          {prettyDate(week)} — {prettyDate(addDays(week, 6))}
+        </strong>
+        <div>
+          <button
+            className="text-button"
+            onClick={() => onChange(monday(today))}
+          >
+            This week
+          </button>
+          <button
+            className="icon-button"
+            aria-label="Previous week"
+            onClick={() => onChange(addDays(week, -7))}
+          >
+            <ChevronLeft size={17} />
+          </button>
+          <button
+            className="icon-button"
+            aria-label="Next week"
+            onClick={() => onChange(addDays(week, 7))}
+          >
+            <ChevronRight size={17} />
+          </button>
+        </div>
+      </div>
+      <div className="calendar-grid">
+        {Array.from({ length: 7 }, (_, i) => {
+          const date = addDays(week, i);
+          const ss = sessions.filter((s) => s.date === date);
+          return (
+            <div
+              className={`calendar-day ${date === today ? "is-today" : ""}`}
+              key={date}
+            >
+              <div className="day-title">
+                <span>{dayNames[new Date(`${date}T12:00:00`).getDay()]}</span>
+                <strong>{Number(date.slice(-2))}</strong>
+              </div>
+              <div className="day-sessions">
+                {ss.length ? (
+                  ss.map((s) => (
+                    <button
+                      key={s.id}
+                      className={`calendar-session ${s.sport} ${s.status}`}
+                      onClick={() => onSession(s)}
+                      aria-label={`${s.title}, ${prettyDate(date)}, ${s.status}`}
+                    >
+                      <SportIcon sport={s.sport} size={17} />
+                      <span>
+                        {expanded
+                          ? s.title
+                          : sportNames[s.sport]
+                              .replace("ning", "")
+                              .replace("Cycling", "Ride")
+                              .replace("Swimming", "Swim")}
+                      </span>
+                      <small>
+                        {s.status === "done"
+                          ? "Done"
+                          : s.status === "skipped"
+                            ? "Skipped"
+                            : s.durationMin !== undefined
+                              ? `${Math.round(s.durationMin)}m`
+                              : s.distanceKm !== undefined
+                                ? distanceLabel(s.distanceKm, s.sport, true)
+                                : "Guide"}
+                      </small>
+                      {s.modified ? (
+                        <span
+                          className="modified-dot"
+                          title="Adjusted by you"
+                        />
+                      ) : null}
+                    </button>
+                  ))
+                ) : (
+                  <span className="rest-day">
+                    {expanded ? "Open day" : "—"}
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+function PlanCard({
+  plan: p,
+  onAdd,
+}: {
+  plan: PlanDefinition;
+  onAdd: () => void;
+}) {
+  return (
+    <article className={`plan-card ${p.sport}`}>
+      <div className="plan-card-art">
+        <SportIcon sport={p.sport} size={50} />
+        <span>
+          {p.sport === "run" ? "01" : p.sport === "bike" ? "02" : "03"}
+        </span>
+        <svg viewBox="0 0 260 130" aria-hidden="true">
+          <path
+            d="M-20 135Q50 10 120 85T280 20M-20 155Q50 30 120 105T280 40M-20 175Q50 50 120 125T280 60"
+            fill="none"
+            stroke="currentColor"
+          />
+        </svg>
+      </div>
+      <div className="plan-card-body">
+        <div className="row-between">
+          <SportBadge sport={p.sport} />
+          <span className="guide-label">
+            {p.mode === "guide" ? "SOURCE-LINKED GUIDE" : "BUILT-IN SCHEDULE"}
+          </span>
+        </div>
+        <p className="plan-provider">{p.provider}</p>
+        <h3>{p.title}</h3>
+        <p>{p.summary}</p>
+        <div className="plan-facts">
+          <span>
+            <CalendarDays size={14} />
+            {p.sport === "swim" ? "20 sessions" : `${p.weeks} weeks`}
+          </span>
+          <span>
+            <Clock3 size={14} />
+            {p.sport === "bike"
+              ? "3–4 rides / week"
+              : `${p.sessionsPerWeek} / week`}
+          </span>
+        </div>
+        <details>
+          <summary>Before you begin & source notes</summary>
+          <p>{p.prerequisite}</p>
+          <p>{p.sourceNote}</p>
+          {p.attribution ? <p className="tiny">{p.attribution}</p> : null}
+        </details>
+        <div className="plan-card-actions">
+          <button className="button primary" onClick={onAdd}>
+            Make a schedule <Plus size={16} />
+          </button>
+          <SourceLink href={p.sourceUrl}>Source</SourceLink>
+        </div>
+      </div>
+    </article>
+  );
+}
+function SportFilters({
+  value,
+  onChange,
+  includeAll = true,
+}: {
+  value: Sport | "all";
+  onChange: (s: Sport | "all") => void;
+  includeAll?: boolean;
+}) {
+  return (
+    <div
+      className="sport-filters"
+      role="group"
+      aria-label="Filter activities by sport"
+    >
+      {(["all", "run", "bike", "swim"] as const)
+        .filter((s) => includeAll || s !== "all")
+        .map((s) => (
+          <button
+            key={s}
+            className={value === s ? "active" : ""}
+            onClick={() => onChange(s)}
+            aria-pressed={value === s}
+          >
+            {s !== "all" ? <SportIcon sport={s} size={17} /> : null}
+            {s === "all" ? "All training" : sportNames[s]}
+          </button>
+        ))}
+    </div>
+  );
+}
+function Progress({
+  state,
+  sport,
+  onEdit,
+  onDelete,
+}: {
+  state: AppState;
+  sport: Sport | "all";
+  onEdit: (w: Workout) => void;
+  onDelete: (w: Workout) => void;
+}) {
+  const [sourceFilter, setSourceFilter] = useState("all");
+  const sources = [...new Set(state.workouts.map((w) => w.sourceName))].sort();
+  const filtered = state.workouts.filter(
+    (w) => sourceFilter === "all" || w.sourceName === sourceFilter,
+  );
+  const series = weeklySeries(filtered, sport, 8, today);
+  const workouts = filtered
+    .filter((w) => sport === "all" || w.sport === sport)
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const max = Math.max(60, ...series.map((p) => p.minutes));
+  const total = series.reduce((sum, p) => sum + p.minutes, 0);
+  const pair = sport === "all" ? null : compareBenchmarks(filtered, sport);
+  return (
+    <>
+      <label className="source-filter">
+        Activity source
+        <select
+          value={sourceFilter}
+          onChange={(e) => setSourceFilter(e.target.value)}
+        >
+          <option value="all">All sources</option>
+          {sources.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="progress-summary">
+        <div>
+          <span className="eyebrow">LAST 8 WEEKS · RECORDED TIME</span>
+          <h2>{minutes(total)}</h2>
+          <p>
+            {series.reduce((n, p) => n + p.sessions, 0)} recorded activities
+            across this window
+          </p>
+        </div>
+        <span className="chart-note">
+          Recorded time shows participation,
+          <br />
+          not a measure of fitness.
+        </span>
+      </div>
+      <section className="panel chart-panel">
+        <SectionHeading
+          title="The rhythm of your weeks"
+          subtitle="Weekly recorded minutes · weeks start Monday"
+        />
+        <div
+          className="bar-chart"
+          role="img"
+          aria-label={series
+            .map(
+              (p) => `${prettyDate(p.week)}: ${Math.round(p.minutes)} minutes`,
+            )
+            .join("; ")}
+        >
+          {series.map((p) => (
+            <div className="bar-column" key={p.week}>
+              <span className="bar-value">
+                {p.minutes ? Math.round(p.minutes) : "—"}
+              </span>
+              <div className="bar-well">
+                <span
+                  style={{
+                    height: `${Math.max(p.minutes ? 2 : 0, (p.minutes / max) * 100)}%`,
+                  }}
+                />
+              </div>
+              <span className="bar-label">{prettyDate(p.week)}</span>
+            </div>
+          ))}
+        </div>
+        {!workouts.length ? (
+          <p className="chart-empty">
+            Your first logged or imported activity will bring this chart to
+            life.
+          </p>
+        ) : null}
+      </section>
+      <ActivityTrend workouts={filtered} sport={sport} />
+      <div className="progress-columns">
+        <section className="panel">
+          <SectionHeading
+            title="Compare the same effort"
+            subtitle="Repeatable benchmarks, with the context attached."
+          />
+          {sport === "all" ? (
+            <p className="muted">
+              Select a sport above to compare repeated benchmark labels.
+              Running, cycling and swimming results stay separate.
+            </p>
+          ) : pair ? (
+            <div className="benchmark-pair">
+              <span className="benchmark-label">
+                <Flag size={16} />
+                {pair.current.benchmark}
+              </span>
+              {[pair.previous, pair.current].map((w, i) => (
+                <div className="benchmark-row" key={w.id}>
+                  <div>
+                    <strong>{i ? "Latest" : "Previous"}</strong>
+                    <span>{prettyDate(w.date)}</span>
+                  </div>
+                  <div>
+                    <strong>{minutes(w.durationMin)}</strong>
+                    <span>
+                      {w.distanceKm !== undefined
+                        ? `${distanceLabel(w.distanceKm, w.sport)} · ${formatPace(w.durationMin, w.distanceKm, w.sport)}`
+                        : "Distance not recorded"}
+                    </span>
+                  </div>
+                </div>
+              ))}
+              <p className="tiny muted">
+                Observed duration difference:{" "}
+                {(pair.current.durationMin - pair.previous.durationMin).toFixed(
+                  1,
+                )}{" "}
+                min. Matching labels do not establish matching conditions or
+                improved fitness. Check distance, effort and context.
+              </p>
+              {pair.current.notes ? (
+                <p className="context-note">
+                  Latest context: {pair.current.notes}
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <div className="benchmark-empty">
+              <Flag size={26} />
+              <h3>Give a familiar effort a name.</h3>
+              <p>
+                Add the same benchmark label to two activities in this sport to
+                compare your recorded results. Keep route, distance, equipment
+                and effort consistent.
+              </p>
+            </div>
+          )}
+        </section>
+        <section className="panel">
+          <SectionHeading
+            title="Resting heart rate"
+            subtitle="Daily mean per source · bpm"
+          />
+          {state.dailyMetrics.length ? (
+            <>
+              <div
+                className="hr-chart"
+                role="img"
+                aria-label={state.dailyMetrics
+                  .slice(-14)
+                  .map((m) => `${m.date}: ${m.restingHeartRate.toFixed(1)} bpm`)
+                  .join("; ")}
+              >
+                {state.dailyMetrics.slice(-14).map((m) => (
+                  <div
+                    key={`${m.date}|${m.source}`}
+                    title={`${m.date}: ${m.restingHeartRate.toFixed(1)} bpm · ${m.source}`}
+                  >
+                    <span
+                      style={{
+                        height: `${Math.min(100, m.restingHeartRate)}%`,
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+              <p className="tiny muted">
+                Latest: {state.dailyMetrics.at(-1)?.restingHeartRate.toFixed(1)}{" "}
+                bpm · {prettyDate(state.dailyMetrics.at(-1)!.date)} ·{" "}
+                {state.dailyMetrics.at(-1)?.source}. Samples are averaged
+                separately for each date and source; multiple sources remain
+                separate and may overlap. This may differ from Health’s source
+                reconciliation. A single value is not a recovery verdict.
+              </p>
+            </>
+          ) : (
+            <p className="muted">
+              No resting heart rate snapshot yet. Import Apple Health records
+              from Your data. Missing data stays missing.
+            </p>
+          )}
+        </section>
+      </div>
+      <SectionHeading
+        title="Your recorded activity"
+        subtitle="Actual sessions, separate from calendar checkmarks."
+      />
+      <p className="tiny muted" style={{ marginBottom: 12 }}>
+        Source names are shown on imported activities. Overlapping records from
+        different devices can describe the same workout; totals may include
+        those overlaps.
+      </p>
+      {!workouts.length ? (
+        <Empty title="Every beginning deserves a record.">
+          Log an activity or import your Apple Health history. No numbers are
+          filled in for you.
+        </Empty>
+      ) : (
+        <div className="activity-list">
+          {workouts.slice(0, 50).map((w) => (
+            <article className="activity-row" key={w.id}>
+              <span className={`activity-sport ${w.sport}`}>
+                <SportIcon sport={w.sport} />
+              </span>
+              <div className="activity-title">
+                <strong>
+                  {sportNames[w.sport]}
+                  {w.benchmark ? ` · ${w.benchmark}` : ""}
+                </strong>
+                <span>
+                  {prettyDate(w.date)} ·{" "}
+                  {w.source === "apple-health"
+                    ? `Health snapshot · ${w.sourceName}`
+                    : w.source === "demo"
+                      ? "Demo activity"
+                      : "Manual log"}
+                </span>
+                {w.notes ? <p>{w.notes}</p> : null}
+              </div>
+              <div className="activity-number">
+                <strong>{minutes(w.durationMin)}</strong>
+                <span>
+                  {w.distanceKm !== undefined
+                    ? distanceLabel(w.distanceKm, w.sport)
+                    : "Distance not recorded"}
+                </span>
+              </div>
+              <div className="activity-extra">
+                {w.distanceKm !== undefined ? (
+                  <span>
+                    {formatPace(w.durationMin, w.distanceKm, w.sport)}
+                  </span>
+                ) : null}
+                {w.rpe !== undefined ? <span>Effort {w.rpe}/10</span> : null}
+              </div>
+              <div className="activity-actions">
+                <button
+                  className="icon-button"
+                  aria-label={`Edit ${sportNames[w.sport]} activity on ${prettyDate(w.date)}`}
+                  onClick={() => onEdit(w)}
+                >
+                  <Settings2 size={15} />
+                </button>
+                <button
+                  className="icon-button"
+                  aria-label={`Delete ${sportNames[w.sport]} activity on ${prettyDate(w.date)}`}
+                  onClick={() => onDelete(w)}
+                >
+                  <Trash2 size={15} />
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+      {workouts.length > 50 ? (
+        <p className="muted tiny">
+          Showing the 50 most recent activities. Your JSON backup includes all
+          records.
+        </p>
+      ) : null}
+    </>
+  );
+}
+function LogForm({
+  sport: initial,
+  onSave,
+  existing,
+}: {
+  sport?: Sport;
+  onSave: (w: Workout) => void;
+  existing?: Workout;
+}) {
+  const [sport, setSport] = useState<Sport>(initial ?? "run");
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const distance = String(f.get("distance") ?? "");
+    const rpe = String(f.get("rpe") ?? "");
+    onSave({
+      id: existing?.id ?? crypto.randomUUID(),
+      sport,
+      date: String(f.get("date")),
+      durationMin: Number(f.get("duration")),
+      distanceKm: distance
+        ? Number(distance) / (sport === "swim" ? 1000 : 1)
+        : undefined,
+      rpe: rpe ? Number(rpe) : undefined,
+      intent: f.get("intent") as Workout["intent"],
+      source: existing?.source ?? "manual",
+      sourceName: existing?.sourceName ?? "Manual log",
+      startDate: existing?.startDate,
+      avgHeartRate: existing?.avgHeartRate,
+      benchmark: String(f.get("benchmark")).trim() || undefined,
+      notes: String(f.get("notes")).trim() || undefined,
+    });
+  }
+  return (
+    <form onSubmit={submit} className="form">
+      <SportFilters
+        includeAll={false}
+        value={sport}
+        onChange={(s) => {
+          if (s !== "all") setSport(s);
+        }}
+      />
+      <div className="form-grid">
+        <label>
+          Date
+          <input
+            name="date"
+            type="date"
+            defaultValue={existing?.date ?? today}
+            required
+            max={today}
+          />
+        </label>
+        <label>
+          Duration · minutes
+          <input
+            name="duration"
+            defaultValue={existing?.durationMin}
+            type="number"
+            min="0.1"
+            max="10080"
+            step="0.1"
+            placeholder="e.g. 30"
+            required
+          />
+        </label>
+        <label>
+          Distance · {sport === "swim" ? "metres" : "kilometres"}{" "}
+          <span className="optional">optional</span>
+          <input
+            key={sport}
+            defaultValue={
+              existing?.distanceKm !== undefined
+                ? existing.distanceKm * (sport === "swim" ? 1000 : 1)
+                : undefined
+            }
+            name="distance"
+            type="number"
+            min="0.001"
+            max={sport === "swim" ? "100000" : "1000"}
+            step="any"
+            placeholder={sport === "swim" ? "e.g. 750" : "e.g. 5"}
+          />
+        </label>
+        <label>
+          Whole-session effort · 0–10 <span className="optional">optional</span>
+          <input
+            name="rpe"
+            defaultValue={existing?.rpe}
+            type="number"
+            min="0"
+            max="10"
+            step="1"
+            placeholder="0 = rest, 10 = maximal"
+          />
+        </label>
+      </div>
+      <label>
+        Intended effort
+        <select name="intent" defaultValue={existing?.intent ?? "unspecified"}>
+          <option value="unspecified">Not specified</option>
+          <option value="easy">Easy</option>
+          <option value="moderate">Moderate</option>
+          <option value="hard">Hard</option>
+        </select>
+      </label>
+      <label>
+        Repeatable benchmark label <span className="optional">optional</span>
+        <input
+          name="benchmark"
+          defaultValue={existing?.benchmark}
+          maxLength={120}
+          placeholder={
+            sport === "run"
+              ? "e.g. Park loop · 5 km"
+              : sport === "bike"
+                ? "e.g. Indoor 20 min · same trainer"
+                : "e.g. 400 m front crawl · 25 m pool"
+          }
+        />
+        <small>
+          Use exactly the same label for comparable efforts. Keep distance and
+          protocol consistent.
+        </small>
+      </label>
+      <label>
+        Context & notes <span className="optional">optional</span>
+        <textarea
+          name="notes"
+          defaultValue={existing?.notes}
+          rows={3}
+          maxLength={2000}
+          placeholder={
+            sport === "swim"
+              ? "Stroke, pool length, rest, aids, effort and conditions…"
+              : sport === "bike"
+                ? "Route, elevation, indoor setup, power device, weather and how you felt…"
+                : "Route, elevation, weather, elapsed vs moving time and how you felt…"
+          }
+        />
+      </label>
+      <div className="form-actions">
+        <button className="button primary" type="submit">
+          Save activity <Check size={17} />
+        </button>
+      </div>
+    </form>
+  );
+}
+function DayPicker({
+  days,
+  onChange,
+}: {
+  days: number[];
+  onChange: (days: number[]) => void;
+}) {
+  return (
+    <div className="day-picker" role="group" aria-label="Training days">
+      {[1, 2, 3, 4, 5, 6, 0].map((d) => (
+        <button
+          key={d}
+          type="button"
+          aria-pressed={days.includes(d)}
+          className={days.includes(d) ? "selected" : ""}
+          onClick={() =>
+            onChange(
+              days.includes(d) ? days.filter((n) => n !== d) : [...days, d],
+            )
+          }
+        >
+          {dayNames[d]}
+        </button>
+      ))}
+    </div>
+  );
+}
+function EnrollmentForm({
+  plan,
+  customPlans,
+  onSave,
+}: {
+  plan: PlanDefinition;
+  customPlans?: PlanDefinition[];
+  onSave: (date: string, days: number[]) => void;
+}) {
+  const [days, setDays] = useState<number[]>(
+    plan.calendarMode === "fixed"
+      ? []
+      : plan.id === "nhs-c25k"
+        ? [1, 3, 5]
+        : plan.id === "bc-sofa50"
+          ? [2, 4, 6, 0]
+          : [1, 2, 3, 4, 5, 6, 0].slice(0, plan.sessionsPerWeek),
+  );
+  const [start, setStart] = useState(today);
+  const [error, setError] = useState("");
+  return (
+    <form
+      className="form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const err = validateEnrollment(plan.id, start, days, customPlans);
+        if (err) {
+          setError(err);
+          return;
+        }
+        onSave(start, days);
+      }}
+    >
+      <SportBadge sport={plan.sport} />
+      <p className="muted">{plan.summary}</p>
+      <label>
+        Plan start date
+        <input
+          type="date"
+          value={start}
+          onChange={(e) => setStart(e.target.value)}
+          required
+        />
+      </label>
+      {plan.calendarMode !== "fixed" ? (
+        <fieldset>
+          <legend>Days that work for you</legend>
+          <DayPicker days={days} onChange={setDays} />
+          <p className="tiny muted">
+            {plan.id === "nhs-c25k"
+              ? "Choose three separated days, with a rest day between runs."
+              : plan.id === "bc-sofa50"
+                ? "Choose four days: most weeks have three rides; the final week has four."
+                : plan.sport === "swim"
+                  ? "Choose two days. Trainkit places the 20 source sessions across your calendar; the publisher does not prescribe a 10-week programme."
+                  : `Choose at least ${plan.sessionsPerWeek} days for your imported schedule.`}
+          </p>
+        </fieldset>
+      ) : (
+        <p className="tiny muted">
+          This imported plan keeps its original day offsets from your chosen
+          start date.
+        </p>
+      )}
+      <div className="info-strip">
+        <CircleHelp size={19} />
+        <p>
+          {plan.mode === "guide"
+            ? "This schedules source-linked calendar entries. Open the publisher guide for full workout instructions; free membership may be required. Unknown durations stay unknown until you set a time block."
+            : "Calendar placement is your choice. Moving or shortening sessions is your adaptation of the source schedule."}
+        </p>
+      </div>
+      <p className="tiny muted">{plan.prerequisite}</p>
+      <SourceLink href={plan.sourceUrl}>Read the original programme</SourceLink>
+      {error ? (
+        <p className="alert error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="form-actions">
+        <button className="button primary" type="submit">
+          Add to my calendar <ArrowRight size={17} />
+        </button>
+      </div>
+    </form>
+  );
+}
+function SessionForm({
+  session: s,
+  plan,
+  onSave,
+  onLog,
+}: {
+  session: ScheduledSession;
+  plan?: PlanDefinition;
+  onSave: (value: AppState["overrides"][string]) => void;
+  onLog: () => void;
+}) {
+  const [date, setDate] = useState(s.date);
+  const [duration, setDuration] = useState(
+    s.durationMin === undefined ? "" : String(s.durationMin),
+  );
+  const [status, setStatus] = useState(s.status);
+  const [error, setError] = useState("");
+  return (
+    <form
+      className="form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (duration && Number(duration) <= 0) {
+          setError("Enter a time block greater than zero.");
+          return;
+        }
+        onSave({
+          date,
+          status,
+          ...(duration ? { durationMin: Number(duration) } : {}),
+        });
+      }}
+    >
+      <div className="row-between">
+        <SportBadge sport={s.sport} />
+        <span className="session-week">
+          {plan?.provider} · Source week {s.week}
+        </span>
+      </div>
+      <div className="session-guidance">
+        <h3>
+          {plan?.mode === "guide"
+            ? "Source-linked workout"
+            : "Original session guidance"}
+        </h3>
+        <p>{s.detail}</p>
+        {s.distanceKm !== undefined ? (
+          <p>
+            <strong>
+              Published distance: {distanceLabel(s.distanceKm, s.sport)}
+            </strong>
+          </p>
+        ) : null}
+        <SourceLink href={s.sourceUrl}>Open publisher workout</SourceLink>
+        {plan?.attribution ? (
+          <p className="tiny muted">{plan.attribution}</p>
+        ) : null}
+      </div>
+      <div className="form-grid">
+        <label>
+          Scheduled date
+          <input
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            required
+          />
+        </label>
+        <label>
+          Your time block · minutes
+          <input
+            type="number"
+            value={duration}
+            min="1"
+            max="10080"
+            step="0.5"
+            placeholder="Unknown — add your estimate"
+            onChange={(e) => setDuration(e.target.value)}
+          />
+        </label>
+      </div>
+      <p className="tiny muted">
+        Changing the date or time block is your calendar adaptation. It does not
+        change the publisher’s workout guidance. Moving runs can remove planned
+        rest days.
+      </p>
+      <fieldset>
+        <legend>Calendar status</legend>
+        <div className="status-picker">
+          {(["planned", "done", "skipped"] as const).map((st) => (
+            <button
+              key={st}
+              type="button"
+              aria-pressed={status === st}
+              className={status === st ? "selected" : ""}
+              onClick={() => setStatus(st)}
+            >
+              {st === "done" ? <Check size={15} /> : null}
+              {st === "planned"
+                ? "Planned"
+                : st === "done"
+                  ? "Done"
+                  : "Skipped"}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      {error ? (
+        <p className="alert error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="form-actions">
+        <button className="button secondary" type="button" onClick={onLog}>
+          <Plus size={16} /> Log actual activity
+        </button>
+        <button className="button primary" type="submit">
+          Save changes <Check size={16} />
+        </button>
+      </div>
+      <p className="tiny muted">
+        Calendar completion and recorded activity are separate. Save calendar
+        changes before logging an activity.
+      </p>
+    </form>
+  );
+}
+function ProfileForm({
+  state,
+  onSave,
+}: {
+  state: AppState;
+  onSave: (p: AppState["profile"]) => void;
+}) {
+  const [days, setDays] = useState(state.profile.daysAvailable);
+  return (
+    <form
+      className="form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        onSave({
+          name: String(data.get("name")).trim(),
+          weeklyBudgetMin: Number(data.get("budget")),
+          daysAvailable: days,
+        });
+      }}
+    >
+      <label>
+        What should we call you? <span className="optional">optional</span>
+        <input
+          name="name"
+          defaultValue={state.profile.name}
+          placeholder="Your first name"
+          maxLength={50}
+        />
+      </label>
+      <label>
+        Weekly training budget · minutes
+        <input
+          name="budget"
+          type="number"
+          min="15"
+          max="10080"
+          step="5"
+          defaultValue={state.profile.weeklyBudgetMin}
+          required
+        />
+        <small>
+          Include travel and changing time in your real-life planning. Calendar
+          totals count only session time.
+        </small>
+      </label>
+      <fieldset>
+        <legend>Days generally available</legend>
+        <DayPicker days={days} onChange={setDays} />
+        <p className="tiny muted">
+          A preference for your planning. Each programme’s training days are
+          selected separately when you add it.
+        </p>
+      </fieldset>
+      <div className="form-actions">
+        <button className="button primary">
+          Save preferences <Check size={16} />
+        </button>
+      </div>
+    </form>
+  );
+}
+function CheckinForm({
+  existing,
+  onSave,
+}: {
+  existing?: CheckIn;
+  onSave: (c: CheckIn) => void;
+}) {
+  return (
+    <form
+      className="form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const f = new FormData(e.currentTarget);
+        onSave({
+          date: today,
+          fatigue: Number(f.get("fatigue")),
+          stress: Number(f.get("stress")),
+          soreness: Number(f.get("soreness")),
+          notes: String(f.get("notes")).trim() || undefined,
+        });
+      }}
+    >
+      {(["fatigue", "stress", "soreness"] as const).map((key) => (
+        <fieldset className="checkin-field" key={key}>
+          <legend>
+            {key === "fatigue"
+              ? "How fatigued do you feel?"
+              : key === "stress"
+                ? "How much stress are you carrying?"
+                : "How sore do you feel?"}
+          </legend>
+          <div className="rating-scale">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <label key={n}>
+                <input
+                  type="radio"
+                  name={key}
+                  value={n}
+                  defaultChecked={existing?.[key] === n}
+                  required
+                />
+                <span>{n}</span>
+              </label>
+            ))}
+          </div>
+          <div className="rating-ends">
+            <span>1 · Very little</span>
+            <span>5 · Very much</span>
+          </div>
+        </fieldset>
+      ))}
+      <label>
+        Anything else on your mind? <span className="optional">optional</span>
+        <textarea
+          name="notes"
+          defaultValue={existing?.notes}
+          rows={3}
+          maxLength={2000}
+          placeholder="Sleep, work, recovery, or anything affecting your week…"
+        />
+      </label>
+      <p className="tiny muted">
+        These are your own observations, not medical advice or a validated
+        readiness score.
+      </p>
+      <div className="form-actions">
+        <button className="button primary">
+          Save check-in <Check size={16} />
+        </button>
+      </div>
+    </form>
+  );
+}
+function PersonalPlanForm({ onSave }: { onSave: (p: PlanDefinition) => void }) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      className="form"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const f = new FormData(e.currentTarget);
+        const file = f.get("file") as File;
+        if (!file?.size) {
+          setError("Choose a CSV file with your schedule.");
+          return;
+        }
+        setBusy(true);
+        try {
+          const p = parsePersonalPlanCsv(
+            await file.text(),
+            String(f.get("title")),
+            String(f.get("source")) || undefined,
+          );
+          onSave(p);
+        } catch (err) {
+          setError(err instanceof Error ? err.message : String(err));
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <p>
+        Use one row per workout. Your private schedule stays on this device.
+        Imported content is user-provided and is not verified or endorsed by the
+        original publisher.
+      </p>
+      <button
+        className="text-button"
+        type="button"
+        onClick={() =>
+          download(
+            personalPlanTemplate,
+            "trainkit-schedule-template.csv",
+            "text/csv",
+          )
+        }
+      >
+        <ArrowDownToLine size={16} /> Download CSV template
+      </button>
+      <label>
+        Schedule title
+        <input
+          name="title"
+          required
+          maxLength={120}
+          placeholder="e.g. My marathon plan"
+        />
+      </label>
+      <label>
+        Original source URL <span className="optional">optional</span>
+        <input name="source" type="url" placeholder="https://…" />
+      </label>
+      <label>
+        Schedule CSV
+        <input type="file" name="file" accept=".csv,text/csv" required />
+      </label>
+      <p className="tiny muted">
+        Follow the template columns exactly. Do not upload or share copyrighted
+        workouts without permission. You will choose your calendar start date
+        next.
+      </p>
+      {error ? (
+        <p className="alert error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="form-actions">
+        <button className="button primary" disabled={busy}>
+          {busy ? "Reading schedule…" : "Import & schedule"}
+          <ArrowRight size={16} />
+        </button>
+      </div>
+    </form>
+  );
+}
+export default App;

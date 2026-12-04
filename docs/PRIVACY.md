@@ -1,0 +1,25 @@
+# Privacy and data handling
+
+Trainkit is designed to keep personal training and health records in the browser where you use it. It has no account or health-data backend. Records are saved in that browser's IndexedDB; they are not synced to another device.
+
+## Apple Health exports
+
+Apple Health import is a manual snapshot, not a live HealthKit connection. The selected XML or ZIP is parsed locally in a Web Worker. Trainkit extracts supported running, cycling and swimming workouts and resting-heart-rate samples, then stores normalized records and import metadata in IndexedDB. It does not retain the raw export. Unsupported records may be skipped. The importer limits the compressed input to 250 MB, expanded XML to 500 MB, and source records to two million.
+
+Importing a file is a deliberate local action. Trainkit does not send the file or its parsed health records to its server or to EXPL.SPACE. The source XML remains under your control; keep it in Files if you need to reimport it.
+
+## Network requests
+
+The web app must be downloaded from its host, and a browser connection can expose ordinary network metadata to the hosting provider. EXPL plan import makes a GET request to Trainkit's `/api/expl` endpoint, which retrieves public plan JSON from the fixed origin `https://www.expl.space/resources/` using a validated plan filename. The request carries the selected filename, not health records, account credentials or an arbitrary URL. EXPL requests pass through Trainkit's hosting provider, so ordinary request metadata may appear in provider or deployment logs. No analytics service is configured in this app.
+
+CSV schedule import is parsed locally in the browser. JSON backup is created locally and downloaded to your chosen location. If you put a backup in a cloud drive or share it, that storage or sharing service will handle the file under its own policies.
+
+## Storage, backup and deletion
+
+IndexedDB belongs to the browser profile on the current device. Clearing site data, using private browsing, browser cleanup or device storage pressure can remove it; Trainkit cannot recover deleted browser data. Use **Download JSON backup** regularly and store the file somewhere private. Backups contain your training and health records.
+
+Restoring a backup replaces the current local Trainkit state after confirmation. The app offers controls to delete imported Health records or all personal data from this browser. You can also clear site data in browser settings. A separate backup remains until you delete it from wherever you stored it.
+
+## Limits
+
+Trainkit is not a medical device and does not diagnose, assess recovery or provide personalized medical advice. Its summaries show recorded data and do not establish fitness, health outcomes or causation. There is no automatic HealthKit access, wearable sync, server account, or cross-device synchronization.

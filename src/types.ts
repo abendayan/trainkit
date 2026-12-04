@@ -1,0 +1,123 @@
+export type Sport = "run" | "bike" | "swim";
+export type Intent = "easy" | "moderate" | "hard" | "unspecified";
+export interface Workout {
+  id: string;
+  sport: Sport;
+  date: string;
+  startDate?: string;
+  durationMin: number;
+  distanceKm?: number;
+  avgHeartRate?: number;
+  rpe?: number;
+  intent: Intent;
+  source: "manual" | "apple-health" | "demo";
+  sourceName: string;
+  notes?: string;
+  benchmark?: string;
+}
+export interface DailyMetric {
+  date: string;
+  restingHeartRate: number;
+  source: string;
+}
+export interface PlanTemplate {
+  id: string;
+  week: number;
+  sequence: number;
+  title: string;
+  durationMin?: number;
+  distanceKm?: number;
+  detail: string;
+  sourceUrl: string;
+  dayOffset?: number;
+}
+export interface PlanDefinition {
+  id: string;
+  sport: Sport;
+  title: string;
+  provider: string;
+  weeks: number;
+  sessionsPerWeek: number;
+  summary: string;
+  prerequisite: string;
+  sourceUrl: string;
+  sourceNote: string;
+  mode: "embedded" | "guide";
+  attribution?: string;
+  sessions: PlanTemplate[];
+  calendarMode?: "fixed";
+  totalDays?: number;
+}
+export interface RunningGuide {
+  id: string;
+  title: string;
+  author: string;
+  distances: string[];
+  level: string;
+  weeks?: string;
+  commitment: string;
+  description: string;
+  sourceUrl: string;
+  access: "free" | "paid" | "book";
+  embeddedPlanId?: string;
+}
+export interface Enrollment {
+  id: string;
+  planId: string;
+  startDate: string;
+  trainingDays: number[];
+  createdAt: string;
+}
+export interface SessionOverride {
+  date?: string;
+  status?: "planned" | "done" | "skipped";
+  durationMin?: number;
+}
+export interface ScheduledSession extends PlanTemplate {
+  enrollmentId: string;
+  templateId: string;
+  sport: Sport;
+  date: string;
+  status: "planned" | "done" | "skipped";
+  modified?: boolean;
+}
+export interface Profile {
+  name: string;
+  weeklyBudgetMin: number;
+  daysAvailable: number[];
+}
+export interface CheckIn {
+  date: string;
+  fatigue: number;
+  stress: number;
+  soreness: number;
+  notes?: string;
+}
+export interface ImportMetadata {
+  importedAt: string;
+  workouts: number;
+  warnings: string[];
+}
+export interface AppState {
+  version: 1;
+  profile: Profile;
+  enrollments: Enrollment[];
+  overrides: Record<string, SessionOverride>;
+  workouts: Workout[];
+  dailyMetrics: DailyMetric[];
+  checkIns: CheckIn[];
+  lastImport?: ImportMetadata;
+  personalPlans?: PlanDefinition[];
+}
+export interface HealthImport {
+  workouts: Workout[];
+  dailyMetrics: DailyMetric[];
+  warnings: string[];
+  recordCount: number;
+}
+export interface WeeklyPoint {
+  week: string;
+  minutes: number;
+  distanceKm: number;
+  sessions: number;
+}
