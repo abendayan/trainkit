@@ -1,6 +1,6 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
-import expl from "./api/expl.ts";
+import expl from "./api/expl.js";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 export default defineConfig({

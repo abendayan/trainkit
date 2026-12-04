@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import handler from "../../api/expl";
+import handler from "../../api/expl.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 async function request(url: string, method = "GET") {

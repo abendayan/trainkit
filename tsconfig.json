@@ -13,6 +13,8 @@
     "jsx": "react-jsx",
     "strict": true,
     "skipLibCheck": true,
+    "allowJs": true,
+    "checkJs": true,
     "types": ["vite/client", "vitest/globals", "node"]
   },
   "include": ["src", "api", "vite.config.ts"]

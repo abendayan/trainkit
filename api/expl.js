@@ -1,11 +1,10 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
-
 // This proxy only retrieves publicly accessible plan JSON from the requested
 // source. It never accepts health records, arbitrary URLs or credentials.
-export default async function handler(
-  req: IncomingMessage,
-  res: ServerResponse,
-) {
+/**
+ * @param {import('node:http').IncomingMessage} req
+ * @param {import('node:http').ServerResponse} res
+ */
+export default async function handler(req, res) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   if (req.method !== "GET") {
     res.writeHead(405, { Allow: "GET" });
@@ -36,7 +35,8 @@ export default async function handler(
     });
     if (!upstream.ok || !upstream.body) throw new Error("Source unavailable");
     const reader = upstream.body.getReader();
-    const chunks: Uint8Array[] = [];
+    /** @type {Uint8Array[]} */
+    const chunks = [];
     let size = 0;
     try {
       while (true) {
@@ -52,7 +52,7 @@ export default async function handler(
     } finally {
       reader.releaseLock();
     }
-    const data: unknown = JSON.parse(
+    const data = JSON.parse(
       Buffer.concat(chunks)
         .toString("utf8")
         .replace(/^\uFEFF/, ""),
