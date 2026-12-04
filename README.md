@@ -2,6 +2,8 @@
 
 Trainkit is an iPhone-friendly training planner and log for running, cycling and swimming. It puts published plan schedules on a calendar, records completed workouts, and can review local Apple Health export snapshots. It is a web app/PWA; it does not connect directly to HealthKit.
 
+Deployed on Vercel: [trainkit-gamma.vercel.app](https://trainkit-gamma.vercel.app/). The connected workspace currently requires Vercel sign-in. On iPhone, open the app in Safari and use Share → Add to Home Screen. Start in **Plan library → Import from EXPL.SPACE**, or explore the separate demo first.
+
 ## Try it locally
 
 Requires Node.js and npm.

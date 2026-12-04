@@ -22,3 +22,7 @@ All 34 live EXPL catalog files were fetched through the local API and parsed suc
 ## Limits of this proof
 
 This is browser and synthetic-file verification, not validation against the user's own multi-year Health export or a physical iPhone. Direct HealthKit permissions, native signing and automatic refresh are outside this web MVP. Only the public plan proxy contacts a source server; Health parsing and record persistence run in the browser. Automatic training prescriptions or medical readiness claims are not implemented.
+
+The Vercel production deployment of commit `444a34e` is READY at https://trainkit-gamma.vercel.app/. Its build cloned the requested GitHub repository and completed successfully. Production is protected by the connected workspace's Vercel Authentication settings. The connector was denied permission (403) to create a temporary production access link, so authenticated remote UI/API smoke testing remains unverified; local UI/API checks above passed. Protection was preserved.
+
+The generated offline-shell precache was checked against all output asset paths. A server-offline reload in the in-app browser did not render successfully, and that browser's service-worker install state could not be inspected through its supported interface. Offline use remains unverified on Safari/iPhone; the installed app should be tested on the intended device before relying on offline availability.
