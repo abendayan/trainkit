@@ -1482,6 +1482,13 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                         </p>
                       </section>
                       {!demo ? <LegacyRecovery /> : null}
+                      {!demo && window.location.hostname === "trainkit.dev" ? (
+                        <section className="panel">
+                          <h3>Used the earlier Trainkit address?</h3>
+                          <p>Your old browser records stay at the original address. Open recovery in this browser to download a backup, then review it before restoring it to this account.</p>
+                          <a className="button secondary" href="https://trainkit-gamma.vercel.app/?recover-device=1" target="_blank" rel="noopener noreferrer">Recover earlier device data <ArrowUpRight size={16} /></a>
+                        </section>
+                      ) : null}
                       <section className="panel danger-panel">
                         <h3>A clean slate.</h3>
                         <p>

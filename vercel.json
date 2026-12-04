@@ -4,6 +4,7 @@
     {
       "source": "/:path*",
       "has": [{ "type": "host", "value": "trainkit-gamma.vercel.app" }],
+      "missing": [{ "type": "query", "key": "recover-device" }],
       "destination": "https://trainkit.dev/:path*",
       "permanent": false
     }

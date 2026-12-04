@@ -1,0 +1,43 @@
+.legacy-device-page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 42px 24px 56px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.legacy-device-brand {
+  align-self: flex-start;
+  color: #153d37;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -1.2px;
+  text-decoration: none;
+}
+.legacy-device-eyebrow {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.6px;
+  color: #52704c;
+}
+.legacy-device-page h1 {
+  font-size: clamp(28px, 5vw, 42px);
+  line-height: 1.15;
+  letter-spacing: -1.5px;
+  margin: 14px 0 18px;
+  max-width: 580px;
+}
+.legacy-device-page p, .legacy-device-page li {
+  line-height: 1.8;
+  color: #617266;
+}
+.legacy-device-page .panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+}
+.legacy-device-page h2 { font-size: 19px; }
+.legacy-device-instructions ol { padding-left: 22px; margin: 0; }
+.legacy-device-instructions li + li { margin-top: 10px; }
+.legacy-device-page > .button { align-self: flex-start; }

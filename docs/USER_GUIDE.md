@@ -96,6 +96,8 @@ This is a snapshot. Export and import again whenever you want to refresh it. The
 
 ## Back up, restore or delete data
 
+If you used the earlier `trainkit-gamma.vercel.app` address, open [previous-device recovery](https://trainkit-gamma.vercel.app/?recover-device=1) in that original browser. Browser storage belongs to its address, so the new `trainkit.dev` origin cannot read the old records directly. Confirm prior use, download and privately review the backup, then sign in at the new address and review a restore. The old-origin recovery page never opens account records.
+
 In **Your data**, download a JSON backup to keep a portable copy of your plans, logs, check-ins and imported records. Store it somewhere private: it contains health and training information. To restore, select the JSON file and confirm replacement. Restore replaces current personal data; download a current backup first if you need to keep it.
 
 Encrypted file export protects the backup with your passphrase; keep it separately because Trainkit cannot recover it. Optional encrypted device transfer requires signing into the same verified account on both devices, privately copying its pairing code, and explicitly uploading or opening a version with the passphrase. The server stores ciphertext in a namespace derived from the account and pairing code. Restore is a reviewed replacement, without automatic upload, synchronization or merging.
