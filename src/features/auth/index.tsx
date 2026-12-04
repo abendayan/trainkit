@@ -39,6 +39,22 @@ function StatusCard({ title, children, busy = false }: { title: string; children
   </div>;
 }
 
+function ConnectingAccount() {
+  const [timedOut, setTimedOut] = useState(false);
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setTimedOut(true), 20000);
+    return () => window.clearTimeout(timeout);
+  }, []);
+
+  return <AccountFrame><StatusCard title={timedOut ? "Secure sign-in could not connect." : "Connecting to your account…"} busy={!timedOut}>
+    {timedOut ? <>
+      <p>Check your internet connection and reload. If this continues, account sign-in may still need domain setup.</p>
+      <p>Your training space stays locked until secure sign-in is available.</p>
+      <button className="button primary" onClick={() => window.location.reload()}>Reload sign-in</button>
+    </> : <p>Loading secure email sign-in.</p>}
+  </StatusCard></AccountFrame>;
+}
+
 function AuthScreens() {
   const [mode, setMode] = useState<"sign-in" | "sign-up">("sign-in");
   const switchMode = (next: typeof mode) => {
@@ -165,7 +181,7 @@ export default function AccountGate() {
   if (!publishableKey) return <AccountFrame><StatusCard title="Account setup is needed."><p>Trainkit’s email sign-in is not configured for this deployment. Your training space stays locked until account setup is complete.</p></StatusCard></AccountFrame>;
   return <ClerkProvider publishableKey={publishableKey} afterSignOutUrl="/">
     <ClerkFailed><AccountFrame><StatusCard title="Sign-in is unavailable."><p>Connect to the internet and reload to securely open your account.</p><button className="button primary" onClick={() => window.location.reload()}>Reload</button></StatusCard></AccountFrame></ClerkFailed>
-    <ClerkLoading><AccountFrame><StatusCard title="Connecting to your account…" busy><p>Loading secure email sign-in.</p></StatusCard></AccountFrame></ClerkLoading>
+    <ClerkLoading><ConnectingAccount /></ClerkLoading>
     <ClerkLoaded><VerifiedGate /></ClerkLoaded>
   </ClerkProvider>;
 }

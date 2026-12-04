@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [{ "type": "host", "value": "trainkit-gamma.vercel.app" }],
+      "destination": "https://trainkit.dev/:path*",
+      "permanent": false
+    }
+  ]
+}

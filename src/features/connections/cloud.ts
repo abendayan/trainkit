@@ -48,7 +48,7 @@ async function request(
   const authorization = await session.authorization();
   session.assertCurrent();
   const base = native
-    ? "https://trainkit-gamma.vercel.app/api/sync"
+    ? "https://trainkit.dev/api/sync"
     : "/api/sync";
   let response: Response;
   try {

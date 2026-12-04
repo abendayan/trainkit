@@ -2,7 +2,7 @@
 
 Trainkit is an iPhone-friendly training planner and log for running, cycling and swimming. It combines published plan calendars, weekly availability, workout logging, recovery review and athlete planning tools. The website supports local Apple Health export snapshots. The native companion contains a HealthKit bridge, but its current WKWebView build cannot sign in and stays locked pending native authentication work.
 
-Deployed on Vercel: [trainkit-gamma.vercel.app](https://trainkit-gamma.vercel.app/). Public production access uses a Trainkit email account through Clerk; a Vercel account is not required. Deployment protection applies to previews. On iPhone, open the app in Safari, sign in and verify your email, then use Share → Add to Home Screen. Start in **Plan library → Preview & start**, or explore the separate demo after signing in.
+Deployed on Vercel: [trainkit.dev](https://trainkit.dev/). The previous `trainkit-gamma.vercel.app` address redirects to this owned domain for production email authentication. Public production access uses a Trainkit email account through Clerk; a Vercel account is not required. Deployment protection applies to previews. On iPhone, open the app in Safari, sign in and verify your email, then use Share → Add to Home Screen. Start in **Plan library → Preview & start**, or explore the separate demo after signing in.
 
 ## Try it locally
 

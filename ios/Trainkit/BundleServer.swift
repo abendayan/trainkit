@@ -50,7 +50,7 @@ final class BundleServer {
         let body = data ?? Data("Not found".utf8)
         let types = ["html":"text/html; charset=utf-8", "js":"text/javascript; charset=utf-8", "css":"text/css; charset=utf-8", "json":"application/json", "webmanifest":"application/manifest+json", "svg":"image/svg+xml", "png":"image/png", "woff2":"font/woff2"]
         let type = types[file.pathExtension] ?? "application/octet-stream"
-        let response = "HTTP/1.1 \(data == nil ? "404 Not Found" : "200 OK")\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nCache-Control: no-cache\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self' data: blob:; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://trainkit-gamma.vercel.app; frame-src 'none'; object-src 'none'; base-uri 'self'\r\n\r\n"
+        let response = "HTTP/1.1 \(data == nil ? "404 Not Found" : "200 OK")\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nCache-Control: no-cache\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self' data: blob:; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://trainkit.dev; frame-src 'none'; object-src 'none'; base-uri 'self'\r\n\r\n"
         var bytes = Data(response.utf8)
         if parts[0] != "HEAD" { bytes.append(body) }
         connection.send(content: bytes, completion: .contentProcessed { _ in connection.cancel() })
