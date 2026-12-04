@@ -54,6 +54,7 @@ export interface PlanDefinition {
   calendarMode?: "fixed";
   totalDays?: number;
   goalDayOffset?: number;
+  progression?: "skills";
 }
 export interface RunningGuide {
   id: string;
@@ -81,6 +82,7 @@ export interface SessionOverride {
   durationMin?: number;
 }
 export interface ScheduledSession extends PlanTemplate {
+  progression?: "skills";
   enrollmentId: string;
   templateId: string;
   sport: Sport;

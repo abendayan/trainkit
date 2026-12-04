@@ -148,7 +148,9 @@ function App() {
     })
     .sort((a, b) => {
       const rank = (p: PlanDefinition) =>
-        p.id === "swimathon-400"
+        p.progression === "skills"
+          ? -3
+          : p.id === "swimathon-400"
           ? -2
           : p.id === "bc-sofa50" || p.id === "se-fitness"
             ? 1
@@ -758,6 +760,9 @@ function App() {
                         const done = ss.filter(
                           (s) => s.status === "done",
                         ).length;
+                        const currentLesson = p.progression === "skills"
+                          ? ss.find((s) => s.status !== "done") ?? ss.at(-1)
+                          : undefined;
                         return (
                           <article className="enrolled-plan" key={e.id}>
                             <SportBadge sport={p.sport} />
@@ -765,18 +770,30 @@ function App() {
                               <h3>{p.title}</h3>
                               <p>
                                 {p.provider} · Started {prettyDate(e.startDate)}
-                                {e.trainingDays.length
+                                {p.progression === "skills"
+                                  ? " · At your pace"
+                                  : e.trainingDays.length
                                   ? ` · Original days: ${e.trainingDays.map((d) => dayNames[d]).join(", ")}`
                                   : " · Source calendar"}
                               </p>
                               <span className="tiny muted">
-                                {done} of {ss.length} sessions marked done ·
+                                {done} of {p.progression === "skills" ? p.sessions.length : ss.length}{" "}
+                                {p.progression === "skills" ? "skills reviewed with your instructor" : "sessions marked done"} ·
                                 Calendar placement by you
                                 {ss.some((s) => s.modified)
                                   ? ` · ${ss.filter((s) => s.modified).length} adjusted`
                                   : ""}
                               </span>
                             </div>
+                            {currentLesson ? (
+                              <button
+                                className="button secondary"
+                                onClick={() => setDialog({ kind: "session", session: currentLesson })}
+                              >
+                                {done === p.sessions.length ? "Review course" : "Open current lesson"}
+                                <ArrowRight size={16} />
+                              </button>
+                            ) : (
                             <button
                               className="button secondary"
                               onClick={() =>
@@ -789,6 +806,7 @@ function App() {
                             >
                               <Settings2 size={16} /> Change weekly days
                             </button>
+                            )}
                             <SourceLink href={p.sourceUrl}>
                               Source reference
                             </SourceLink>
@@ -860,13 +878,10 @@ function App() {
                     <div className="info-strip">
                       <CircleHelp size={19} />
                       <p>
-                        New to swimming? Start with Swimathon 400 m if you can
-                        swim 25 m safely. If you cannot yet swim a length
-                        comfortably, begin with adult lessons in a supervised
-                        pool.
-                        <SourceLink href="https://shop.swimming.org/knowledge-hub/adult-swimming-lessons-for-wellness-diversification-and-revenue/">
-                          Adult lesson pathway
-                        </SourceLink>
+                        Cannot swim a length yet? The learn-to-swim course starts
+                        with water confidence and supported skills, with a
+                        qualified instructor in the water. Once you can swim 25 m
+                        safely, Swimathon 400 m builds swimming fitness.
                       </p>
                     </div>
                   ) : librarySport === "bike" ? (
@@ -1395,10 +1410,15 @@ function App() {
                 state.personalPlans,
               );
               update((s) => ({ ...s, enrollments: [...s.enrollments, e] }));
-              setWeek(monday(start));
+              const firstLesson = dialog.plan.progression === "skills"
+                ? buildSchedule([e], {}, state.personalPlans)[0]
+                : undefined;
+              setWeek(monday(firstLesson?.date ?? start));
               setDialog(null);
               navigate("plan");
-              setNotice("Your plan has a place in the calendar.");
+              setNotice(dialog.plan.progression === "skills"
+                ? "Your course is ready. Begin with your instructor."
+                : "Your plan has a place in the calendar.");
             }}
           />
         </Modal>
@@ -1652,12 +1672,12 @@ function WeekCalendar({
                         {s.status === "done"
                           ? "Done"
                           : s.status === "skipped"
-                            ? "Skipped"
+                            ? s.progression === "skills" ? "Paused" : "Skipped"
                             : s.durationMin !== undefined
                               ? `${Math.round(s.durationMin)}m`
                               : s.distanceKm !== undefined
                                 ? distanceLabel(s.distanceKm, s.sport, true)
-                                : "Guide"}
+                                : s.progression === "skills" ? "Lesson" : "View"}
                       </small>
                       {s.modified ? (
                         <span
@@ -1716,7 +1736,7 @@ function PlanCard({
         <div className="row-between">
           <SportBadge sport={p.sport} />
           <span className="guide-label">
-            {p.mode === "guide" ? "LEGACY REFERENCE" : "IN-APP WORKOUTS"}
+            {p.mode === "guide" ? "LEGACY REFERENCE" : p.progression === "skills" ? "IN-APP LESSONS" : "IN-APP WORKOUTS"}
           </span>
         </div>
         <p className="plan-provider">{p.provider}</p>
@@ -1725,11 +1745,15 @@ function PlanCard({
         <div className="plan-facts">
           <span>
             <CalendarDays size={14} />
-            {p.weeks} {p.weeks === 1 ? "week" : "weeks"} · {p.sessions.length} sessions
+            {p.progression === "skills"
+              ? `${p.sessions.length} skill lessons`
+              : `${p.weeks} ${p.weeks === 1 ? "week" : "weeks"} · ${p.sessions.length} sessions`}
           </span>
           <span>
             <Clock3 size={14} />
-            {p.id === "bc-sofa50"
+            {p.progression === "skills"
+              ? "At your pace"
+              : p.id === "bc-sofa50"
               ? "3–4 / week"
               : `${p.sessionsPerWeek} / week`}
           </span>
@@ -2229,6 +2253,7 @@ function EnrollmentForm({
   onSave: (date: string, days: number[]) => void;
 }) {
   const fixed = plan.calendarMode === "fixed";
+  const skills = plan.progression === "skills";
   const defaultTarget = () => {
     const end = addDays(today, plan.goalDayOffset ?? (plan.totalDays ?? 1) - 1);
     return addDays(end, (7 - new Date(`${end}T12:00:00`).getDay()) % 7);
@@ -2284,17 +2309,18 @@ function EnrollmentForm({
     >
       <SportBadge sport={plan.sport} />
       <p className="muted">{plan.summary}</p>
+      {skills ? <SwimLessonContext /> : null}
       <details className="plan-workout-preview">
-        <summary>Preview every workout</summary>
+        <summary>{skills ? "Preview every lesson" : "Preview every workout"}</summary>
         <label>
-          Preview week
+          {skills ? "Preview skill" : "Preview week"}
           <select
             value={previewWeek}
             onChange={(e) => setPreviewWeek(Number(e.target.value))}
           >
             {Array.from({ length: plan.weeks }, (_, i) => (
               <option key={i} value={i + 1}>
-                Week {i + 1}
+                {skills ? "Skill" : "Week"} {i + 1}
               </option>
             ))}
           </select>
@@ -2368,10 +2394,15 @@ function EnrollmentForm({
       ) : null}
       {plan.calendarMode !== "fixed" ? (
         <fieldset>
-          <legend>Days that work for you</legend>
-          <DayPicker days={days} onChange={setDays} />
+          <legend>{skills ? "First lesson weekday" : "Days that work for you"}</legend>
+          <DayPicker days={days} onChange={skills ? (next) => {
+            const selected = next.find((day) => !days.includes(day));
+            setDays(selected === undefined ? [] : [selected]);
+          } : setDays} />
           <p className="tiny muted">
-            {plan.id === "nhs-c25k"
+            {skills
+              ? "Choose one weekday for your first booking. Only your current skill goes on the calendar. After instructor-reviewed completion, the next skill is provisionally booked a week later; move that date to fit your lessons. There is no nine-week deadline."
+              : plan.id === "nhs-c25k"
               ? "Choose three separated days, with a rest day between runs."
               : plan.id === "bc-sofa50"
                 ? "Choose four days: most weeks have three rides; the final week has four."
@@ -2391,7 +2422,9 @@ function EnrollmentForm({
       <div className="info-strip">
         <CircleHelp size={19} />
         <p>
-          {plan.mode === "guide"
+          {skills
+            ? "Keep practising a skill until you and your instructor are ready to move on. Attending a lesson or reaching its date never advances the course automatically."
+            : plan.mode === "guide"
             ? "This schedules source-linked calendar entries. Open the publisher guide for full workout instructions; an account or paid access may be required. Unknown durations stay unknown until you set a time block."
             : "Calendar placement is your choice. Moving or shortening sessions is your adaptation of the source schedule."}
         </p>
@@ -2409,10 +2442,23 @@ function EnrollmentForm({
       ) : null}
       <div className="form-actions">
         <button className="button primary" type="submit">
-          Start plan <ArrowRight size={17} />
+          {skills ? "Start course" : "Start plan"} <ArrowRight size={17} />
         </button>
       </div>
     </form>
+  );
+}
+function SwimLessonContext() {
+  return (
+    <div className="info-strip course-context">
+      <CircleHelp size={19} />
+      <p>
+        Practise with a qualified adult swim instructor in the water, in a
+        supervised pool where you can stand. Never practise alone. Breathe
+        whenever needed; stop and stand if uncomfortable. No hyperventilation,
+        prolonged breath holds or underwater distance challenges.
+      </p>
+    </div>
   );
 }
 function SessionForm({
@@ -2433,6 +2479,8 @@ function SessionForm({
     s.durationMin === undefined ? "" : String(s.durationMin),
   );
   const [status, setStatus] = useState(s.status);
+  const skills = plan?.progression === "skills";
+  const [instructorReady, setInstructorReady] = useState(s.status === "done");
   const [error, setError] = useState("");
   return (
     <form
@@ -2441,6 +2489,10 @@ function SessionForm({
         e.preventDefault();
         if (duration && Number(duration) <= 0) {
           setError("Enter a time block greater than zero.");
+          return;
+        }
+        if (skills && status === "done" && !instructorReady) {
+          setError("Confirm that your instructor agrees you are ready before advancing.");
           return;
         }
         onSave({
@@ -2453,12 +2505,13 @@ function SessionForm({
       <div className="row-between">
         <SportBadge sport={s.sport} />
         <span className="session-week">
-          {plan?.provider} · Source week {s.week}
+          {plan?.provider} · {skills ? `Skill ${s.week} of ${plan.sessions.length}` : `Source week ${s.week}`}
         </span>
       </div>
+      {skills ? <SwimLessonContext /> : null}
       <div className="session-guidance">
         <h3>
-          {plan?.mode === "guide" ? "Older reference calendar" : "Your workout"}
+          {plan?.mode === "guide" ? "Older reference calendar" : skills ? "Your lesson" : "Your workout"}
         </h3>
         {plan?.mode === "guide" ? (
           <div>
@@ -2511,13 +2564,13 @@ function SessionForm({
         </label>
       </div>
       <p className="tiny muted">
-        Changing the date or time block is your calendar adaptation. It does not
-        change the publisher’s workout guidance. Moving runs can remove planned
-        rest days.
+        {skills
+          ? "Move the date to repeat or rebook this skill. It stays your current lesson until you and your instructor are ready to advance. A time block reserves calendar time; it is not a required practice duration."
+          : "Changing the date or time block is your calendar adaptation. It does not change the publisher’s workout guidance. Moving runs can remove planned rest days."}
       </p>
       <fieldset>
-        <legend>Calendar status</legend>
-        <div className="status-picker">
+        <legend>{skills ? "Lesson progress" : "Calendar status"}</legend>
+        <div className={`status-picker${skills ? " skill-status-picker" : ""}`}>
           {(["planned", "done", "skipped"] as const).map((st) => (
             <button
               key={st}
@@ -2527,7 +2580,9 @@ function SessionForm({
               onClick={() => setStatus(st)}
             >
               {st === "done" ? <Check size={15} /> : null}
-              {st === "planned"
+              {skills
+                ? st === "planned" ? "Keep practising" : st === "done" ? "Ready to advance" : "Pause lesson"
+                : st === "planned"
                 ? "Planned"
                 : st === "done"
                   ? "Done"
@@ -2536,6 +2591,16 @@ function SessionForm({
           ))}
         </div>
       </fieldset>
+      {skills && status === "done" ? (
+        <label className="course-confirmation">
+          <input
+            type="checkbox"
+            checked={instructorReady}
+            onChange={(e) => setInstructorReady(e.target.checked)}
+          />
+          My swimming instructor agrees I am comfortable with this skill and ready to move on.
+        </label>
+      ) : null}
       {error ? (
         <p className="alert error" role="alert">
           {error}
@@ -2546,7 +2611,7 @@ function SessionForm({
           <Plus size={16} /> Log actual activity
         </button>
         <button className="button primary" type="submit">
-          Save changes <Check size={16} />
+          {skills ? "Save lesson progress" : "Save changes"} <Check size={16} />
         </button>
       </div>
       <p className="tiny muted">

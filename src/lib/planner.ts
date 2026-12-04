@@ -149,6 +149,8 @@ export function buildSchedule(
     const start = civilDay(enrollment.startDate)!;
     const usedTemplates = new Set<string>();
     const usedSlots = new Set<string>();
+    let nextSkillDate = weekDates(start, 1, enrollment.trainingDays)[0];
+    let activeSkillShown = false;
     for (const template of plan.sessions) {
       const slot = `${template.week}:${plan.calendarMode === "fixed" ? template.dayOffset : template.sequence}`;
       if (
@@ -162,7 +164,9 @@ export function buildSchedule(
       )
         continue;
       let selectedDate: number | undefined;
-      if (plan.calendarMode === "fixed") {
+      if (plan.progression === "skills") {
+        selectedDate = nextSkillDate;
+      } else if (plan.calendarMode === "fixed") {
         if (
           !Number.isInteger(template.dayOffset) ||
           template.dayOffset! < 0 ||
@@ -207,6 +211,11 @@ export function buildSchedule(
         override?.status === "done" || override?.status === "skipped"
           ? override.status
           : "planned";
+      // A lesson booking never advances the learner. Keep the first unfinished
+      // skill active until instructor-reviewed completion. Preserve any later
+      // completed history if the learner reopens an earlier skill.
+      if (plan.progression === "skills" && activeSkillShown && status !== "done")
+        continue;
       const modified =
         (validDate !== undefined && validDate !== originalDate) ||
         (validMinutes !== undefined && validMinutes !== template.durationMin);
@@ -216,11 +225,21 @@ export function buildSchedule(
         enrollmentId: enrollment.id,
         templateId: template.id,
         sport: plan.sport,
+        ...(plan.progression ? { progression: plan.progression } : {}),
         date: validDate ?? originalDate,
         status,
         ...(validMinutes === undefined ? {} : { durationMin: validMinutes }),
         ...(modified ? { modified: true } : {}),
       });
+      if (plan.progression === "skills") {
+        if (status !== "done") activeSkillShown = true;
+        // One provisional booking on the same weekday after the last lesson;
+        // the learner can move or repeat it. This is not a teaching deadline.
+        nextSkillDate = Math.max(
+          nextSkillDate,
+          civilDay(validDate ?? originalDate)! + 7 * DAY,
+        );
+      }
     }
   }
   return schedule.sort(

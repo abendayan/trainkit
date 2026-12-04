@@ -4,6 +4,7 @@ import { explBuiltInPlans } from "./expl-builtins";
 import { completeSwimmingPlans } from "./complete-swimming";
 import { completeCyclingPlans } from "./complete-cycling";
 import { completeUltraPlans } from "./complete-ultra";
+import { learnToSwimPlan } from "./learn-to-swim";
 
 const NHS =
   "https://www.nhs.uk/better-health/get-active/get-running-with-couch-to-5k/couch-to-5k-running-plan/";
@@ -174,4 +175,5 @@ export const plans: PlanDefinition[] = [
   ...sourcePlans.map((plan) => completeReplacements.get(plan.id) ?? plan),
   ...completeCyclingPlans,
   ...completeUltraPlans,
+  learnToSwimPlan,
 ];

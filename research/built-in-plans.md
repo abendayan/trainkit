@@ -1,14 +1,22 @@
 # Built-in plan library
 
-Research and product record checked 4 December 2026. The main library has **25 ready-to-start global plans**. It contains complete daily prescriptions where the public source provides them, along with source-specific notes. This is a selected library, not an exhaustive directory of every known training plan. CSV-imported personal plans are managed separately and do not appear in the main library.
+Research and product record checked 4 December 2026. The main library has **26 ready-to-start global plans and courses**. It contains complete daily prescriptions where the public source provides them, along with source-specific notes. This is a selected library, not an exhaustive directory of every known training plan. CSV-imported personal plans are managed separately and do not appear in the main library.
 
 ## Ready-to-start plans
 
 - **Running (20):** NHS Couch to 5K; 18 EXPL.SPACE schedules (13 Pfitzinger and five Hansons); and Andrew Miller Coaching's 25-week 100-mile trail plan.
-- **Swimming (2):** Swimathon 400 m and SwimJim beginner.
+- **Swimming (3):** adult learn-to-swim foundations, Swimathon 400 m and SwimJim beginner.
 - **Cycling (3):** TWHEELS Cardio start and Base endurance repeatable weeks, and BODY BIKE's six-week FTP programme.
 
 The NHS, swimming, cycling and Andrew Miller workouts show the published daily instructions available from their linked sources. EXPL descriptions are shown with additional plain-language explanations of common running terms. Where a source does not prescribe an exact warm-up or cooldown distance, Trainkit does not invent one. Check the prerequisites and source notes before enrolling; workout prescriptions do not replace broader training method, preparation or safety context.
+
+### Adult learn-to-swim course
+
+The [USMS Adult Learn-to-Swim Volunteer Teacher Swim Lesson Guide](https://www.usms.org/alts/alts_aprilvolunteerguide.pdf) supplies the nine general teaching skills (pages 2–5). Trainkit keeps that order and paraphrases the practical instructions, adding initial confidence/entry context from the same guide. The learner needs no swimming-distance prerequisite. Practice requires a qualified adult swimming instructor in the water in a supervised pool at standing depth. These are skill stages, not publisher-defined weekly lessons; readiness descriptions are qualitative prompts for the instructor’s assessment, not certification pass marks.
+
+The app books only the current skill. Repeating, pausing or moving it never unlocks later skills. Instructor-reviewed completion reveals the next lesson, provisionally booked a week later as a movable app convenience. All course instructions and source attribution are bundled. Existing calendar/status storage also preserves course progress without a schema migration.
+
+Safety adaptations omit the guide’s increasing breath holds and breath-hold distance challenges, and avoid forced repetitions. Learners breathe whenever needed and stop/stand when uncomfortable. These changes follow [CDC drowning prevention guidance](https://www.cdc.gov/drowning/prevention/index.html) and the [joint Red Cross/YMCA/USA Swimming hypoxic-blackout statement](https://www.redcross.org/content/dam/redcross/training-services/scientific-advisory-council/2022-Hypoxic-Blackout-Joint-Statement-Red-Cross-Y-USA-Swimming-1-10-2022.pdf). The app is a study companion to supervised teaching, not a USMS-certified course or a guarantee of swimming competence.
 
 ### EXPL snapshot and eligibility
 

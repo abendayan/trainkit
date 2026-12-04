@@ -4797,3 +4797,26 @@ a {
 .custom-plan-options {
   margin-top: 24px;
 }
+.form .course-confirmation {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  line-height: 1.5;
+}
+.form .course-confirmation input {
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  margin: 0;
+}
+.course-context p {
+  color: #283e32;
+}
+.skill-status-picker {
+  grid-template-columns: 1fr;
+}

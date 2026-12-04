@@ -4,13 +4,23 @@ Checked 4 December 2026. All fixture health data is synthetic; no personal healt
 
 ## Automated checks
 
-`npm run build` passes TypeScript and the Vite production build. `npm test` passes 89 tests across 17 suites. Coverage includes source plan structure, calendar validation and rest gaps, fixed daily calendars, post-race recovery date anchors, CSV schedule validation, XML/ZIP Health import, units, duplicate imports, per-source resting HR, malformed data, backup validation, date/time-zone boundaries and the fixed-origin plan proxy. Weekday-swap coverage includes single/future weeks, Sunday/Monday and DST, existing overrides, completed/skipped/race protection, race-preparation guidance, consecutive-run and cross-programme warnings, and backup round trips.
+`npm run build` passes TypeScript and the Vite production build. `npm test` passes 98 tests across 19 suites. Coverage includes source plan structure, calendar validation and rest gaps, fixed daily calendars, post-race recovery date anchors, CSV schedule validation, XML/ZIP Health import, units, duplicate imports, per-source resting HR, malformed data, backup validation, date/time-zone boundaries and the fixed-origin plan proxy. Weekday-swap coverage includes single/future weeks, Sunday/Monday and DST, existing overrides, completed/skipped/race protection, race-preparation guidance, consecutive-run and cross-programme warnings, and backup round trips.
 
 All 34 EXPL catalog files are bundled with source hashes and retrieval metadata: 3,675 source days and 3,185 non-rest entries after normalizing rest/cross-training alternatives. No unresolved Angular expressions were found. The ready library includes 18 of those schedules; ten MEE and six Higdon calendars remain guide-only. Tests preserve day offsets, goal events before subsequent recovery, explicit rest gaps, interval duration sums, source corrections and stable swim template IDs with saved completion/date overrides. The updater and proxy tolerate a source UTF-8 BOM.
 
+## Learn-to-swim course verification
+
+- The ready library now contains 26 plans/courses; Swimming shows three entries with the learn-to-swim course first. Its card says nine skill lessons and at-your-pace, without a nine-week claim.
+- All nine lesson texts can be previewed, including freestyle breathing. No duration or distance target is fabricated.
+- Starting the course books only its first skill. Rebooking lesson one to 14 December preserves that skill. Trying to advance without the instructor-confirmation checkbox produces an error and leaves it active.
+- After synthetic instructor-reviewed completion, lesson two is provisionally booked for 21 December. Pausing it and reloading preserves both that current skill and the earlier completed record. Other existing plans remain present.
+- The course form fits 390 px and 320 px widths; the 320 px form measures 254 px client and scroll width with no horizontal overflow. Progress buttons and instructor confirmation remain readable.
+- Automated progression tests cover only-current-stage scheduling, repeat/pause behavior, advancement after rebooking, retained later completion when reopening an earlier skill, backup restoration, DST, completion after nine skills, and the next booking after the latest reviewed lesson date.
+- This uses synthetic course progress; it is a software workflow check, not a practical assessment of a person's swimming ability. In-water teaching and competency assessment remain with a qualified instructor.
+
 ## Browser walkthrough
 
-Current built-in-workout flow:
+Earlier built-in-workout flow (25 plans before adding the course):
 
 - Main library offers 25 complete global plans, with search and sport filters. Guide-only entries and personal imported schedules are excluded from that picker. EXPL import is no longer a required UI step.
 - Swimathon previews show every week's warm-up, skill work, main set and cooldown. An existing saved Swimathon calendar now opens its complete 75 m workout while preserving its dates.
