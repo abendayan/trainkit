@@ -48,7 +48,7 @@ function ConnectingAccount() {
 
   return <AccountFrame><StatusCard title={timedOut ? "Secure sign-in could not connect." : "Connecting to your account…"} busy={!timedOut}>
     {timedOut ? <>
-      <p>Check your internet connection and reload. If this continues, account sign-in may still need domain setup.</p>
+      <p>Secure sign-in is taking longer than expected. Check your connection or try again shortly.</p>
       <p>Your training space stays locked until secure sign-in is available.</p>
       <button className="button primary" onClick={() => window.location.reload()}>Reload sign-in</button>
     </> : <p>Loading secure email sign-in.</p>}
@@ -180,7 +180,7 @@ export default function AccountGate() {
   }
   if (!publishableKey) return <AccountFrame><StatusCard title="Account setup is needed."><p>Trainkit’s email sign-in is not configured for this deployment. Your training space stays locked until account setup is complete.</p></StatusCard></AccountFrame>;
   return <ClerkProvider publishableKey={publishableKey} afterSignOutUrl="/">
-    <ClerkFailed><AccountFrame><StatusCard title="Sign-in is unavailable."><p>Connect to the internet and reload to securely open your account.</p><button className="button primary" onClick={() => window.location.reload()}>Reload</button></StatusCard></AccountFrame></ClerkFailed>
+    <ClerkFailed><AccountFrame><StatusCard title="Sign-in is unavailable."><p>We could not reach secure sign-in. Check your connection or try again shortly. Your training space stays locked.</p><button className="button primary" onClick={() => window.location.reload()}>Reload</button></StatusCard></AccountFrame></ClerkFailed>
     <ClerkLoading><ConnectingAccount /></ClerkLoading>
     <ClerkLoaded><VerifiedGate /></ClerkLoaded>
   </ClerkProvider>;

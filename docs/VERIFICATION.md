@@ -13,7 +13,11 @@ This release supersedes earlier account-free and offline-access checks below. Cl
 - Legacy recovery reads only after explicit ownership confirmation and never assigns or deletes old data automatically.
 - The dependency audit reports two moderate advisories in the transitive `standardwebhooks` / `@stablelib/ed25519` chain. Trainkit does not use webhook verification; no high or critical advisories were reported. The SDK version is retained rather than introducing an incompatible transitive major-version override.
 
-Deployment and browser proof for this release is recorded after publishing; the earlier live pairing-only API roundtrip below describes the previous release.
+The email-account code was deployed and promoted on Vercel. Both public domains returned the new artifact without a Vercel sign-in redirect; private endpoints returned no-store 401 responses for missing tokens, forged tokens and pairing-only requests. The browser's old-address visit now reaches `trainkit.dev`; its explicit `?recover-device=1` exception shows only the legacy confirmation/download page, with download disabled until confirmed. No private user data was downloaded during this check.
+
+All five production CNAME records were added from Clerk's actual domain configuration. Authoritative Vercel DNS and public resolvers 1.1.1.1/8.8.8.8 return the new Clerk destinations. The local recursive resolver retains the previous wildcard Vercel A records temporarily. An HTTPS probe using the current public Clerk destination, with normal hostname/certificate validation, returned 200 for the production environment (email on, phone and username off) and the resolved Clerk JS asset. The current computer's browser remains affected by cached DNS, so a real account signup/sign-in/sign-out walkthrough is not yet verified. No credentials or health data were placed in build diagnostics; diagnostics log only public CNAME destinations.
+
+Changing Vercel authentication protection was denied 403 by the connector; the existing public-domain access already meets the public-app requirement, so protection remains unchanged. Generated deployment URLs and previews retain their existing protection. The earlier live pairing-only API roundtrip below describes the previous release.
 
 ## Automated checks
 
