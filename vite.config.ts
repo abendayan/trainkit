@@ -1,15 +1,29 @@
 import { defineConfig } from "vitest/config";
+import { loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import expl from "./api/expl.js";
 import sync from "./api/sync.js";
+import authSession from "./api/auth-session.js";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-export default defineConfig({
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), "");
+  // Only the publishable key enters browser code. Server secrets stay in Node.
+  if (env.CLERK_SECRET_KEY) process.env.CLERK_SECRET_KEY = env.CLERK_SECRET_KEY;
+  if (env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY)
+    process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY = env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
+  return {
+  define: {
+    "import.meta.env.VITE_CLERK_PUBLISHABLE_KEY": JSON.stringify(env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY || ""),
+  },
   plugins: [
     react(),
     {
       name: "trainkit-local-plan-proxy",
       configureServer(server) {
+        server.middlewares.use("/api/auth-session", (req, res) => {
+          void authSession(req, res);
+        });
         server.middlewares.use("/api/sync", (req, res) => {
           void sync(req, res);
         });
@@ -18,6 +32,9 @@ export default defineConfig({
         });
       },
       configurePreviewServer(server) {
+        server.middlewares.use("/api/auth-session", (req, res) => {
+          void authSession(req, res);
+        });
         server.middlewares.use("/api/sync", (req, res) => {
           void sync(req, res);
         });
@@ -47,4 +64,5 @@ export default defineConfig({
     },
   ],
   test: { environment: "node" },
+  };
 });

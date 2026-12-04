@@ -1,12 +1,12 @@
 # Trainkit
 
-Trainkit is an iPhone-friendly training planner and log for running, cycling and swimming. It combines published plan calendars, weekly availability, workout logging, recovery review and athlete planning tools. The website supports local Apple Health export snapshots; the native iPhone companion has an optional read-only HealthKit connection that refreshes while the app is open or returns to the foreground.
+Trainkit is an iPhone-friendly training planner and log for running, cycling and swimming. It combines published plan calendars, weekly availability, workout logging, recovery review and athlete planning tools. The website supports local Apple Health export snapshots. The native companion contains a HealthKit bridge, but its current WKWebView build cannot sign in and stays locked pending native authentication work.
 
-Deployed on Vercel: [trainkit-gamma.vercel.app](https://trainkit-gamma.vercel.app/). The connected workspace currently requires Vercel sign-in. On iPhone, open the app in Safari and use Share → Add to Home Screen. Start in **Plan library → Preview & start**, or explore the separate demo first.
+Deployed on Vercel: [trainkit-gamma.vercel.app](https://trainkit-gamma.vercel.app/). Public production access uses a Trainkit email account through Clerk; a Vercel account is not required. Deployment protection applies to previews. On iPhone, open the app in Safari, sign in and verify your email, then use Share → Add to Home Screen. Start in **Plan library → Preview & start**, or explore the separate demo after signing in.
 
 ## Try it locally
 
-Requires Node.js and npm.
+Requires Node.js, npm and a configured Clerk application. Vercel injects deployment values; for local development, pull the linked project's development environment into ignored `.env.local`. See [`.env.example`](.env.example) for variable names; both Clerk keys must use the same Clerk instance. Local authentication stays locked until valid development values are available. Sign-in and server session verification require a network connection.
 
 ```sh
 npm ci
@@ -37,4 +37,6 @@ Plans link to their publishers and include source notes. NHS Couch to 5K is avai
 
 ## Scope and limits
 
-Trainkit stores health and training data locally by default. There is no account or automatic cross-device sync. Optional encrypted backup export and explicit encrypted Vercel device transfer are available; the transfer sends ciphertext only, requires user action and does not merge devices. The native HealthKit app has only been built unsigned for Simulator; signed physical-iPhone HealthKit verification remains. Offline reload, plan browsing and enrollment persistence passed in macOS Safari; physical-iPhone offline verification remains. The running reference directory is curated and not exhaustive. Use each plan's prerequisites and safety guidance. Trainkit does not execute or control workouts.
+Trainkit verifies a Clerk session and its primary email before opening account data. Training state, local recovery history and pairing codes are separated by account within each browser profile. Local storage and ordinary JSON backups are not encrypted; encrypted file export and explicit encrypted Vercel device transfer are available. Cloud access requires the verified account plus its pairing code, stores ciphertext under hashed account and pairing namespaces, and does not automatically upload, sync or merge devices.
+
+Records saved before accounts remain separate and are never automatically assigned. Their original device owner can explicitly download them in **Your data → Previous device data**, review ownership privately, then import a backup into their account. Older capability-only cloud collections remain in their old namespace without an automatic ownership claim. Signing in or revalidating a session requires connectivity; earlier offline checks do not establish offline access through the account gate. The native companion needs secure native authentication and signed physical-device verification before its HealthKit flow is available. The running reference directory is curated and not exhaustive. Use each plan's prerequisites and safety guidance. Trainkit does not execute or control workouts.

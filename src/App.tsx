@@ -19,6 +19,7 @@ import {
   Leaf,
   Library,
   LoaderCircle,
+  LogOut,
   Menu,
   Plus,
   Settings2,
@@ -46,7 +47,7 @@ import {
 import {
   initialState,
   loadState,
-  saveState,
+  createStateSaver,
   parseBackup,
   mergeWorkouts,
 } from "./lib/storage";
@@ -79,6 +80,8 @@ import ConnectionsHub, {
 import { clearSyncPairing } from "./features/connections/cloud";
 import AthleteHub from "./features/athlete";
 import { planContentId } from "./lib/planVersion";
+import { getAccountScopeEpoch } from "./lib/accountScope";
+import LegacyRecovery from "./features/auth/LegacyRecovery";
 
 type Page = "today" | "plan" | "progress" | "recovery" | "library" | "data";
 type Dialog =
@@ -123,7 +126,7 @@ function download(text: string, name: string, type = "application/json") {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-function App() {
+function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () => void }) {
   const [real, setReal] = useState<AppState>(initialState);
   const [demo, setDemo] = useState<AppState | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -145,6 +148,9 @@ function App() {
   const [importMessage, setImportMessage] = useState("");
   const importAbort = useRef<AbortController | null>(null);
   const saveQueue = useRef(Promise.resolve());
+  const mounted = useRef(true);
+  const scopeEpoch = useRef(getAccountScopeEpoch());
+  const accountIsCurrent = () => mounted.current && scopeEpoch.current === getAccountScopeEpoch();
   const [catalogSearch, setCatalogSearch] = useState("");
   const [distance, setDistance] = useState("All distances");
   const state = demo ?? real;
@@ -209,16 +215,17 @@ function App() {
   };
   useEffect(() => {
     let active = true;
+    mounted.current = true;
     loadState()
       .then((s) => {
-        if (active) {
+        if (active && accountIsCurrent()) {
           setReal(s);
           setPersistenceReady(true);
           setLoaded(true);
         }
       })
       .catch((e) => {
-        if (active) {
+        if (active && accountIsCurrent()) {
           setError(
             `Could not read browser storage: ${String(e)}. You can still use Trainkit this visit.`,
           );
@@ -227,18 +234,20 @@ function App() {
       });
     return () => {
       active = false;
+      mounted.current = false;
       importAbort.current?.abort();
     };
   }, []);
   useEffect(() => {
-    if (!loaded || !persistenceReady) return;
+    if (!loaded || !persistenceReady || !accountIsCurrent()) return;
+    const save = createStateSaver();
     saveQueue.current = saveQueue.current
-      .then(() => saveState(real))
-      .catch(() =>
-        setError(
+      .then(() => save(real))
+      .catch(() => {
+        if (accountIsCurrent()) setError(
           "Changes could not be saved to this browser. Download a backup from Your data.",
-        ),
-      );
+        );
+      });
   }, [real, loaded, persistenceReady]);
   useEffect(() => {
     if (!notice) return;
@@ -310,9 +319,10 @@ function App() {
     try {
       const data = await importHealthFile(
         file,
-        setImportProgress,
+        (progress) => { if (accountIsCurrent()) setImportProgress(progress); },
         controller.signal,
       );
+      if (!accountIsCurrent()) return;
       setReal((s) => {
         const metrics = new Map(
           s.dailyMetrics.map((m) => [`${m.date}|${m.source}`, m]),
@@ -341,17 +351,22 @@ function App() {
         `Import complete. Found ${data.workouts.length} supported workouts, ${data.dailyMetrics.length} resting heart rate records and ${data.recoveryMetrics?.length ?? 0} sleep/HRV daily records. Repeated records are deduplicated.`,
       );
     } catch (e) {
+      if (!accountIsCurrent()) return;
       setImportMessage("");
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setImportProgress(null);
-      importAbort.current = null;
+      if (accountIsCurrent()) {
+        setImportProgress(null);
+        importAbort.current = null;
+      }
     }
   };
   const uploadBackup = async (file: File) => {
     try {
       const restored = parseBackup(await file.text());
+      if (!accountIsCurrent()) return;
       await recordSnapshot(real, new Date(), true);
+      if (!accountIsCurrent()) return;
       setReal({
         ...restored,
         connections: restored.connections
@@ -365,6 +380,7 @@ function App() {
       setPersistenceReady(true);
       setNotice("Backup restored to your personal data.");
     } catch (e) {
+      if (!accountIsCurrent()) return;
       setError(
         e instanceof Error ? e.message : "Could not restore this backup.",
       );
@@ -455,6 +471,11 @@ function App() {
             {navItems.find((n) => n.id === page)?.label}
           </div>
           <div className="topbar-right">
+            <div className="account-control">
+              <span className="account-email" title={accountEmail}>{accountEmail}</span>
+              <span className="account-mobile-email" title={accountEmail}>{accountEmail}</span>
+              <button className="account-signout" onClick={onSignOut} aria-label={`Sign out of ${accountEmail}`}><LogOut size={14} /> Sign out</button>
+            </div>
             <span className="device-status">
               <span /> On-device storage
             </span>
@@ -1460,6 +1481,7 @@ function App() {
                           device’s personal records.
                         </p>
                       </section>
+                      {!demo ? <LegacyRecovery /> : null}
                       <section className="panel danger-panel">
                         <h3>A clean slate.</h3>
                         <p>
@@ -1759,7 +1781,9 @@ function App() {
               className="button danger-button"
               onClick={async () => {
                 await clearSnapshots();
+                if (!accountIsCurrent()) return;
                 await clearSyncPairing();
+                if (!accountIsCurrent()) return;
                 setReal(initialState());
                 setPersistenceReady(true);
                 setDialog(null);

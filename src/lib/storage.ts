@@ -4,6 +4,7 @@ import { validatePlanning } from "../features/planning/model";
 import { validateInsights } from "../features/insights/model";
 import { validateConnections } from "../features/connections/model";
 import { validateAthlete } from "../features/athlete/model";
+import { accountStorageKey } from "./accountScope";
 
 const KEY = "trainkit-state-v1";
 export function initialState(): AppState {
@@ -292,15 +293,23 @@ export function parseBackup(text: string): AppState {
   return data;
 }
 export async function loadState(): Promise<AppState> {
-  const value: unknown = await get(KEY);
+  const storageKey = accountStorageKey(KEY);
+  const value: unknown = await get(storageKey);
   if (value === undefined) return initialState();
   if (!validate(value))
     throw new Error("Saved data is invalid. Restore a backup to continue.");
   return value;
 }
 export async function saveState(state: AppState): Promise<void> {
-  if (!validate(state)) throw new Error("Cannot save invalid training data.");
-  await set(KEY, state);
+  return createStateSaver()(state);
+}
+/** Bind before queuing work so an account change cannot redirect later writes. */
+export function createStateSaver(): (state: AppState) => Promise<void> {
+  const storageKey = accountStorageKey(KEY);
+  return async (state) => {
+    if (!validate(state)) throw new Error("Cannot save invalid training data.");
+    await set(storageKey, state);
+  };
 }
 export function mergeWorkouts(
   existing: Workout[],

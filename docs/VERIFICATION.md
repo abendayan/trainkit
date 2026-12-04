@@ -2,6 +2,19 @@
 
 Checked 4 December 2026. All fixture health data is synthetic; no personal health export is committed.
 
+## Email-account release
+
+This release supersedes earlier account-free and offline-access checks below. Clerk email accounts now gate private UI and local persistence. Sign-in and session revalidation require a network connection. The unsigned native companion locks with a web handoff until a native authentication flow is implemented; earlier native simulator builds do not prove authenticated native use.
+
+- Typecheck, production build and all 221 tests across 31 suites pass.
+- Account tests cover isolated state, recovery history, pairing codes, deferred writes, logout, switches during storage operations and preservation of unowned legacy records.
+- API tests cover session-only bearer authentication, authoritative verified primary email, allowed origins, missing/forged/expired credentials, and separate cloud namespaces for two accounts sharing the same pairing code. Unauthorized requests do not access Blob storage.
+- Client tests cover account changes during encryption and token retrieval. Provider tokens are bound to the actual captured Clerk session, with active identity checks before and after token retrieval.
+- Legacy recovery reads only after explicit ownership confirmation and never assigns or deletes old data automatically.
+- The dependency audit reports two moderate advisories in the transitive `standardwebhooks` / `@stablelib/ed25519` chain. Trainkit does not use webhook verification; no high or critical advisories were reported. The SDK version is retained rather than introducing an incompatible transitive major-version override.
+
+Deployment and browser proof for this release is recorded after publishing; the earlier live pairing-only API roundtrip below describes the previous release.
+
 ## Automated checks
 
 `npm run build` passes TypeScript and the Vite production build. `npm test` passes 188 tests across 27 suites. `npm audit` reports zero known vulnerabilities. Coverage includes availability, source substitutions and undo history, calendar exchange/native mapping, planned/actual links, sport metrics, encrypted transport, recovery snapshots, and source plan structure, calendar validation and rest gaps, fixed daily calendars, post-race recovery date anchors, CSV schedule validation, XML/ZIP Health import, units, duplicate imports, per-source resting HR, malformed data, backup validation, date/time-zone boundaries and the fixed-origin plan proxy. Weekday-swap coverage includes single/future weeks, Sunday/Monday and DST, existing overrides, completed/skipped/race protection, race-preparation guidance, consecutive-run and cross-programme warnings, and backup round trips.

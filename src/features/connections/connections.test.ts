@@ -13,6 +13,7 @@ vi.mock("idb-keyval", () => ({
 }));
 import { set as idbSet } from "idb-keyval";
 import { initialState, parseBackup } from "../../lib/storage";
+import { setRequestSession } from "../auth/session";
 import {
   mergeNativeHealth,
   normalizeNativeHealth,
@@ -43,7 +44,10 @@ const result = (samples: NativeSample[]) => ({
   samples,
   queriedAt: "2026-12-04T10:00:00Z",
 });
-beforeEach(() => memory.clear());
+beforeEach(() => {
+  memory.clear();
+  setRequestSession({ userId: "connections-test", sessionId: "test-session", getToken: async () => "test-session-token" });
+});
 describe("native normalization", () => {
   it("deduplicates HealthKit UUIDs and preserves user annotations across repeat refreshes", () => {
     const first = mergeNativeHealth(
@@ -228,8 +232,9 @@ describe("explicit encrypted device transfer", () => {
     const id = "af57d349-0f6b-4128-b062-091b1da32635";
     const fetchMock = vi.fn(async (input: string, options: RequestInit) => {
       expect((options.headers as Record<string, string>).Authorization).toBe(
-        `Bearer ${pairing}`,
+        "Bearer test-session-token",
       );
+      expect((options.headers as Record<string, string>)["X-Trainkit-Pairing"]).toBe(pairing);
       expect(options.credentials).toBe("same-origin");
       expect(options.redirect).toBe("error");
       if (options.method === "PUT") {
@@ -282,7 +287,7 @@ describe("explicit encrypted device transfer", () => {
       vi.fn(async () => new Response("", { status: 403 })),
     );
     await expect(listCloudVersions(code)).rejects.toThrow(
-      /deployment protection/,
+      /verified email/,
     );
     vi.stubGlobal(
       "fetch",

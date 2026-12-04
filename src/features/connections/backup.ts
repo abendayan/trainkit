@@ -1,6 +1,7 @@
 import { get, set, del } from "idb-keyval";
 import type { AppState } from "../../types";
 import { parseBackup } from "../../lib/storage";
+import { accountStorageKey } from "../../lib/accountScope";
 const SNAPSHOT_KEY = "trainkit-versioned-snapshots-v1";
 export const SNAPSHOT_BUDGET_BYTES = 25 * 1024 * 1024;
 const enc = new TextEncoder(),
@@ -107,11 +108,24 @@ export interface LocalSnapshot {
   state: AppState;
   preserved?: boolean;
 }
-let writeQueue: Promise<void> = Promise.resolve();
-let generation = 0;
-export const snapshotGeneration = () => generation;
-export async function listSnapshots(): Promise<LocalSnapshot[]> {
-  const saved: unknown = await get(SNAPSHOT_KEY);
+interface SnapshotScope {
+  writeQueue: Promise<void>;
+  generation: number;
+}
+const scopes = new Map<string, SnapshotScope>();
+let nextGeneration = 0;
+function snapshotScope(storageKey: string): SnapshotScope {
+  let scope = scopes.get(storageKey);
+  if (!scope) {
+    scope = { writeQueue: Promise.resolve(), generation: ++nextGeneration };
+    scopes.set(storageKey, scope);
+  }
+  return scope;
+}
+export const snapshotGeneration = () =>
+  snapshotScope(accountStorageKey(SNAPSHOT_KEY)).generation;
+async function listSnapshotsAt(storageKey: string): Promise<LocalSnapshot[]> {
+  const saved: unknown = await get(storageKey);
   if (!Array.isArray(saved)) return [];
   return saved
     .filter((s): s is LocalSnapshot => {
@@ -127,18 +141,24 @@ export async function listSnapshots(): Promise<LocalSnapshot[]> {
     })
     .slice(0, 10);
 }
+export async function listSnapshots(): Promise<LocalSnapshot[]> {
+  return listSnapshotsAt(accountStorageKey(SNAPSHOT_KEY));
+}
 export function recordSnapshot(
   state: AppState,
   now = new Date(),
   preserved = false,
 ): Promise<void> {
+  const storageKey = accountStorageKey(SNAPSHOT_KEY);
+  const scope = snapshotScope(storageKey);
   const snapshot = parseBackup(JSON.stringify(state));
-  const epoch = generation;
-  writeQueue = writeQueue
+  const epoch = scope.generation;
+  scope.writeQueue = scope.writeQueue
     .catch(() => {})
     .then(async () => {
-      if (epoch !== generation) return;
-      const saved = await listSnapshots();
+      if (epoch !== scope.generation) return;
+      const saved = await listSnapshotsAt(storageKey);
+      if (epoch !== scope.generation) return;
       if (
         !preserved &&
         saved[0] &&
@@ -170,12 +190,12 @@ export function recordSnapshot(
         bytes += size;
       }
       try {
-        await set(SNAPSHOT_KEY, bounded);
+        await set(storageKey, bounded);
       } catch {
         // A large retained history may hit an iPhone quota even below our budget.
         // Retry once with the newest version; do not keep a misleading stale history.
         try {
-          await set(SNAPSHOT_KEY, [latest]);
+          await set(storageKey, [latest]);
         } catch {
           throw new Error(
             "Local recovery could not be saved: device storage may be full or unavailable. Export an encrypted backup.",
@@ -183,16 +203,20 @@ export function recordSnapshot(
         }
       }
     });
-  return writeQueue;
+  return scope.writeQueue;
 }
 export async function restoreSnapshot(id: string): Promise<AppState> {
-  await writeQueue.catch(() => {});
-  const snapshot = (await listSnapshots()).find((s) => s.id === id);
+  const storageKey = accountStorageKey(SNAPSHOT_KEY);
+  const scope = snapshotScope(storageKey);
+  await scope.writeQueue.catch(() => {});
+  const snapshot = (await listSnapshotsAt(storageKey)).find((s) => s.id === id);
   if (!snapshot) throw new Error("That local snapshot is no longer available.");
   return parseBackup(JSON.stringify(snapshot.state));
 }
 export async function clearSnapshots(): Promise<void> {
-  generation++;
-  await writeQueue.catch(() => {});
-  await del(SNAPSHOT_KEY);
+  const storageKey = accountStorageKey(SNAPSHOT_KEY);
+  const scope = snapshotScope(storageKey);
+  scope.generation = ++nextGeneration;
+  scope.writeQueue = scope.writeQueue.catch(() => {}).then(() => del(storageKey));
+  await scope.writeQueue;
 }

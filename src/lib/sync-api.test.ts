@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createSyncHandler, encryptedEnvelope } from "../../api/sync.js";
+import { AppAuthError, authorizedParties, createSessionVerifier, createAuthSessionHandler } from "../../api/auth-session.js";
 
 const MAX = 3 * 1024 * 1024;
 const code = "a".repeat(64);
 const otherCode = "b".repeat(64);
-const scope = (pairing = code) =>
-  `sync/${createHash("sha256").update(pairing).digest("hex")}/`;
+const scope = (pairing = code, userId = "user_a") =>
+  `sync/accounts/${createHash("sha256").update(userId).digest("hex")}/${createHash("sha256").update(pairing).digest("hex")}/`;
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const envelope = () => ({
@@ -71,11 +72,20 @@ function fakeStore(pageSize = 1000) {
   };
   const handler = createSyncHandler(
     store as unknown as Parameters<typeof createSyncHandler>[0],
+    async (req) => {
+      if (req.headers.authorization === "Bearer session-unverified")
+        throw new AppAuthError(403, "Verify your primary email address before using Trainkit.");
+      const userId = req.headers.authorization === "Bearer session-a" ? "user_a" :
+        req.headers.authorization === "Bearer session-b" ? "user_b" : undefined;
+      if (!userId) throw new AppAuthError(401, "Sign in to your Trainkit account.");
+      return { userId, email: `${userId}@example.com` };
+    },
   );
   async function request(
     method = "GET",
     options: {
       pairing?: string | null;
+      session?: string | null;
       path?: string;
       body?: unknown;
       chunks?: Uint8Array[];
@@ -87,10 +97,11 @@ function fakeStore(pageSize = 1000) {
       url: options.path ?? "/api/sync",
       body: options.body,
       headers: {
-        host: "trainkit.example",
+        host: "trainkit.dev",
+        ...(options.session === null ? {} : { authorization: `Bearer ${options.session ?? "session-a"}` }),
         ...(options.pairing === null
           ? {}
-          : { authorization: `Bearer ${options.pairing ?? code}` }),
+          : { "x-trainkit-pairing": options.pairing ?? code }),
         ...options.headers,
       },
       async *[Symbol.asyncIterator]() {
@@ -137,6 +148,14 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("sync authentication and origins", () => {
+  it("requires a verified app session independently of the pairing secret", async () => {
+    const { request, store } = fakeStore();
+    for (const session of [null, "forged", code, "expired"])
+      expect((await request("PUT", { session, body: envelope() })).status).toBe(401);
+    expect((await request("PUT", { session: "session-unverified", body: envelope() })).status).toBe(403);
+    expect(store.put).not.toHaveBeenCalled();
+    expect(store.list).not.toHaveBeenCalled();
+  });
   it("requires a 256-bit lowercase pairing code before touching storage", async () => {
     const { request, store } = fakeStore();
     for (const pairing of [
@@ -154,24 +173,24 @@ describe("sync authentication and origins", () => {
     expect(
       (
         await request("GET", {
-          headers: { origin: "https://trainkit.example" },
+          headers: { origin: "https://trainkit.dev" },
         })
       ).headers.get("access-control-allow-origin"),
-    ).toBe("https://trainkit.example");
+    ).toBe("https://trainkit.dev");
     const preflight = await request("OPTIONS", {
       pairing: null,
       headers: { origin: "http://127.0.0.1:43127" },
     });
     expect(preflight.status).toBe(204);
     expect(preflight.headers.get("access-control-allow-headers")).toBe(
-      "Authorization, Content-Type",
+      "Authorization, Content-Type, X-Trainkit-Pairing",
     );
     for (const origin of [
       "https://attacker.example",
       "http://127.0.0.1:43128",
       "http://localhost:43127",
       "null",
-      "http://trainkit.example",
+      "http://trainkit.dev",
     ])
       expect(
         (await request("PUT", { headers: { origin }, body: envelope() }))
@@ -191,6 +210,28 @@ describe("sync authentication and origins", () => {
 });
 
 describe("sync namespace isolation and deletion", () => {
+  it("isolates two verified accounts using the same pairing code", async () => {
+    const { request, entries, store } = fakeStore();
+    const snapshotId = (await request("PUT", { body: envelope() })).json().id;
+    expect((await request("GET", { session: "session-b" })).json()).toEqual({ versions: [] });
+    expect((await request("GET", { session: "session-b", path: `/api/sync?id=${snapshotId}` })).status).toBe(404);
+    expect((await request("DELETE", { session: "session-b" })).json()).toEqual({ deleted: 0 });
+    expect(entries.has(`${scope()}${snapshotId}.json`)).toBe(true);
+    expect((await request("PUT", { session: "session-b", body: envelope() })).status).toBe(201);
+    expect((await request("GET")).json().versions).toHaveLength(1);
+    expect((await request("DELETE")).json()).toEqual({ deleted: 1 });
+    expect([...entries.keys()][0]).toMatch(new RegExp(`^${scope(code, "user_b")}`));
+    expect(store.put.mock.calls[0][0]).not.toContain("user_a");
+  });
+  it("does not expose old pairing-only collections to an authenticated account", async () => {
+    const { request, entries } = fakeStore();
+    const oldPath = `sync/${createHash("sha256").update(code).digest("hex")}/${id(1)}.json`;
+    entries.set(oldPath, { text: JSON.stringify(envelope()), uploadedAt: new Date() });
+    expect((await request()).json()).toEqual({ versions: [] });
+    expect((await request("GET", { path: `/api/sync?id=${id(1)}` })).status).toBe(404);
+    expect((await request("DELETE")).json()).toEqual({ deleted: 0 });
+    expect(entries.has(oldPath)).toBe(true);
+  });
   it("hashes pairing codes, creates immutable paths, and prevents cross-code reads/list/deletion", async () => {
     const { request, entries, store } = fakeStore();
     const uploaded = await request("PUT", { body: envelope() });
@@ -428,5 +469,139 @@ describe("private storage failure boundaries", () => {
     expect(result.status).toBe(502);
     expect(store.del).not.toHaveBeenCalled();
     expect(result.text).not.toContain("cursor");
+  });
+});
+
+
+describe("Clerk session and verified email boundary", () => {
+  function clerkVerifier() {
+    vi.stubEnv("CLERK_SECRET_KEY", "server-only-test-key");
+    vi.stubEnv("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "public-test-key");
+    const state = {
+      isAuthenticated: true,
+      tokenType: "session_token",
+      toAuth: () => ({ userId: "user_a", sessionId: "sess_a", sessionClaims: { azp: "https://trainkit.dev" } }),
+    };
+    const user = {
+      id: "user_a", primaryEmailAddressId: "email_a",
+      emailAddresses: [{ id: "email_a", emailAddress: "athlete@example.com", verification: { status: "verified" } }],
+    };
+    const authenticateRequest = vi.fn(async (_request: Request, _options: unknown) => state);
+    const getUser = vi.fn(async (_userId: string) => user);
+    const client = { authenticateRequest, users: { getUser } };
+    const makeClient = vi.fn(() => client);
+    const verify = createSessionVerifier(makeClient as unknown as Parameters<typeof createSessionVerifier>[0]);
+    const req = (authorization: string | undefined = "Bearer valid-session", extraHeaders: Record<string, string> = {}) =>
+      ({ headers: { authorization, ...extraHeaders } }) as unknown as IncomingMessage;
+    return { verify, req, state, user, authenticateRequest, getUser, makeClient };
+  }
+  it("requires both server-configured Clerk keys before invoking Clerk", async () => {
+    const { verify, req, makeClient } = clerkVerifier();
+    for (const key of ["CLERK_SECRET_KEY", "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY"]) {
+      const old = process.env[key]!;
+      vi.stubEnv(key, "");
+      await expect(verify(req())).rejects.toMatchObject({ status: 503 });
+      vi.stubEnv(key, old);
+    }
+    expect(makeClient).not.toHaveBeenCalled();
+  });
+  it("requires an explicit bearer token and never accepts a cookie-only session", async () => {
+    const { verify, req, authenticateRequest, getUser } = clerkVerifier();
+    for (const token of [undefined, "", "Basic valid-session", "Bearer ", "Bearer one two"])
+      await expect(verify({ headers: { authorization: token, cookie: "__session=cookie-only" } } as unknown as IncomingMessage)).rejects.toMatchObject({ status: 401 });
+    expect(authenticateRequest).not.toHaveBeenCalled();
+    expect(getUser).not.toHaveBeenCalled();
+  });
+  it("verifies only session tokens, explicit authorized parties, and server-fetched primary email", async () => {
+    const { verify, req, authenticateRequest, getUser } = clerkVerifier();
+    await expect(verify(req("Bearer valid-session", { cookie: "secret-cookie", "x-user-id": "user_b" })))
+      .resolves.toEqual({ userId: "user_a", email: "athlete@example.com" });
+    const [request, options] = authenticateRequest.mock.calls[0];
+    expect(request.headers.get("Authorization")).toBe("Bearer valid-session");
+    expect(request.headers.get("Cookie")).toBeNull();
+    expect(options).toEqual({ acceptsToken: "session_token", authorizedParties: ["https://trainkit.dev", "https://trainkit-gamma.vercel.app"] });
+    expect(getUser).toHaveBeenCalledExactlyOnceWith("user_a");
+  });
+  it("rejects forged/expired/rejected tokens without querying user or storage", async () => {
+    const { verify, req, state, authenticateRequest, getUser } = clerkVerifier();
+    authenticateRequest.mockRejectedValueOnce(new Error("secret provider failure"));
+    await expect(verify(req("Bearer forged"))).rejects.toMatchObject({ status: 401 });
+    state.isAuthenticated = false;
+    await expect(verify(req("Bearer expired"))).rejects.toMatchObject({ status: 401 });
+    state.isAuthenticated = true;
+    state.tokenType = "api_key";
+    await expect(verify(req("Bearer machine"))).rejects.toMatchObject({ status: 401 });
+    expect(getUser).not.toHaveBeenCalled();
+  });
+  it("rejects absent or foreign authorized-party claims before user lookup", async () => {
+    const { verify, req, state, getUser } = clerkVerifier();
+    for (const azp of ["", "https://attacker.example", "https://trainkit.dev.attacker.example"]) {
+      state.toAuth = () => ({ userId: "user_a", sessionId: "sess_a", sessionClaims: { azp } });
+      await expect(verify(req())).rejects.toMatchObject({ status: 401 });
+    }
+    expect(getUser).not.toHaveBeenCalled();
+  });
+  it("does not substitute a verified secondary email for an unverified primary", async () => {
+    const { verify, req, user } = clerkVerifier();
+    user.emailAddresses[0].verification.status = "unverified";
+    user.emailAddresses.push({ id: "secondary", emailAddress: "verified@example.com", verification: { status: "verified" } });
+    await expect(verify(req())).rejects.toMatchObject({ status: 403 });
+    user.primaryEmailAddressId = "missing";
+    await expect(verify(req())).rejects.toMatchObject({ status: 403 });
+  });
+  it("fails closed when provider lookup fails or returns a different user", async () => {
+    const { verify, req, getUser, user } = clerkVerifier();
+    getUser.mockRejectedValueOnce(new Error("provider unavailable and secret details"));
+    await expect(verify(req())).rejects.toMatchObject({ status: 503 });
+    user.id = "user_b";
+    await expect(verify(req())).rejects.toMatchObject({ status: 401 });
+  });
+  it("uses exact server deployment origins and permits localhost only in development", () => {
+    vi.stubEnv("VERCEL_URL", "trainkit-git-feature-team.vercel.app");
+    vi.stubEnv("VERCEL_BRANCH_URL", "trainkit-feature-team.vercel.app");
+    expect(authorizedParties()).toContain("https://trainkit-git-feature-team.vercel.app");
+    expect(authorizedParties()).not.toContain("http://localhost:5173");
+    expect(authorizedParties().some((origin) => origin.includes("*"))).toBe(false);
+    vi.stubEnv("NODE_ENV", "development");
+    expect(authorizedParties()).toContain("http://localhost:5173");
+    vi.stubEnv("VERCEL_URL", "attacker.example/path");
+    expect(authorizedParties()).not.toContain("https://attacker.example");
+  });
+});
+
+describe("account-session response", () => {
+  async function requestAccount(authenticate: Parameters<typeof createAuthSessionHandler>[0], method = "GET", origin?: string) {
+    let status = 0, text = "";
+    const headers = new Map<string, unknown>();
+    const res = {
+      setHeader: (key: string, value: unknown) => headers.set(key.toLowerCase(), value),
+      writeHead: (value: number) => { status = value; },
+      end: (value?: string) => { text = value ?? ""; },
+    };
+    await createAuthSessionHandler(authenticate)(
+      { method, headers: { origin } } as unknown as IncomingMessage,
+      res as unknown as ServerResponse,
+    );
+    return { status, text, headers };
+  }
+  it("returns only the verified account id and email with no-store", async () => {
+    const result = await requestAccount(async () => ({ userId: "user_a", email: "athlete@example.com" }));
+    expect(result.status).toBe(200);
+    expect(JSON.parse(result.text)).toEqual({ user: { id: "user_a", email: "athlete@example.com" } });
+    expect(result.headers.get("cache-control")).toBe("no-store");
+  });
+  it("preserves expected auth statuses and never exposes unexpected provider errors", async () => {
+    for (const status of [401, 403, 503])
+      expect((await requestAccount(async () => { throw new AppAuthError(status, "Safe message"); })).status).toBe(status);
+    const failed = await requestAccount(async () => { throw new Error("secret-provider-details"); });
+    expect(failed.status).toBe(503);
+    expect(failed.text).not.toContain("secret-provider-details");
+  });
+  it("rejects foreign origins and unsupported methods before authentication", async () => {
+    const authenticate = vi.fn(async () => ({ userId: "user_a", email: "athlete@example.com" }));
+    expect((await requestAccount(authenticate, "GET", "https://attacker.example")).status).toBe(403);
+    expect((await requestAccount(authenticate, "POST")).status).toBe(405);
+    expect((await requestAccount(authenticate, "OPTIONS", "https://trainkit.dev")).status).toBe(204);
+    expect(authenticate).not.toHaveBeenCalled();
   });
 });

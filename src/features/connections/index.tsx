@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { getAccountScopeEpoch } from "../../lib/accountScope";
 import type { AppState } from "../../types";
 import { defaultConnections, mergeNativeHealth } from "./model";
 import { nativeCall, nativeHealthAvailable, readNativeHealth } from "./bridge";
@@ -42,6 +43,7 @@ export function useConnections(
   const busy = useRef(false);
   useEffect(() => {
     if (disabled) return;
+    const accountEpoch = getAccountScopeEpoch();
     const epoch = snapshotGeneration();
     const meaningful = !!(
       state.profile.name ||
@@ -61,12 +63,13 @@ export function useConnections(
     );
     if (!meaningful) return;
     const timer = setTimeout(() => {
-      if (epoch === snapshotGeneration())
+      if (accountEpoch === getAccountScopeEpoch() && epoch === snapshotGeneration())
         void recordSnapshot(state).catch((error) => {
           const message =
             error instanceof Error
               ? error.message
               : "Local recovery could not be saved. Export an encrypted backup.";
+          if (accountEpoch !== getAccountScopeEpoch()) return;
           latest.current.onBackupError?.(message);
           window.dispatchEvent(
             new CustomEvent("trainkit-recovery-error", { detail: message }),
@@ -76,6 +79,8 @@ export function useConnections(
     return () => clearTimeout(timer);
   }, [state, disabled]);
   useEffect(() => {
+    let active = true;
+    const accountEpoch = getAccountScopeEpoch();
     const refresh = async () => {
       const current = latest.current;
       if (
@@ -89,10 +94,12 @@ export function useConnections(
       busy.current = true;
       try {
         const result = await readNativeHealth();
+        if (!active || accountEpoch !== getAccountScopeEpoch()) return;
         const next = latest.current;
         if (!next.disabled && next.state.connections?.healthEnabled)
           next.onChange(mergeNativeHealth(next.state, result));
       } catch (error) {
+        if (!active || accountEpoch !== getAccountScopeEpoch()) return;
         const next = latest.current;
         if (!next.disabled && next.state.connections?.healthEnabled)
           next.onChange({
@@ -114,6 +121,7 @@ export function useConnections(
     document.addEventListener("visibilitychange", resume);
     window.addEventListener("trainkit-foreground", resume);
     return () => {
+      active = false;
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("trainkit-foreground", resume);
     };
@@ -165,8 +173,11 @@ export function ConnectionsHub({
   };
   const refresh = (authorize: boolean) =>
     run(async () => {
+      const accountEpoch = getAccountScopeEpoch();
       if (authorize) await nativeCall("authorize");
+      if (accountEpoch !== getAccountScopeEpoch()) return;
       const result = await readNativeHealth();
+      if (accountEpoch !== getAccountScopeEpoch()) return;
       onChange(mergeNativeHealth(latest.current, result));
       setMessage(
         "Apple Health refresh completed. Existing data remains available when access is limited.",
@@ -174,7 +185,9 @@ export function ConnectionsHub({
     });
   const exportBackup = () =>
     run(async () => {
+      const accountEpoch = getAccountScopeEpoch();
       const encrypted = await encryptBackup(latest.current, passphrase);
+      if (accountEpoch !== getAccountScopeEpoch()) return;
       if (native) await nativeCall("shareBackup", { text: encrypted });
       else {
         const url = URL.createObjectURL(

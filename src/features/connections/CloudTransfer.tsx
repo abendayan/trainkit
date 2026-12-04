@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { getAccountScopeEpoch } from "../../lib/accountScope";
 import type { AppState } from "../../types";
 import {
   clearSyncPairing,
@@ -21,6 +22,11 @@ export default function CloudTransfer({
   disabled: boolean;
   onReview: (state: AppState) => void;
 }) {
+  const ownerEpoch = useRef(getAccountScopeEpoch()).current;
+  const assertOwner = () => {
+    if (ownerEpoch !== getAccountScopeEpoch())
+      throw new Error("Your account changed. Reopen this action in your current account.");
+  };
   const [pairing, setPairing] = useState(""),
     [passphrase, setPassphrase] = useState(""),
     [versions, setVersions] = useState<CloudVersion[]>([]),
@@ -39,6 +45,7 @@ export default function CloudTransfer({
     setBusy(true);
     setMessage("");
     try {
+      assertOwner();
       await task();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error));
@@ -56,8 +63,9 @@ export default function CloudTransfer({
         ciphertext and version metadata. It cannot decrypt your training data.
       </p>
       <p>
-        Use the same pairing code and passphrase on both devices. The pairing
-        code grants access to the encrypted files; keep it private. The
+        Sign in to the same account and use the same pairing code and passphrase
+        on both devices. Account verification and the private pairing code
+        protect access to the encrypted files. The
         passphrase stays in memory and is never saved or sent to the server.
       </p>
       <label>
@@ -106,6 +114,7 @@ export default function CloudTransfer({
           onClick={() => {
             void run(async () => {
               await saveSyncPairing(pairing);
+              assertOwner();
               setVersions(await listCloudVersions(pairing));
               setMessage(
                 "Pairing code saved on this device. Encrypted versions listed below.",
@@ -132,7 +141,9 @@ export default function CloudTransfer({
         onClick={() => {
           void run(async () => {
             await saveSyncPairing(pairing);
+            assertOwner();
             await uploadCloudVersion(pairing, state, passphrase);
+            assertOwner();
             setPassphrase("");
             setVersions(await listCloudVersions(pairing));
             setMessage(
@@ -203,8 +214,8 @@ export default function CloudTransfer({
       {deleting && (
         <div role="region" aria-label="Confirm cloud deletion">
           <p>
-            Delete every encrypted cloud version for this pairing code? Other
-            devices using it will lose access to those versions. Your local
+            Delete every encrypted cloud version for this account and pairing
+            code? Your other devices using it will lose access to those versions. Your local
             training data stays on this device.
           </p>
           <button

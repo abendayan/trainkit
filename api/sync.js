@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { put, get, list, del } from "@vercel/blob";
+import { AppAuthError, permittedOrigin, verifyAppSession } from "./auth-session.js";
 
 const MAX = 3 * 1024 * 1024;
-const NATIVE = "http://127.0.0.1:43127";
 const uuid =
   /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 /** @param {unknown} value @param {number} min @param {number} max */
@@ -55,8 +55,9 @@ async function bodyText(req) {
 }
 /** Injectable transport for deterministic tenant-isolation tests.
  * @param {{put:typeof put,get:typeof get,list:typeof list,del:typeof del}} store
+ * @param {typeof verifyAppSession} authenticate
  */
-export function createSyncHandler(store) {
+export function createSyncHandler(store, authenticate = verifyAppSession) {
   /** All pages must be collected before deleting: deletion can invalidate offset cursors.
    * @param {string} prefix
    */
@@ -128,15 +129,7 @@ export function createSyncHandler(store) {
       res.end(JSON.stringify(value));
     };
     const origin = req.headers.origin;
-    if (
-      origin &&
-      origin !== NATIVE &&
-      origin !== `https://${req.headers.host}` &&
-      !(
-        process.env.NODE_ENV !== "production" &&
-        origin === `http://${req.headers.host}`
-      )
-    )
+    if (origin && !permittedOrigin(origin))
       return json(403, { error: "Origin is not permitted." });
     if (origin) res.setHeader("Access-Control-Allow-Origin", origin);
     if (req.method === "OPTIONS") {
@@ -146,7 +139,7 @@ export function createSyncHandler(store) {
       );
       res.setHeader(
         "Access-Control-Allow-Headers",
-        "Authorization, Content-Type",
+        "Authorization, Content-Type, X-Trainkit-Pairing",
       );
       res.writeHead(204);
       res.end();
@@ -156,16 +149,24 @@ export function createSyncHandler(store) {
       res.setHeader("Allow", "GET, PUT, DELETE, OPTIONS");
       return json(405, { error: "Method not allowed." });
     }
-    const match = /^Bearer ([a-f0-9]{64})$/.exec(
-      req.headers.authorization ?? "",
-    );
-    if (!match)
+    let account;
+    try {
+      account = await authenticate(req);
+      if (!account || typeof account.userId !== "string" || !account.userId)
+        throw new AppAuthError(401, "Sign in to your Trainkit account.");
+    } catch (error) {
+      return json(error instanceof AppAuthError ? error.status : 503, {
+        error: error instanceof AppAuthError ? error.message : "Account verification is temporarily unavailable. Retry shortly.",
+      });
+    }
+    const pairing = req.headers["x-trainkit-pairing"];
+    if (typeof pairing !== "string" || !/^[a-f0-9]{64}$/.test(pairing))
       return json(401, { error: "A valid device pairing code is required." });
     if (!process.env.BLOB_READ_WRITE_TOKEN && !process.env.BLOB_STORE_ID)
       return json(503, {
         error: "Private transfer storage is not configured on this deployment.",
       });
-    const prefix = `sync/${createHash("sha256").update(match[1]).digest("hex")}/`;
+    const prefix = `sync/accounts/${createHash("sha256").update(account.userId).digest("hex")}/${createHash("sha256").update(pairing).digest("hex")}/`;
     let id;
     try {
       const url = new URL(req.url ?? "/", "https://trainkit.local");
