@@ -15,6 +15,7 @@ import {
   Download,
   FileUp,
   Flag,
+  HeartPulse,
   Leaf,
   Library,
   LoaderCircle,
@@ -28,7 +29,6 @@ import {
 } from "lucide-react";
 import type {
   AppState,
-  CheckIn,
   Enrollment,
   PlanDefinition,
   ScheduledSession,
@@ -65,8 +65,11 @@ import {
 } from "./components/Primitives";
 import ActivityTrend from "./components/ActivityTrend";
 import WeeklyDaysEditor from "./components/WeeklyDaysEditor";
+import Recovery from "./components/Recovery";
+import RecoveryCheckinForm from "./components/RecoveryCheckinForm";
+import { mergeRecoveryMetrics } from "./lib/recovery";
 
-type Page = "today" | "plan" | "progress" | "library" | "data";
+type Page = "today" | "plan" | "progress" | "recovery" | "library" | "data";
 type Dialog =
   | { kind: "log"; sport?: Sport }
   | { kind: "enroll"; plan: PlanDefinition }
@@ -74,7 +77,7 @@ type Dialog =
   | { kind: "session"; session: ScheduledSession }
   | { kind: "edit"; workout: Workout }
   | { kind: "profile" }
-  | { kind: "checkin" }
+  | { kind: "checkin"; date?: string }
   | { kind: "personal" }
   | { kind: "expl" }
   | { kind: "delete" }
@@ -85,6 +88,7 @@ const navItems = [
   { id: "today", label: "Today", icon: Leaf },
   { id: "plan", label: "My plan", icon: CalendarDays },
   { id: "progress", label: "Progress", icon: ChartNoAxesColumnIncreasing },
+  { id: "recovery", label: "Recovery", icon: HeartPulse },
   { id: "library", label: "Plan library", icon: Library },
   { id: "data", label: "Your data", icon: Database },
 ] as const;
@@ -250,6 +254,10 @@ function App() {
           dailyMetrics: [...metrics.values()].sort((a, b) =>
             a.date.localeCompare(b.date),
           ),
+          recoveryMetrics: mergeRecoveryMetrics(
+            s.recoveryMetrics ?? [],
+            data.recoveryMetrics ?? [],
+          ),
           lastImport: {
             importedAt: new Date().toISOString(),
             workouts: data.workouts.length,
@@ -258,7 +266,7 @@ function App() {
         };
       });
       setImportMessage(
-        `Import complete. Found ${data.workouts.length} supported workouts and ${data.dailyMetrics.length} resting heart rate days. Repeated records are deduplicated.`,
+        `Import complete. Found ${data.workouts.length} supported workouts, ${data.dailyMetrics.length} resting heart rate records and ${data.recoveryMetrics?.length ?? 0} sleep/HRV daily records. Repeated records are deduplicated.`,
       );
     } catch (e) {
       setImportMessage("");
@@ -622,7 +630,7 @@ function App() {
                         <p>
                           {todayCheck
                             ? `Fatigue ${todayCheck.fatigue}/5 · Stress ${todayCheck.stress}/5 · Soreness ${todayCheck.soreness}/5`
-                            : "Your energy, stress and soreness are part of the picture."}
+                            : "Sleep, fatigue, stress and soreness are part of the picture."}
                         </p>
                       </div>
                       <button
@@ -631,6 +639,12 @@ function App() {
                       >
                         {todayCheck ? "Edit check-in" : "Check in"}
                         <ArrowRight size={15} />
+                      </button>
+                      <button
+                        className="text-button"
+                        onClick={() => navigate("recovery")}
+                      >
+                        View recovery <ArrowRight size={15} />
                       </button>
                     </section>
                     <section className="week-stat">
@@ -997,6 +1011,29 @@ function App() {
                   ) : null}
                 </>
               ) : null}
+              {page === "recovery" ? (
+                <Recovery
+                  state={state}
+                  today={today}
+                  onCheckIn={(date) => setDialog({ kind: "checkin", date })}
+                  onDeleteCheckIn={(date) => {
+                    if (
+                      window.confirm(
+                        `Delete your recovery check-in for ${prettyDate(date)}? This cannot be undone without a backup.`,
+                      )
+                    ) {
+                      update((s) => ({
+                        ...s,
+                        checkIns: s.checkIns.filter((c) => c.date !== date),
+                      }));
+                      setNotice("Recovery check-in deleted.");
+                    }
+                  }}
+                  onViewPlan={() => navigate("plan")}
+                  onViewData={() => navigate("data")}
+                  onLogActivity={() => setDialog({ kind: "log" })}
+                />
+              ) : null}
               {page === "progress" ? (
                 <>
                   <div className="page-heading">
@@ -1019,6 +1056,7 @@ function App() {
                   <Progress
                     state={state}
                     sport={sportFilter}
+                    onRecovery={() => navigate("recovery")}
                     onEdit={(w) => setDialog({ kind: "edit", workout: w })}
                     onDelete={(w) => {
                       if (
@@ -1058,8 +1096,8 @@ function App() {
                       <h2>Bring your Apple Health history.</h2>
                       <p>
                         Import an export file to see your running, cycling,
-                        swimming and daily resting heart rate alongside your
-                        manual logs.
+                        swimming, daily resting heart rate, sleep and HRV SDNN
+                        alongside your manual logs.
                       </p>
                       <div className="snapshot-label">
                         IMPORTED SNAPSHOT · MANUAL REFRESH
@@ -1155,8 +1193,9 @@ function App() {
                       <p className="tiny muted">
                         Your file is processed locally. The raw export is not
                         retained. Only supported activity records and daily
-                        resting heart rate are saved. Export time-zone offsets
-                        are used to preserve the recorded day.
+                        resting heart rate, sleep totals and HRV SDNN are saved.
+                        Export time-zone offsets are used to preserve the
+                        recorded day.
                       </p>
                       <SourceLink href="https://support.apple.com/en-by/guide/iphone/iph5ede58c3d/ios">
                         Apple export instructions
@@ -1234,7 +1273,7 @@ function App() {
                           onClick={() => {
                             if (
                               window.confirm(
-                                "Delete imported Health workouts and resting heart rate? Manual logs and plans will stay.",
+                                "Delete imported Health workouts, resting heart rate, sleep and HRV? Manual logs, recovery check-ins and plans will stay.",
                               )
                             ) {
                               setReal((s) => ({
@@ -1243,6 +1282,7 @@ function App() {
                                   (w) => w.source !== "apple-health",
                                 ),
                                 dailyMetrics: [],
+                                recoveryMetrics: [],
                                 lastImport: undefined,
                               }));
                               setNotice("Imported Health records deleted.");
@@ -1430,16 +1470,24 @@ function App() {
       ) : null}
       {dialog?.kind === "checkin" ? (
         <Modal
-          title="How are you arriving today?"
-          subtitle="Three separate observations. No readiness score, just useful context."
+          title="Daily recovery check-in"
+          subtitle="Quick observations, with extra detail when useful."
           onClose={() => setDialog(null)}
         >
-          <CheckinForm
-            existing={todayCheck}
+          <RecoveryCheckinForm
+            date={dialog.date ?? today}
+            today={today}
+            entries={state.checkIns}
+            existing={state.checkIns.find(
+              (c) => c.date === (dialog.date ?? today),
+            )}
             onSave={(c) => {
               update((s) => ({
                 ...s,
-                checkIns: [...s.checkIns.filter((c) => c.date !== today), c],
+                checkIns: [
+                  ...s.checkIns.filter((entry) => entry.date !== c.date),
+                  c,
+                ].sort((a, b) => a.date.localeCompare(b.date)),
               }));
               setDialog(null);
               setNotice("Check-in saved. Make room for how you feel.");
@@ -1762,11 +1810,13 @@ function Progress({
   sport,
   onEdit,
   onDelete,
+  onRecovery,
 }: {
   state: AppState;
   sport: Sport | "all";
   onEdit: (w: Workout) => void;
   onDelete: (w: Workout) => void;
+  onRecovery: () => void;
 }) {
   const [sourceFilter, setSourceFilter] = useState("all");
   const sources = [...new Set(state.workouts.map((w) => w.sourceName))].sort();
@@ -1910,47 +1960,16 @@ function Progress({
         </section>
         <section className="panel">
           <SectionHeading
-            title="Resting heart rate"
-            subtitle="Daily mean per source · bpm"
+            title="Recovery belongs in the picture"
+            subtitle="Sleep, heart trends and daily observations"
           />
-          {state.dailyMetrics.length ? (
-            <>
-              <div
-                className="hr-chart"
-                role="img"
-                aria-label={state.dailyMetrics
-                  .slice(-14)
-                  .map((m) => `${m.date}: ${m.restingHeartRate.toFixed(1)} bpm`)
-                  .join("; ")}
-              >
-                {state.dailyMetrics.slice(-14).map((m) => (
-                  <div
-                    key={`${m.date}|${m.source}`}
-                    title={`${m.date}: ${m.restingHeartRate.toFixed(1)} bpm · ${m.source}`}
-                  >
-                    <span
-                      style={{
-                        height: `${Math.min(100, m.restingHeartRate)}%`,
-                      }}
-                    />
-                  </div>
-                ))}
-              </div>
-              <p className="tiny muted">
-                Latest: {state.dailyMetrics.at(-1)?.restingHeartRate.toFixed(1)}{" "}
-                bpm · {prettyDate(state.dailyMetrics.at(-1)!.date)} ·{" "}
-                {state.dailyMetrics.at(-1)?.source}. Samples are averaged
-                separately for each date and source; multiple sources remain
-                separate and may overlap. This may differ from Health’s source
-                reconciliation. A single value is not a recovery verdict.
-              </p>
-            </>
-          ) : (
-            <p className="muted">
-              No resting heart rate snapshot yet. Import Apple Health records
-              from Your data. Missing data stays missing.
-            </p>
-          )}
+          <p>
+            Explore sleep, resting heart rate and HRV by source alongside how
+            you feel and your recent training load.
+          </p>
+          <button className="button secondary" onClick={onRecovery}>
+            Open recovery <ArrowRight size={16} />
+          </button>
         </section>
       </div>
       <SectionHeading
@@ -2487,79 +2506,6 @@ function ProfileForm({
       <div className="form-actions">
         <button className="button primary">
           Save preferences <Check size={16} />
-        </button>
-      </div>
-    </form>
-  );
-}
-function CheckinForm({
-  existing,
-  onSave,
-}: {
-  existing?: CheckIn;
-  onSave: (c: CheckIn) => void;
-}) {
-  return (
-    <form
-      className="form"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const f = new FormData(e.currentTarget);
-        onSave({
-          date: today,
-          fatigue: Number(f.get("fatigue")),
-          stress: Number(f.get("stress")),
-          soreness: Number(f.get("soreness")),
-          notes: String(f.get("notes")).trim() || undefined,
-        });
-      }}
-    >
-      {(["fatigue", "stress", "soreness"] as const).map((key) => (
-        <fieldset className="checkin-field" key={key}>
-          <legend>
-            {key === "fatigue"
-              ? "How fatigued do you feel?"
-              : key === "stress"
-                ? "How much stress are you carrying?"
-                : "How sore do you feel?"}
-          </legend>
-          <div className="rating-scale">
-            {[1, 2, 3, 4, 5].map((n) => (
-              <label key={n}>
-                <input
-                  type="radio"
-                  name={key}
-                  value={n}
-                  defaultChecked={existing?.[key] === n}
-                  required
-                />
-                <span>{n}</span>
-              </label>
-            ))}
-          </div>
-          <div className="rating-ends">
-            <span>1 · Very little</span>
-            <span>5 · Very much</span>
-          </div>
-        </fieldset>
-      ))}
-      <label>
-        Anything else on your mind? <span className="optional">optional</span>
-        <textarea
-          name="notes"
-          defaultValue={existing?.notes}
-          rows={3}
-          maxLength={2000}
-          placeholder="Sleep, work, recovery, or anything affecting your week…"
-        />
-      </label>
-      <p className="tiny muted">
-        These are your own observations, not medical advice or a validated
-        readiness score.
-      </p>
-      <div className="form-actions">
-        <button className="button primary">
-          Save check-in <Check size={16} />
         </button>
       </div>
     </form>

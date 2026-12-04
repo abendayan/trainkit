@@ -24,7 +24,8 @@ Open the local URL printed by Vite. To create a production build, run `npm run b
 - Preview and swap weekly training/recovery days for one week or the remaining plan, with completed sessions and named races protected.
 - Manual activity logs, separate fatigue/stress/soreness check-ins, and progress summaries based on recorded sessions.
 - Sport-specific pace/speed history with 8-week, 6-month, 1-year and full-history views, source filters, and repeatable benchmark comparisons.
-- Optional Apple Health XML/ZIP import for supported running, cycling and swimming workouts and resting heart rate.
+- Recovery hub with quick daily check-ins, optional sleep/quality, mood, motivation, pain/illness, source-specific sleep/RHR/HRV trends and session-RPE training context. Historical entries can be edited; existing backups remain compatible.
+- Optional Apple Health XML/ZIP import for supported running, cycling and swimming workouts, resting heart rate, asleep duration and HRV SDNN.
 - JSON backup and restore, plus controls to remove imported records or all personal data.
 
 Some library entries are guides to follow at their publisher, and some books or paid plans require the original source. Trainkit does not reproduce every plan or replace source instructions. See [the user guide](docs/USER_GUIDE.md) and [privacy notes](docs/PRIVACY.md) for details.

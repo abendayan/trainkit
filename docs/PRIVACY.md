@@ -4,7 +4,9 @@ Trainkit is designed to keep personal training and health records in the browser
 
 ## Apple Health exports
 
-Apple Health import is a manual snapshot, not a live HealthKit connection. The selected XML or ZIP is parsed locally in a Web Worker. Trainkit extracts supported running, cycling and swimming workouts and resting-heart-rate samples, then stores normalized records and import metadata in IndexedDB. It does not retain the raw export. Unsupported records may be skipped. The importer limits the compressed input to 250 MB, expanded XML to 500 MB, and source records to two million.
+Apple Health import is a manual snapshot, not a live HealthKit connection. The selected XML or ZIP is parsed locally in a Web Worker. Trainkit extracts supported running, cycling and swimming workouts, resting-heart-rate samples, asleep intervals and HRV SDNN samples, then stores normalized daily aggregates and import metadata in IndexedDB. It does not retain the raw export or individual sleep/HRV samples. Unsupported records may be skipped. The importer limits the compressed input to 250 MB, expanded XML to 500 MB, source records to two million and sleep records to 200,000.
+
+Daily recovery check-ins may contain self-reported sleep, fatigue, stress, soreness, mood, motivation, pain/location, illness, resting heart rate, HRV SDNN and notes. These observations also stay in this browser and are included in your JSON backup. You can edit or delete individual check-ins from Recovery. Deleting the Health import removes imported sleep/HRV/RHR records and workouts while preserving manual check-ins.
 
 Importing a file is a deliberate local action. Trainkit does not send the file or its parsed health records to its server or to EXPL.SPACE. The source XML remains under your control; keep it in Files if you need to reimport it.
 

@@ -102,7 +102,33 @@ function validate(v: unknown): v is AppState {
         finite(c.fatigue, 1, 5) &&
         finite(c.stress, 1, 5) &&
         finite(c.soreness, 1, 5) &&
+        optional(c.sleepHours, (x) => finite(x, 0, 24)) &&
+        optional(c.sleepQuality, (x) => integer(x, 1, 5)) &&
+        optional(c.mood, (x) => integer(x, 1, 5)) &&
+        optional(c.motivation, (x) => integer(x, 1, 5)) &&
+        optional(c.pain, (x) => finite(x, 0, 10)) &&
+        optional(c.painLocation, (x) => str(x, 300)) &&
+        optional(c.illness, (x) => typeof x === "boolean") &&
+        optional(c.restingHeartRate, (x) => finite(x, 1, 300)) &&
+        optional(c.hrvMs, (x) => finite(x, 1, 1000)) &&
         optional(c.notes, (x) => str(x, 10000)),
+    )
+  )
+    return false;
+  if (
+    !optional(v.recoveryMetrics, (entries) =>
+      list(
+        entries,
+        200000,
+        (m) =>
+          obj(m) &&
+          day(m.date) &&
+          str(m.source, 300) &&
+          !!m.source &&
+          optional(m.sleepMinutes, (x) => finite(x, 0, 1440)) &&
+          optional(m.hrvMs, (x) => finite(x, 0, 1000) && x !== 0) &&
+          (m.sleepMinutes !== undefined || m.hrvMs !== undefined),
+      ),
     )
   )
     return false;

@@ -1,11 +1,20 @@
 import { SaxesParser } from "saxes";
 import { Unzip, UnzipInflate } from "fflate";
-import type { DailyMetric, HealthImport, Sport, Workout } from "../types";
+import type {
+  DailyMetric,
+  HealthImport,
+  RecoveryMetric,
+  Sport,
+  Workout,
+} from "../types";
 
 const MAX_INPUT = 250 * 1024 * 1024;
 const MAX_XML = 500 * 1024 * 1024;
 const MAX_RECORDS = 2_000_000;
 const MAX_WORKOUTS = 100_000;
+const MAX_SLEEP_RECORDS = 200_000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const SLEEP_GAP_MS = 90 * 60 * 1000;
 const attr = (a: Record<string, unknown>, name: string) =>
   String(a[name] ?? "");
 const num = (s: string) => (s.trim() === "" ? NaN : Number(s));
@@ -25,6 +34,92 @@ const day = (s: string) => {
     ? value
     : undefined;
 };
+// Recovery needs an explicit recorded offset, never the browser's local timezone.
+const recoveryTime = (raw: string) => {
+  const s = raw.trim();
+  const parts =
+    /^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})? ?(Z|[+-]\d{2}:?\d{2})$/.exec(s);
+  if (
+    !parts ||
+    !day(parts[1]) ||
+    Number(parts[2]) > 23 ||
+    Number(parts[3]) > 59 ||
+    Number(parts[4]) > 59
+  )
+    return undefined;
+  const iso = date(s);
+  return iso ? { time: Date.parse(iso), date: parts[1] } : undefined;
+};
+// Apple HealthKit HKCategoryValues.h: asleep/unspecified=1, core=3, deep=4, REM=5.
+const ASLEEP_VALUES = new Set([
+  "1",
+  "3",
+  "4",
+  "5",
+  "HKCategoryValueSleepAnalysisAsleep",
+  "HKCategoryValueSleepAnalysisAsleepUnspecified",
+  "HKCategoryValueSleepAnalysisAsleepCore",
+  "HKCategoryValueSleepAnalysisAsleepDeep",
+  "HKCategoryValueSleepAnalysisAsleepREM",
+]);
+const NON_ASLEEP_VALUES = new Set([
+  "0",
+  "2",
+  "HKCategoryValueSleepAnalysisInBed",
+  "HKCategoryValueSleepAnalysisAwake",
+]);
+interface SleepInterval {
+  start: number;
+  end: number;
+  endDate: string;
+}
+
+/**
+ * Union each source across ALL dates before attributing time to a date. Nearby
+ * asleep segments (<=90 minutes apart) form one session, so an evening stage
+ * ending before midnight belongs to the same wake date as the overnight stages.
+ * Gaps contribute no sleep. Separate naps retain their own recorded end date.
+ * A connected session spanning >24h is implausible and omitted, rather than
+ * splitting overlapping records into different date buckets and counting twice.
+ */
+function aggregateSleep(intervals: SleepInterval[]) {
+  const ordered = intervals.slice().sort(
+    (a, b) =>
+      a.start - b.start ||
+      a.end - b.end ||
+      a.endDate.localeCompare(b.endDate),
+  );
+  const totals = new Map<string, number>();
+  let session: (SleepInterval & { asleep: number }) | undefined;
+  let invalid = 0;
+  const finish = () => {
+    if (!session) return;
+    if (session.end - session.start > DAY_MS) invalid++;
+    else
+      totals.set(
+        session.endDate,
+        (totals.get(session.endDate) ?? 0) + session.asleep,
+      );
+  };
+  for (const interval of ordered) {
+    if (!session || interval.start - session.end > SLEEP_GAP_MS) {
+      finish();
+      session = { ...interval, asleep: interval.end - interval.start };
+    } else if (interval.end > session.end) {
+      session.asleep += interval.end - Math.max(session.end, interval.start);
+      session.end = interval.end;
+      session.endDate = interval.endDate;
+    }
+  }
+  finish();
+  for (const [d, total] of totals) {
+    if (total > DAY_MS) {
+      totals.delete(d);
+      invalid++;
+    }
+  }
+  return { totals, invalid };
+}
 const distance = (value: string, unit: string) => {
   const n = num(value);
   if (!Number.isFinite(n) || n <= 0) return undefined;
@@ -66,6 +161,13 @@ export function createHealthParser() {
     string,
     { sum: number; count: number; date: string; source: string }
   >();
+  const seenHrv = new Set<string>();
+  const hrvMetrics = new Map<
+    string,
+    { sum: number; count: number; date: string; source: string }
+  >();
+  const sleepIntervals = new Map<string, SleepInterval[]>();
+  let sleepCount = 0;
   let recordCount = 0,
     skipped = 0,
     rootSeen = false;
@@ -82,8 +184,73 @@ export function createHealthParser() {
     if (tag.name === "Record") {
       if (++recordCount > MAX_RECORDS)
         throw new Error("This export contains too many records.");
-      if (attr(a, "type") !== "HKQuantityTypeIdentifierRestingHeartRate")
+      const type = attr(a, "type");
+      if (type === "HKCategoryTypeIdentifierSleepAnalysis") {
+        if (++sleepCount > MAX_SLEEP_RECORDS)
+          throw new Error("This export contains too many sleep records.");
+        const category = attr(a, "value");
+        if (NON_ASLEEP_VALUES.has(category)) return;
+        const start = recoveryTime(attr(a, "startDate"));
+        const end = recoveryTime(attr(a, "endDate"));
+        if (
+          !ASLEEP_VALUES.has(category) ||
+          !start ||
+          !end ||
+          end.time <= start.time ||
+          end.time - start.time > DAY_MS
+        ) {
+          skipped++;
+          return;
+        }
+        const source = attr(a, "sourceName").trim() || "Unknown source";
+        if (source.length > 300) {
+          skipped++;
+          return;
+        }
+        const intervals = sleepIntervals.get(source) ?? [];
+        intervals.push({ start: start.time, end: end.time, endDate: end.date });
+        sleepIntervals.set(source, intervals);
         return;
+      }
+      if (type === "HKQuantityTypeIdentifierHeartRateVariabilitySDNN") {
+        const start = recoveryTime(attr(a, "startDate"));
+        const end = recoveryTime(attr(a, "endDate"));
+        const unit = attr(a, "unit");
+        const ms =
+          num(attr(a, "value")) *
+          (unit === "ms" ? 1 : unit === "s" ? 1000 : NaN);
+        if (
+          !start ||
+          !end ||
+          end.time < start.time ||
+          !Number.isFinite(ms) ||
+          ms <= 0 ||
+          ms > 1000
+        ) {
+          skipped++;
+          return;
+        }
+        const source = attr(a, "sourceName").trim() || "Unknown source";
+        if (source.length > 300) {
+          skipped++;
+          return;
+        }
+        const sampleKey = JSON.stringify([source, start.time, end.time, ms]);
+        if (seenHrv.has(sampleKey)) return;
+        seenHrv.add(sampleKey);
+        const key = `${start.date}\0${source}`;
+        const aggregate = hrvMetrics.get(key) ?? {
+          sum: 0,
+          count: 0,
+          date: start.date,
+          source,
+        };
+        aggregate.sum += ms;
+        aggregate.count++;
+        hrvMetrics.set(key, aggregate);
+        return;
+      }
+      if (type !== "HKQuantityTypeIdentifierRestingHeartRate") return;
       const raw = attr(a, "startDate"),
         d = day(raw),
         bpm = num(attr(a, "value")),
@@ -100,6 +267,10 @@ export function createHealthParser() {
         return;
       }
       const source = attr(a, "sourceName").trim() || "Unknown source";
+      if (source.length > 300) {
+        skipped++;
+        return;
+      }
       const sampleKey = JSON.stringify([
         source,
         raw,
@@ -146,7 +317,8 @@ export function createHealthParser() {
       const start = attr(a, "startDate"),
         startDate = date(start),
         d = day(start),
-        n = num(attr(a, "duration"));
+        n = num(attr(a, "duration")),
+        sourceName = attr(a, "sourceName").trim() || "Apple Health";
       const durationFactor = new Map<string, number>([
         ["min", 1],
         ["s", 1 / 60],
@@ -165,11 +337,11 @@ export function createHealthParser() {
         !Number.isFinite(durationMin) ||
         durationMin <= 0 ||
         durationMin > 10080 ||
+        sourceName.length > 300 ||
         (km != null && km > 10000)
       )
         skipped++;
       else {
-        const sourceName = attr(a, "sourceName").trim() || "Apple Health";
         const key = id(
           [
             sport,
@@ -220,8 +392,31 @@ export function createHealthParser() {
           (a, b) =>
             a.date.localeCompare(b.date) || a.source.localeCompare(b.source),
         );
-      const warnings = skipped
-        ? [`Ignored ${skipped} invalid or unsupported records or values.`]
+      const recovery = new Map<string, RecoveryMetric>();
+      for (const [key, metric] of hrvMetrics)
+        recovery.set(key, {
+          date: metric.date,
+          source: metric.source,
+          hrvMs: metric.sum / metric.count,
+        });
+      let invalidSleep = 0;
+      for (const [source, intervals] of sleepIntervals) {
+        const { totals, invalid } = aggregateSleep(intervals);
+        invalidSleep += invalid;
+        for (const [d, total] of totals) {
+          const key = `${d}\0${source}`;
+          const metric = recovery.get(key) ?? { date: d, source };
+          metric.sleepMinutes = total / 60000;
+          recovery.set(key, metric);
+        }
+      }
+      const recoveryMetrics = [...recovery.values()].sort(
+        (a, b) =>
+          a.date.localeCompare(b.date) || a.source.localeCompare(b.source),
+      );
+      const invalidCount = skipped + invalidSleep;
+      const warnings = invalidCount
+        ? [`Ignored ${invalidCount} invalid or unsupported records or values.`]
         : [];
       // Keep cross-source overlaps, but disclose that totals may double count.
       const lastBySport = new Map<
@@ -261,7 +456,7 @@ export function createHealthParser() {
         warnings.push(
           "Some workouts from different sources overlap; totals may include duplicates.",
         );
-      return { workouts, dailyMetrics, recordCount, warnings };
+      return { workouts, dailyMetrics, recoveryMetrics, recordCount, warnings };
     },
   };
 }

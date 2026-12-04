@@ -20,6 +20,12 @@ export interface DailyMetric {
   restingHeartRate: number;
   source: string;
 }
+export interface RecoveryMetric {
+  date: string;
+  source: string;
+  sleepMinutes?: number;
+  hrvMs?: number;
+}
 export interface PlanTemplate {
   id: string;
   week: number;
@@ -92,6 +98,15 @@ export interface CheckIn {
   stress: number;
   soreness: number;
   notes?: string;
+  sleepHours?: number;
+  sleepQuality?: number;
+  mood?: number;
+  motivation?: number;
+  pain?: number;
+  painLocation?: string;
+  illness?: boolean;
+  restingHeartRate?: number;
+  hrvMs?: number;
 }
 export interface ImportMetadata {
   importedAt: string;
@@ -108,12 +123,14 @@ export interface AppState {
   checkIns: CheckIn[];
   lastImport?: ImportMetadata;
   personalPlans?: PlanDefinition[];
+  recoveryMetrics?: RecoveryMetric[];
 }
 export interface HealthImport {
   workouts: Workout[];
   dailyMetrics: DailyMetric[];
   warnings: string[];
   recordCount: number;
+  recoveryMetrics?: RecoveryMetric[];
 }
 export interface WeeklyPoint {
   week: string;
