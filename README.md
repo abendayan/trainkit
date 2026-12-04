@@ -20,6 +20,7 @@ Open the local URL printed by Vite. To create a production build, run `npm run b
 - Plan library for all three sports, including NHS Couch to 5K intervals, plus a searchable directory of 41 curated running guides from C25K through 100-mile plans.
 - An EXPL importer with 34 dynamic running plans. Anchor the selected date to the goal race (the default) or to the final source day; race plans can retain recovery days after the goal, with original day and rest-day offsets preserved.
 - Personal plan import using the CSV template in the library.
+- Preview and swap weekly training/recovery days for one week or the remaining plan, with completed sessions and named races protected.
 - Manual activity logs, separate fatigue/stress/soreness check-ins, and progress summaries based on recorded sessions.
 - Sport-specific pace/speed history with 8-week, 6-month, 1-year and full-history views, source filters, and repeatable benchmark comparisons.
 - Optional Apple Health XML/ZIP import for supported running, cycling and swimming workouts and resting heart rate.

@@ -4691,3 +4691,62 @@ a {
     font-size: 14px;
   }
 }
+
+.weekday-editor label,
+.weekday-editor legend,
+.weekday-editor p,
+.weekday-editor li,
+.weekday-editor .status-picker button {
+  font-size: 14px;
+  line-height: 1.45;
+}
+.weekday-editor select,
+.weekday-editor input[type="date"] {
+  font-size: 16px;
+}
+.weekday-editor .weekday-mode {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.weekday-editor .weekday-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.weekday-editor .weekday-check input {
+  display: inline-block;
+  width: 20px;
+  min-height: 20px;
+  height: 20px;
+  margin: 0;
+}
+.weekday-preview {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 14px;
+}
+.weekday-preview h3 {
+  font-size: 15px;
+}
+.weekday-preview p {
+  margin: 8px 0;
+}
+.weekday-preview ul {
+  padding-left: 20px;
+  margin: 8px 0;
+}
+.weekday-table {
+  margin: 12px 0;
+}
+.weekday-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.weekday-heading {
+  font-weight: 600;
+}

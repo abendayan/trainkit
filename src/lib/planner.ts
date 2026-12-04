@@ -9,14 +9,14 @@ import type {
 // Civil dates are represented as UTC days for arithmetic only. We never parse a
 // local calendar day as an instant, so DST and the browser timezone cannot shift it.
 const DAY = 86_400_000;
-function civilDay(value: string): number | null {
+export function civilDay(value: string): number | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const [year, month, day] = value.split("-").map(Number);
   if (year < 1900 || year > 2200) return null;
   const stamp = Date.UTC(year, month - 1, day);
   return new Date(stamp).toISOString().slice(0, 10) === value ? stamp : null;
 }
-function dateString(stamp: number): string {
+export function dateString(stamp: number): string {
   return new Date(stamp).toISOString().slice(0, 10);
 }
 

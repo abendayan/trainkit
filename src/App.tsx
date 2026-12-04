@@ -29,6 +29,7 @@ import {
 import type {
   AppState,
   CheckIn,
+  Enrollment,
   PlanDefinition,
   ScheduledSession,
   Sport,
@@ -63,11 +64,13 @@ import {
   sportNames,
 } from "./components/Primitives";
 import ActivityTrend from "./components/ActivityTrend";
+import WeeklyDaysEditor from "./components/WeeklyDaysEditor";
 
 type Page = "today" | "plan" | "progress" | "library" | "data";
 type Dialog =
   | { kind: "log"; sport?: Sport }
   | { kind: "enroll"; plan: PlanDefinition }
+  | { kind: "weekdays"; plan: PlanDefinition; enrollment: Enrollment }
   | { kind: "session"; session: ScheduledSession }
   | { kind: "edit"; workout: Workout }
   | { kind: "profile" }
@@ -727,17 +730,31 @@ function App() {
                             <div>
                               <h3>{p.title}</h3>
                               <p>
-                                {p.provider} · Started {prettyDate(e.startDate)}{" "}
-                                ·{" "}
-                                {e.trainingDays
-                                  .map((d) => dayNames[d])
-                                  .join(", ")}
+                                {p.provider} · Started {prettyDate(e.startDate)}
+                                {e.trainingDays.length
+                                  ? ` · Original days: ${e.trainingDays.map((d) => dayNames[d]).join(", ")}`
+                                  : " · Imported calendar"}
                               </p>
                               <span className="tiny muted">
                                 {done} of {ss.length} sessions marked done ·
                                 Calendar placement by you
+                                {ss.some((s) => s.modified)
+                                  ? ` · ${ss.filter((s) => s.modified).length} adjusted`
+                                  : ""}
                               </span>
                             </div>
+                            <button
+                              className="button secondary"
+                              onClick={() =>
+                                setDialog({
+                                  kind: "weekdays",
+                                  plan: p,
+                                  enrollment: e,
+                                })
+                              }
+                            >
+                              <Settings2 size={16} /> Change weekly days
+                            </button>
                             <SourceLink href={p.sourceUrl}>
                               Source guide
                             </SourceLink>
@@ -1288,6 +1305,37 @@ function App() {
               setDialog(null);
               navigate("plan");
               setNotice("Your plan has a place in the calendar.");
+            }}
+          />
+        </Modal>
+      ) : null}
+      {dialog?.kind === "weekdays" ? (
+        <Modal
+          title="Make the days work for you."
+          subtitle={dialog.plan.title}
+          onClose={() => setDialog(null)}
+          wide
+        >
+          <WeeklyDaysEditor
+            schedule={schedule}
+            enrollment={dialog.enrollment}
+            plan={dialog.plan}
+            today={today}
+            onSave={(changes) => {
+              update((s) => {
+                const overrides = { ...s.overrides };
+                for (const change of changes)
+                  overrides[change.id] = {
+                    ...overrides[change.id],
+                    date: change.to,
+                  };
+                return { ...s, overrides };
+              });
+              if (changes[0]) setWeek(monday(changes[0].to));
+              setDialog(null);
+              setNotice(
+                `Updated ${changes.length} ${changes.length === 1 ? "session" : "sessions"}. Your calendar, your way.`,
+              );
             }}
           />
         </Modal>

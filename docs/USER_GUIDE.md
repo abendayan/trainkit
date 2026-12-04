@@ -10,6 +10,10 @@ Choose a plan and provide its start date, available training days and weekly tim
 
 You can combine plans, but the combined schedule is your choice and may exceed your available time. Check each plan's prerequisite and source instructions before starting.
 
+To rearrange weekdays, open **My plan → Your programmes → Change weekly days**. Choose **Move a recovery day**, select the current and new recovery weekdays, then choose an apply-from date and either **This week only** or **Remaining plan**. The workout on the new recovery day moves to the old recovery day. **Swap training days** exchanges all sessions on two weekdays instead. Review the before/after calendar and dated changes before saving: plans with varying weeks may have workouts on both selected days. Only the selected programme changes. You can still move individual sessions by opening them in the calendar.
+
+Past dates and completed/skipped sessions stay in place. With **Keep named race dates fixed** selected, explicit race/goal-event titles also stay in place. A week is left unchanged if one side of its swap is protected. Warnings flag newly consecutive running days and overlap with another programme; check the source plan's recovery guidance before applying. Source workout details and existing time blocks are preserved.
+
 ## Import a plan you already own
 
 In the plan library, choose **Import a schedule**, download the CSV template, and replace its example rows with your own schedule. Use one row per workout, one sport per imported plan, and keep the template's column names and order. Enter the week, session number, sport (`run`, `bike`, or `swim`), title, duration in minutes and/or distance in kilometres, and optional notes. Commas or line breaks inside a field should be enclosed in double quotes. An optional source URL must use HTTPS.
