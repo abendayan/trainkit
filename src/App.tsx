@@ -37,7 +37,6 @@ import type {
   Workout,
 } from "./types";
 import { plans } from "./data/plans";
-import { runningCatalog } from "./data/running-catalog";
 import {
   buildSchedule,
   createEnrollment,
@@ -151,8 +150,6 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
   const mounted = useRef(true);
   const scopeEpoch = useRef(getAccountScopeEpoch());
   const accountIsCurrent = () => mounted.current && scopeEpoch.current === getAccountScopeEpoch();
-  const [catalogSearch, setCatalogSearch] = useState("");
-  const [distance, setDistance] = useState("All distances");
   const state = demo ?? real;
   useConnections(
     real,
@@ -386,13 +383,6 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
       );
     }
   };
-  const filteredCatalog = runningCatalog.filter(
-    (g) =>
-      (distance === "All distances" || g.distances.includes(distance)) &&
-      `${g.title} ${g.author} ${g.description}`
-        .toLowerCase()
-        .includes(catalogSearch.toLowerCase()),
-  );
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">
@@ -987,9 +977,10 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                                     <Settings2 size={16} /> Change weekly days
                                   </button>
                                 )}
-                                <SourceLink href={p.sourceUrl}>
-                                  Source reference
-                                </SourceLink>
+                                <details>
+                                  <summary>Optional reference</summary>
+                                  <SourceLink href={p.sourceUrl} />
+                                </details>
                                 <button
                                   className="icon-button"
                                   aria-label={`Remove ${p.title} from calendar`}
@@ -1116,112 +1107,6 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                       search.
                     </p>
                   ) : null}
-                  {librarySport === "all" || librarySport === "run" ? (
-                    <section className="running-directory">
-                      <details className="reference-books">
-                        <summary>
-                          Books and external references ·{" "}
-                          {runningCatalog.length}
-                        </summary>
-                        <SectionHeading
-                          title="The running bookshelf"
-                          subtitle="From first steps to 100 miles. Find a guide for where you want to go."
-                        />
-                        <div className="catalog-tools">
-                          <label className="search-field">
-                            <span className="sr-only">
-                              Search running guides
-                            </span>
-                            <input
-                              type="search"
-                              placeholder="Search by plan, coach or author…"
-                              value={catalogSearch}
-                              onChange={(e) => setCatalogSearch(e.target.value)}
-                            />
-                          </label>
-                          <label>
-                            <span className="sr-only">Filter by distance</span>
-                            <select
-                              value={distance}
-                              onChange={(e) => setDistance(e.target.value)}
-                            >
-                              {[
-                                "All distances",
-                                "C25K",
-                                "5K",
-                                "10K",
-                                "Half",
-                                "Marathon",
-                                "50K",
-                                "50mi",
-                                "100K",
-                                "100mi",
-                              ].map((d) => (
-                                <option key={d}>{d}</option>
-                              ))}
-                            </select>
-                          </label>
-                        </div>
-                        <p className="tiny muted">
-                          A curated directory, not an exhaustive list. Books and
-                          paid plans open at their original source; their
-                          workouts are not bundled here.
-                        </p>
-                        <div className="catalog-list">
-                          {filteredCatalog.map((g) => (
-                            <article className="catalog-entry" key={g.id}>
-                              <div className="catalog-number">
-                                <SportIcon sport="run" size={22} />
-                              </div>
-                              <div className="catalog-main">
-                                <div className="catalog-tags">
-                                  <span>
-                                    {g.access === "book"
-                                      ? "BOOK"
-                                      : g.access === "paid"
-                                        ? "PAID GUIDE"
-                                        : "FREE GUIDE"}
-                                  </span>
-                                  <span>{g.distances.join(" / ")}</span>
-                                </div>
-                                <h3>{g.title}</h3>
-                                <p className="catalog-author">
-                                  {g.author} · {g.level}
-                                </p>
-                                <p>{g.description}</p>
-                                <span className="tiny muted">
-                                  {g.weeks ? `${g.weeks} · ` : ""}
-                                  {g.commitment}
-                                </span>
-                              </div>
-                              <SourceLink href={g.sourceUrl}>
-                                View source
-                              </SourceLink>
-                            </article>
-                          ))}
-                        </div>
-                        {!filteredCatalog.length ? (
-                          <p className="empty">
-                            No guides match this search. Try another distance or
-                            author.
-                          </p>
-                        ) : null}
-                      </details>
-                    </section>
-                  ) : null}
-                  <details className="custom-plan-options">
-                    <summary>Advanced · add a custom schedule</summary>
-                    <p>
-                      For a schedule you already own. Built-in plans above are
-                      ready to use.
-                    </p>
-                    <button
-                      className="button secondary"
-                      onClick={() => setDialog({ kind: "personal" })}
-                    >
-                      <FileUp size={16} /> Add custom schedule
-                    </button>
-                  </details>
                 </>
               ) : null}
               {page === "recovery" ? (
@@ -1420,6 +1305,19 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                       </SourceLink>
                     </section>
                     <div className="data-side">
+                      <section className="panel">
+                        <h3>Your own schedule.</h3>
+                        <p>
+                          Optionally import a CSV schedule you already own.
+                          Built-in plans are ready to start in the Plan library.
+                        </p>
+                        <button
+                          className="button secondary"
+                          onClick={() => setDialog({ kind: "personal" })}
+                        >
+                          <FileUp size={16} /> Add custom schedule
+                        </button>
+                      </section>
                       <section className="panel">
                         <ShieldCheck size={24} className="green" />
                         <h3>Private by default.</h3>
@@ -1704,6 +1602,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
             onChoosePlan={() => {
               setDialog(null);
               setLibrarySport(dialog.session.sport);
+              setLibraryMulti(false);
               setPlanSearch("");
               navigate("library");
             }}
@@ -2008,15 +1907,6 @@ function PlanCard({
             </span>
           ) : null}
         </div>
-        {p.id.startsWith("rouvy-") ? (
-          <p className="tiny muted">
-            Indoor trainer · ROUVY account and subscription required
-          </p>
-        ) : p.id === "hycys-indoor-hour" ? (
-          <p className="tiny muted">
-            Indoor trainer · Free plan with a TrainingPeaks account
-          </p>
-        ) : null}
         <details>
           <summary>Before you begin & source notes</summary>
           <p className="tiny muted">
@@ -2027,12 +1917,12 @@ function PlanCard({
           <p>{p.prerequisite}</p>
           <p>{p.sourceNote}</p>
           {p.attribution ? <p className="tiny">{p.attribution}</p> : null}
+          <SourceLink href={p.sourceUrl} />
         </details>
         <div className="plan-card-actions">
           <button className="button primary" onClick={onAdd}>
             Preview & start <Plus size={16} />
           </button>
-          <SourceLink href={p.sourceUrl}>Source</SourceLink>
         </div>
       </div>
     </article>
@@ -2709,9 +2599,7 @@ function EnrollmentForm({
         <p>
           {skills
             ? "Keep practising a skill until you and your instructor are ready to move on. Attending a lesson or reaching its date never advances the course automatically."
-            : plan.mode === "guide"
-              ? "This schedules source-linked calendar entries. Open the publisher guide for full workout instructions; an account or paid access may be required. Unknown durations stay unknown until you set a time block."
-              : "Calendar placement is your choice. Moving or shortening sessions is your adaptation of the source schedule."}
+            : "Calendar placement is your choice. Moving or shortening sessions is your adaptation of the plan schedule."}
         </p>
       </div>
       <p className="tiny muted">{plan.prerequisite}</p>
@@ -2722,7 +2610,7 @@ function EnrollmentForm({
           calendar adaptations are documented here.
         </p>
         <p>{plan.sourceNote}</p>
-        <SourceLink href={plan.sourceUrl}>Source reference</SourceLink>
+        <SourceLink href={plan.sourceUrl} />
       </details>
       {error ? (
         <p className="alert error" role="alert">
@@ -2824,7 +2712,8 @@ function SessionForm({
           <div>
             <p>
               This older calendar does not include complete workout steps. The
-              library now offers plans with instructions inside Trainkit.
+              library now offers plans with instructions inside Trainkit. Your
+              existing dates, time blocks and completion records are kept.
             </p>
             <button
               className="button secondary"
@@ -2835,17 +2724,18 @@ function SessionForm({
             </button>
           </div>
         ) : null}
-        <p className="workout-prescription">{s.detail}</p>
+        {!guideOnly ? <p className="workout-prescription">{s.detail}</p> : null}
         {s.distanceKm !== undefined ? (
           <p>
             <strong>
-              Published distance: {distanceLabel(s.distanceKm, s.sport)}
+              {guideOnly ? "Saved distance reference" : "Published distance"}:{" "}
+              {distanceLabel(s.distanceKm, s.sport)}
             </strong>
           </p>
         ) : null}
         <details>
           <summary>Source & attribution</summary>
-          <SourceLink href={s.sourceUrl}>Source reference</SourceLink>
+          <SourceLink href={s.sourceUrl} />
           {displayedSource?.attribution ? (
             <p className="tiny muted">{displayedSource.attribution}</p>
           ) : null}

@@ -743,9 +743,10 @@ export default function PlanningHub({
                 <strong>Publisher prerequisite:</strong>{" "}
                 {chosenAlternative.plan.prerequisite}
               </p>
-              <SourceLink href={chosenAlternative.template.sourceUrl}>
-                Review alternative source
-              </SourceLink>
+              <details>
+                <summary>Optional source reference</summary>
+                <SourceLink href={chosenAlternative.template.sourceUrl} />
+              </details>
               <button
                 className="button primary"
                 onClick={() => {
@@ -835,9 +836,10 @@ export default function PlanningHub({
                     {candidate?.template.detail}
                   </p>
                   {candidate && (
-                    <SourceLink href={candidate.template.sourceUrl}>
-                      Alternative source prescription
-                    </SourceLink>
+                    <details>
+                      <summary>Optional source reference</summary>
+                      <SourceLink href={candidate.template.sourceUrl} />
+                    </details>
                   )}
                   <p>
                     The original source plan stays intact; the selected

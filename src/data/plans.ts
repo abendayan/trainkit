@@ -6,10 +6,10 @@ import { completeCyclingPlans } from "./complete-cycling";
 import { completeUltraPlans } from "./complete-ultra";
 import { learnToSwimPlan } from "./learn-to-swim";
 import { completeTriathlonPlan } from "./complete-triathlon";
+import { completeSofa50Plan } from "./complete-sofa50";
 
 const NHS =
   "https://www.nhs.uk/better-health/get-active/get-running-with-couch-to-5k/couch-to-5k-running-plan/";
-const CYCLING = "https://www.macmillan.org.uk/assets/8-week-sofa-to-50km.pdf";
 const SWIMMING =
   "https://www.swimming.org/members/swimming-fitness-training-plan/";
 
@@ -60,36 +60,10 @@ const running: PlanTemplate[] = runningWeeks.flatMap((week, wi) =>
       sequence: si + 1,
       title: `Week ${wi + 1} · Run ${si + 1}`,
       durationMin: workout.total,
-      detail: `Walk 5 min to warm up. ${workout.set} Walk 5 min to cool down. Comfortable pace; keep a rest day between runs. Open the original guide for full context.`,
+      detail: `Walk 5 min to warm up. ${workout.set} Walk 5 min to cool down. Run at a comfortable pace; keep a rest day between runs. Repeat a session or week when needed before progressing. The goal is running continuously for 30 minutes; your distance may be less than 5 km.`,
       sourceUrl: NHS,
     };
   }),
-);
-
-const cyclingMinutes = [
-  [30, 30, 30],
-  [45, 45, 60],
-  [60, 60, 90],
-  [60, 60, 120],
-  [60, 30, 60],
-  [60, 60, 150],
-  [60, 60, 90],
-  [30, 30, 20, undefined],
-];
-const cycling: PlanTemplate[] = cyclingMinutes.flatMap((week, wi) =>
-  week.map((minutes, si) => ({
-    id: `bc-sofa50-w${wi + 1}-s${si + 1}`,
-    week: wi + 1,
-    sequence: si + 1,
-    title:
-      wi === 7 && si === 3
-        ? "Week 8 · 50 km goal ride"
-        : `Week ${wi + 1} · Ride ${si + 1}`,
-    ...(minutes === undefined ? { distanceKm: 50 } : { durationMin: minutes }),
-    detail:
-      "Calendar reference only. Open the British Cycling PDF for the prescribed effort, terrain, preparation and recovery instructions.",
-    sourceUrl: `${CYCLING}#page=${wi + 1}`,
-  })),
 );
 
 const swimMetres = [
@@ -129,23 +103,7 @@ const sourcePlans: PlanDefinition[] = [
       "Contains public sector information licensed under the Open Government Licence v3.0. https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
     sessions: running,
   },
-  {
-    id: "bc-sofa50",
-    sport: "bike",
-    title: "Sofa to 50km",
-    provider: "British Cycling",
-    weeks: 8,
-    sessionsPerWeek: 3,
-    summary:
-      "Outdoor road-riding plan toward 50 km. Three rides in most weeks; four rides in the final week.",
-    prerequisite:
-      "A roadworthy bicycle and ability to ride safely. At least four available weekdays are needed for the final week. The publisher recommends consulting your doctor before starting.",
-    sourceUrl: CYCLING,
-    mode: "guide",
-    sourceNote:
-      "Factual duration references only; full workouts remain in the publisher PDF hosted by Macmillan. Choose at least four available days: normal weeks use the first, second and last; week eight adds the penultimate day. Calendar placement is your arrangement. No republication licence or endorsement is claimed.",
-    sessions: cycling,
-  },
+  completeSofa50Plan,
   {
     id: "se-fitness",
     sport: "swim",

@@ -33,7 +33,7 @@ export function SportBadge({
 }
 export function SourceLink({
   href,
-  children = "Open publisher guide",
+  children = "Original source (optional)",
 }: {
   href: string;
   children?: ReactNode;
@@ -47,7 +47,7 @@ export function SourceLink({
       rel="noopener noreferrer"
     >
       {children}
-      <ArrowUpRight size={14} />
+      <ArrowUpRight size={14} aria-hidden="true" />
     </a>
   );
 }

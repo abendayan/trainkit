@@ -2,6 +2,15 @@
 
 Checked 4 December 2026. All fixture health data is synthetic; no personal health export is committed.
 
+## Self-contained plan release
+
+- All 244 tests across 35 suites, TypeScript and the production build pass. The library now offers 34 embedded plans/courses. No selectable workout requires an external guide, plan import or unresolved source expression.
+- Six Higdon schedules now include local instructions for every category. Cross-training transparently selects cycling; original day offsets, template IDs and distance facts remain intact. Tempo times include easy opening/ending phases. Source flexibility is retained for unspecified targets.
+- Sofa to 50km includes all 25 local ride recipes and retains the existing four-available-day placement rule. Its two inconsistent hill totals are disclosed without inventing a corrected duration.
+- Ten MEE transcriptions remain incomplete and excluded from selection; verified terminology and explicit source blockers are retained with the legacy data. No missing warm-up, cooldown or special-block recovery was fabricated.
+- Tests verify local recipes reach calendar sessions, running-plan cross-training becomes cycling, incomplete entries remain excluded, and saved calendars retain identities and records. Planning/alternative flows retain full local prescriptions and collapse source links into optional references.
+- Browser checking remains blocked at the email account gate on this computer: cached DNS sends the Clerk script request to the previous Vercel destination (404). The application account boundary remains enforced; authenticated library interaction is not claimed as browser-verified for this release. Earlier browser checks below describe earlier releases.
+
 ## Email-account release
 
 This release supersedes earlier account-free and offline-access checks below. Clerk email accounts now gate private UI and local persistence. Sign-in and session revalidation require a network connection. The unsigned native companion locks with a web handoff until a native authentication flow is implemented; earlier native simulator builds do not prove authenticated native use.

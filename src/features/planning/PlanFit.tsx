@@ -132,8 +132,9 @@ export default function PlanFit({
               </>
             ) : (
               <p>
-                Guide-only plan: inspect the publisher schedule for weekly
-                demands.
+                Legacy reference only: complete workout instructions are not
+                available in this saved calendar. Choose a complete plan from
+                the Plan library.
               </p>
             )}
             <p>
@@ -159,9 +160,10 @@ export default function PlanFit({
         not estimated. A larger or smaller comparison alone does not establish
         suitability.
       </p>
-      <SourceLink href={plan.sourceUrl}>
-        Review publisher requirements
-      </SourceLink>
+      <details>
+        <summary>Optional source reference</summary>
+        <SourceLink href={plan.sourceUrl} />
+      </details>
     </section>
   );
 }
