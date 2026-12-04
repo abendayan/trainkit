@@ -1,4 +1,5 @@
 import type { PlanDefinition, PlanTemplate } from "../types";
+import { additionalPlans } from "./indoor-and-beginner";
 
 const NHS =
   "https://www.nhs.uk/better-health/get-active/get-running-with-couch-to-5k/couch-to-5k-running-plan/";
@@ -130,7 +131,7 @@ export const plans: PlanDefinition[] = [
     weeks: 8,
     sessionsPerWeek: 3,
     summary:
-      "Eight weeks toward a 50 km ride. Three rides in most weeks; four rides in the final week.",
+      "Outdoor road-riding plan toward 50 km. Three rides in most weeks; four rides in the final week.",
     prerequisite:
       "A roadworthy bicycle and ability to ride safely. At least four available weekdays are needed for the final week. The publisher recommends consulting your doctor before starting.",
     sourceUrl: CYCLING,
@@ -156,4 +157,5 @@ export const plans: PlanDefinition[] = [
       "The publisher specifies 20 sessions, not a ten-week programme. Ten weeks is this app’s two-per-week calendar arrangement. Distances are factual totals, not continuous-swim prescriptions. Open the guide for instructions; no workout redistribution licence or endorsement is claimed.",
     sessions: swimming,
   },
+  ...additionalPlans,
 ];

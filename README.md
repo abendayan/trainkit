@@ -18,6 +18,7 @@ Open the local URL printed by Vite. To create a production build, run `npm run b
 ## What it includes
 
 - Plan library for all three sports, including NHS Couch to 5K intervals, plus a searchable directory of 41 curated running guides from C25K through 100-mile plans.
+- Three indoor cycling additions (ROUVY José Hermida, HYCYS one-hour plan and ROUVY Push Harder), plus Swimathon's very beginner 400 m progression and SwimJim's beginner main-set progression. Sport filters show each plan's actual session count and frequency; full workouts remain at their published sources.
 - An EXPL importer with 34 dynamic running plans. Anchor the selected date to the goal race (the default) or to the final source day; race plans can retain recovery days after the goal, with original day and rest-day offsets preserved.
 - Personal plan import using the CSV template in the library.
 - Preview and swap weekly training/recovery days for one week or the remaining plan, with completed sessions and named races protected.
