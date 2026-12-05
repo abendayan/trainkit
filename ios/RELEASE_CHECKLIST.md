@@ -74,4 +74,5 @@ Physical-device sign-in, real Health delivery and background scheduling remain u
 - [x] Archived HTML matches prepared production assets. No new Health permissions or encryption implementation changes.
 - [x] Upload succeeded; `/tmp/trainkit-ios-build3-upload.log` reports `Uploaded Trainkit` and `EXPORT SUCCEEDED`.
 - [x] Apple processing completed for build 3 (`187ba3b2-610d-4279-9bda-e5273a2f1d0a`); Apple reports **Missing Compliance**.
-- [ ] Account holder affirms the build-3 export response; submit it and add the build to the existing internal group after affirmation. No new tester invitations.
+- [x] Account holder explicitly affirmed “None of the algorithms mentioned above” for `0.1.0` (`3`) on 5 December 2026. Submitted that response; compliance action disappeared.
+- [x] Build 3 attached to the existing **Trainkit Internal** group (1 tester). Group build status **Testing**, expires in 90 days. Testing notes saved. No new tester invitations. Apple reports the account holder installed `0.1.0` (`3`); sign-in and Health behavior remain unverified.
