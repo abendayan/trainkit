@@ -73,4 +73,5 @@ Physical-device sign-in, real Health delivery and background scheduling remain u
 - [x] Corrected existing linked manual/demo records so the earlier-activity review preserves their true source label. Regression assertion included; 301 tests in 44 suites still pass.
 - [x] Archived HTML matches prepared production assets. No new Health permissions or encryption implementation changes.
 - [x] Upload succeeded; `/tmp/trainkit-ios-build3-upload.log` reports `Uploaded Trainkit` and `EXPORT SUCCEEDED`.
-- [ ] Apple processing, compliance and internal group association verified for build 3.
+- [x] Apple processing completed for build 3 (`187ba3b2-610d-4279-9bda-e5273a2f1d0a`); Apple reports **Missing Compliance**.
+- [ ] Account holder affirms the build-3 export response; submit it and add the build to the existing internal group after affirmation. No new tester invitations.
