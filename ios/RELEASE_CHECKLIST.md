@@ -109,7 +109,9 @@ This establishes a real authenticated upload to the production backend and nativ
 - [x] One-step scheduled-activity recording preserves partial completion, existing matches and instructor-reviewed skill progression.
 - [x] Combined JavaScript tests: 331 across 47 files; production build, Release Simulator build, Health journal/scan and bundle-server regressions pass.
 - [x] 320 px and 393 px layout and core interactions verified with isolated synthetic records; no page overflow. Discard protection, saving, partial recording, filtering and focused planning/toolkit screens exercised.
-- [ ] Signed archive and uploaded version `0.1.0` (`5`) verified.
+- [x] Signed archive `/tmp/trainkit-release/Trainkit-build5-final.xcarchive` is version `0.1.0` (`5`); bundled HTML matches the final prepared assets. Archive log `/tmp/trainkit-ios-build5-final-archive.log` reports `ARCHIVE SUCCEEDED`.
+- [x] Upload log `/tmp/trainkit-ios-build5-upload.log` reports `Uploaded Trainkit` and `EXPORT SUCCEEDED`; Apple lists build 5 as **Processing**. The SDK 27 requirement shown in the upload warning starts April 2027 and did not block this upload.
+- [x] Final combined source `0fa27fdc2b2764cbcf0af571ddcf0e0a400c01f4` deployed to Vercel production (`dpl_2gV22TGroG6GssHkjXpE7RovMufY`, **READY**, `https://trainkit.dev`).
 
 ### Credentials or legal confirmation
 
@@ -118,5 +120,6 @@ This establishes a real authenticated upload to the production backend and nativ
 
 ### Post-upload verification
 
-- [ ] Apple processing completed; existing Trainkit Internal group associated.
+- [x] Apple processing completed for build 5 (`3c97550e-e2c8-43da-a2f8-91e4fdd3cdb7`); build-specific testing notes saved. Apple requests export compliance before adding a group.
+- [ ] Existing Trainkit Internal group associated after compliance.
 - [ ] Physical TestFlight install and account/Health/Calendar smoke tests complete.
