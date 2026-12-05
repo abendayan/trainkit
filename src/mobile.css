@@ -141,3 +141,7 @@
   #planning-weekly-review .planning-actions { flex-wrap:nowrap; gap:6px; }
   #planning-weekly-review .planning-actions .button { flex:1; min-width:0; padding:10px 6px; font-size:13px; }
 }
+@media(max-width:700px) {
+  .auth-page .auth-intro::after { display:none; }
+  .auth-page .auth-brand { position:relative; z-index:1; }
+}
