@@ -23,9 +23,11 @@ The generated IPA is kept outside Git at `ios/build/releases/0.1.0-1/Trainkit.ip
 ## Account and distribution steps
 
 - [x] Apple app record created and verified: **Trainkit: Endurance Planner**, Apple ID `6843380073`, SKU `trainkit-ios`.
-- [ ] Upload validated and processed by App Store Connect.
-- [ ] Export-compliance response reviewed and affirmed by the account holder. No export-compliance attestation is assumed or embedded in Info.plist.
-- [ ] Internal beta group and build association verified. Invitation, acceptance, installation and physical testing are separate states.
+- [x] Corrected archive uploaded successfully to App Store Connect: version `0.1.0` (`1`).
+- [x] Apple processing completed; initial **Missing Compliance** cleared after approved declaration. Upload/build ID `a755bfe5-4272-4b83-a876-36ffd81d52b9`.
+- [x] On 5 December 2026, the account holder explicitly affirmed the prepared export response for version `0.1.0` (`1`): **None of the algorithms mentioned above**, based on Apple-provided HTTPS, Keychain and Web Crypto only. The holder also authorized a TestFlight invitation to their current Apple account only. No other invitations authorized. No export-compliance attestation is embedded in Info.plist.
+- [x] **Trainkit Internal** group created with manual distribution; version `0.1.0` (`1`) association verified after approved export response saved. Internal build status **Ready to Test**, expires in 90 days.
+- [x] Only the authorized account holder added; Apple displays **Invited**, 1 tester and 1 build. Acceptance, installation and physical testing remain unverified.
 - [ ] Real production email sign-in/sign-out/relaunch tested; no test token or authentication bypass is compiled into the app.
 - [ ] Physical iPhone Health permission and background-delivery checks complete.
 
@@ -43,10 +45,14 @@ Before external TestFlight review or public App Store submission, prepare the su
 
 ## Evidence
 
-- Signed archive: `/tmp/trainkit-ios-signed-archive.log`.
-- Distribution export: `/tmp/trainkit-ios-export.log`.
+- Final signed archive: `/tmp/trainkit-ios-final-archive.log`; `/tmp/trainkit-release/Trainkit-final.xcarchive`.
+- Distribution export: `/tmp/trainkit-ios-final-export.log`.
+- Successful upload: `/tmp/trainkit-ios-final-upload.log` (`Uploaded Trainkit`, `EXPORT SUCCEEDED`).
 - Simulator build: `/tmp/trainkit-ios-final-build.log` (later properly signed Simulator build follows).
 - Signed Simulator launch opens the native email form; no Clerk API or Keychain errors in fresh launch logs. Real sign-in remains a physical test.
 - Initial upload validation rejected missing iPad multitasking orientation and Health update purpose metadata; corrected before the next upload.
 - Store asset preflight validates metadata lengths and the opaque icon. Public store screenshots/keywords/promotional text remain outside this internal-beta release.
+- Backend release `d8ade4596a2d894efd88f1c7b36ee9d6b92ef7b9`: Vercel production deployment `dpl_4DchtR159gbfzQS82JDMFnVJPnTZ`, `READY`, canonical `https://trainkit.dev`. Public new Health UI present; unsigned GET/DELETE and malformed-bearer POST to `/api/health` return `401` with `Cache-Control: no-store`. No authenticated live Health upload is claimed.
+- The final archive's bundled HTML matches the prepared assets containing the deletion/restore fixes. Distribution signing retains HealthKit and background delivery; the exported IPA is verified separately from the development-signed archive.
+- Internal group **Trainkit Internal** created (`f363cd50-e3ac-43af-91cd-a78562aaa404`), manual distribution. Build association verified after compliance was cleared.
 - Server/client tests: repository test suite; synthetic fixtures only.
