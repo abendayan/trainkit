@@ -107,7 +107,7 @@ describe("rendered prior Health review", () => {
     const state = fixture();
     const enrollmentId = state.enrollments[0].id;
     state.workouts = [
-      activity("full", { startDate: "2027-01-13T07:00:00+02:00", avgHeartRate: 146 }),
+      activity("full", { source: "manual", sourceName: "Earlier manual record", startDate: "2027-01-13T07:00:00+02:00", avgHeartRate: 146 }),
       activity("partial", { date: "2027-01-15", durationMin: 18, distanceKm: undefined }),
     ];
     state.insights!.matches = [
@@ -124,6 +124,8 @@ describe("rendered prior Health review", () => {
     expect(markup).toContain("Start time not recorded");
     expect(markup).toContain("Recorded start: 2027-01-13T07:00:00+02:00");
     expect(markup).toContain("2 linked");
+    expect(markup).toContain("Manual log · Earlier manual record");
+    expect(markup).not.toContain("Apple Health · Earlier manual record");
     expect(markup).toContain("Manage or unlink an existing match in Activity insights");
   });
 

@@ -13,7 +13,7 @@ function ActivityRecord({ workout }: { workout: Workout }) {
     <p><strong>Recorded activity: {workout.date} · {sportNames[workout.sport]}</strong></p>
     <p>{Number(workout.durationMin.toFixed(1))} min · {workout.distanceKm === undefined ? "Distance not recorded" : `${Number(workout.distanceKm.toFixed(2))} km`}</p>
     <p>{workout.avgHeartRate === undefined ? "Heart rate not recorded" : `Average heart rate: ${Math.round(workout.avgHeartRate)} bpm`}</p>
-    <p className="tiny muted">Apple Health · {workout.sourceName}{workout.startDate ? ` · Recorded start: ${workout.startDate}` : " · Start time not recorded"}</p>
+    <p className="tiny muted">{workout.source === "apple-health" ? "Apple Health" : workout.source === "manual" ? "Manual log" : "Demo activity"} · {workout.sourceName}{workout.startDate ? ` · Recorded start: ${workout.startDate}` : " · Start time not recorded"}</p>
   </div>;
 }
 
