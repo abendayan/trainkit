@@ -2,6 +2,7 @@ import UIKit
 import WebKit
 import SwiftUI
 import ClerkKit
+import OSLog
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -32,8 +33,17 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
     private var documentID = UUID()
     private var pendingRequests = Set<String>()
     private weak var signInController: UIViewController?
+    private let launchPanel = UIStackView()
+    private let launchLabel = UILabel()
+    private let launchSpinner = UIActivityIndicatorView(style: .medium)
+    private let launchRetry = UIButton(type: .system)
+    private var launchTimeout: DispatchWorkItem?
+    private var interfaceReady = false
+    private var automaticReloads = 0
+    private let launchLog = Logger(subsystem: "app.trainkit.companion", category: "Launch")
     override func viewDidLoad() {
         super.viewDidLoad()
+        view.backgroundColor = .systemBackground
         do { try PrivateWebStorage.prepare() }
         catch {
             view.backgroundColor = .systemBackground
@@ -49,26 +59,109 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.userContentController.add(self, name: "trainkit")
-        config.userContentController.addUserScript(WKUserScript(source: "window.__trainkitNative = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        config.userContentController.addUserScript(WKUserScript(source: """
+        window.__trainkitNative = true;
+        (() => {
+            let ready = false;
+            const report = action => window.webkit.messageHandlers.trainkit.postMessage({id: 'launch-' + action, action});
+            const observer = new MutationObserver(() => {
+                if (!ready && document.getElementById('root')?.childElementCount) {
+                    ready = true;
+                    observer.disconnect();
+                    report('interfaceReady');
+                }
+            });
+            observer.observe(document, {childList: true, subtree: true});
+            window.addEventListener('error', () => { if (!ready) report('interfaceFailed'); }, true);
+        })();
+        """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(webView)
         NSLayoutConstraint.activate([webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), webView.bottomAnchor.constraint(equalTo: view.bottomAnchor), webView.leadingAnchor.constraint(equalTo: view.leadingAnchor), webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)])
+        launchPanel.axis = .vertical
+        launchPanel.alignment = .center
+        launchPanel.spacing = 18
+        launchPanel.translatesAutoresizingMaskIntoConstraints = false
+        launchLabel.font = .preferredFont(forTextStyle: .body)
+        launchLabel.adjustsFontForContentSizeCategory = true
+        launchLabel.numberOfLines = 0
+        launchLabel.textAlignment = .center
+        launchRetry.setTitle("Try again", for: .normal)
+        launchRetry.titleLabel?.font = .preferredFont(forTextStyle: .headline)
+        launchRetry.addTarget(self, action: #selector(retryLaunch), for: .touchUpInside)
+        for item in [launchSpinner, launchLabel, launchRetry] { launchPanel.addArrangedSubview(item) }
+        view.addSubview(launchPanel)
+        NSLayoutConstraint.activate([
+            launchPanel.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor),
+            launchPanel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 28),
+            launchPanel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -28),
+            launchRetry.heightAnchor.constraint(greaterThanOrEqualToConstant: 48)
+        ])
         NotificationCenter.default.addObserver(self, selector: #selector(resume), name: UIApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(accountChanged), name: .trainkitAccountChanged, object: nil)
+        startLocalServer()
+    }
+    private func startLocalServer() {
+        showLaunchStatus("Opening Trainkit…", busy: true)
         server.start { [weak self] error in
             DispatchQueue.main.async {
                 guard let self else { return }
                 if let error {
-                    let label = UILabel(frame: self.view.bounds)
-                    label.numberOfLines = 0
-                    label.textAlignment = .center
-                    label.text = "Trainkit could not start its private local app server. Close and reopen the app.\n\(error.localizedDescription)"
-                    self.view.addSubview(label)
-                } else { self.webView.load(URLRequest(url: BundleServer.origin)) }
+                    self.launchLog.error("Local server failed: \((error as NSError).code)")
+                    self.showLaunchStatus("Trainkit could not start its local training screen. Your saved data is preserved. Try again.", busy: false)
+                } else { self.loadTrainingSpace() }
             }
+        }
+    }
+    private func showLaunchStatus(_ message: String, busy: Bool) {
+        launchPanel.isHidden = false
+        webView.isHidden = true
+        launchLabel.text = message
+        launchRetry.isHidden = busy
+        busy ? launchSpinner.startAnimating() : launchSpinner.stopAnimating()
+    }
+    private func loadTrainingSpace() {
+        interfaceReady = false
+        showLaunchStatus("Opening Trainkit…", busy: true)
+        launchTimeout?.cancel()
+        let timeout = DispatchWorkItem { [weak self] in
+            guard let self, !self.interfaceReady else { return }
+            self.launchLog.error("Training interface did not render before launch timeout")
+            self.showLaunchStatus("Trainkit could not finish opening its training screen. Your saved data is preserved. Try again.", busy: false)
+        }
+        launchTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: timeout)
+        webView.load(URLRequest(url: BundleServer.origin, cachePolicy: .reloadIgnoringLocalCacheData))
+    }
+    @objc private func retryLaunch() {
+        automaticReloads = 0
+        startLocalServer()
+    }
+    private func navigationFailed(_ error: Error) {
+        let code = (error as NSError).code
+        guard code != NSURLErrorCancelled else { return }
+        launchTimeout?.cancel()
+        launchLog.error("Bundled page navigation failed: \(code)")
+        if automaticReloads == 0 && [NSURLErrorNetworkConnectionLost, NSURLErrorCannotConnectToHost].contains(code) {
+            automaticReloads += 1
+            loadTrainingSpace()
+        } else {
+            showLaunchStatus("Trainkit could not open its local training screen (code \(code)). Your saved data is preserved. Try again.", busy: false)
+        }
+    }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { navigationFailed(error) }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { navigationFailed(error) }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        launchLog.error("Training web process terminated")
+        if automaticReloads == 0 {
+            automaticReloads += 1
+            loadTrainingSpace()
+        } else {
+            launchTimeout?.cancel()
+            showLaunchStatus("Trainkit’s training screen stopped. Your saved data is preserved. Try again.", busy: false)
         }
     }
     @objc private func resume() {
@@ -125,6 +218,21 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
         pendingRequests.insert(id)
         let respond: (Any?, Error?) -> Void = { [weak self] result, error in self?.reply(id, document: document, result: result, error: error) }
         switch action {
+        case "interfaceReady":
+            interfaceReady = true
+            launchTimeout?.cancel()
+            launchSpinner.stopAnimating()
+            launchPanel.isHidden = true
+            webView.isHidden = false
+            launchLog.notice("Training interface rendered")
+            respond(true, nil)
+        case "interfaceFailed":
+            if !interfaceReady {
+                launchTimeout?.cancel()
+                launchLog.error("Bundled training script failed before rendering")
+                showLaunchStatus("Trainkit could not load its training interface. Your saved data is preserved. Try again.", busy: false)
+            }
+            respond(true, nil)
         case "getNativeSession":
             Task {
                 do { respond(try await NativeAccount.shared.currentSession(), nil) }

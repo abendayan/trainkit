@@ -70,3 +70,14 @@ Official Apple references:
 - [HealthKit data types](https://developer.apple.com/documentation/healthkit/data-types): supported workout/category/quantity types, including RHR and SDNN.
 - [Resting heart rate](https://developer.apple.com/documentation/healthkit/hkquantitytypeidentifier/restingheartrate): estimates may be replaced as the day progresses.
 - [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/#health-and-health-research): health-data use and iCloud restrictions.
+
+## Native launch regression check
+
+The bundle server compares canonical root/file paths so physical iOS bundle aliases (`/var` and `/private/var`) do not reject valid assets. It retains the containment check for files outside the bundle. The native launch panel stays visible until the web interface renders and offers retry on navigation, script or process failure; retry preserves training data.
+
+Run the real loopback TCP checks on macOS:
+
+```sh
+swiftc ios/Trainkit/BundleServer.swift ios/Tests/BundleServerChecks.swift -o /tmp/trainkit-bundle-server-checks
+/tmp/trainkit-bundle-server-checks
+```

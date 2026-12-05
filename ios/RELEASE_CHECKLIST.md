@@ -76,3 +76,14 @@ Physical-device sign-in, real Health delivery and background scheduling remain u
 - [x] Apple processing completed for build 3 (`187ba3b2-610d-4279-9bda-e5273a2f1d0a`); Apple reports **Missing Compliance**.
 - [x] Account holder explicitly affirmed “None of the algorithms mentioned above” for `0.1.0` (`3`) on 5 December 2026. Submitted that response; compliance action disappeared.
 - [x] Build 3 attached to the existing **Trainkit Internal** group (1 tester). Group build status **Testing**, expires in 90 days. Testing notes saved. No new tester invitations. Apple reports the account holder installed `0.1.0` (`3`); sign-in and Health behavior remain unverified.
+
+## Build 4 — physical iPhone launch fix
+
+- [x] Reproduced the installed build-3 failure on the connected iPhone (iOS 27.2.1). WebKit reported main-frame provisional navigation failure `-1005`; native server diagnostics showed `Rejected resource outside root` for bundled resources.
+- [x] Canonicalized the bundle root and requested file using the same symlink/path normalization before the containment check. Physical iOS `/var` versus `/private/var` aliases no longer reject the bundled page; paths and symlinks outside the root remain blocked.
+- [x] Local HTTP responses send a final TCP message and await peer closure, with bounded request lifetimes. Added native opening/error/retry UI, a render acknowledgement, navigation/process-failure handling and a launch timeout. No storage is deleted, no remote content replaces the bundled interface, and account verification stays in place.
+- [x] Installed the Release-configured development-signed fix on the connected iPhone. The account holder confirmed **“Yes, it opens now”** after the corrected path handling was installed. The earlier fallback-only build showed the visible error rather than white, separating recovery UI from the underlying path fix.
+- [x] Real TCP regression executable covers an aliased root, rejection of a symlink escape, concurrent exact-byte HTML/large-asset transfers, HEAD, 404 and a slow reader that receives complete bytes before EOF. JavaScript suite: 301 tests across 44 files.
+- [ ] Final signed archive/build-4 upload, Apple processing and internal TestFlight association verified.
+
+The device launch confirmation does not establish successful sign-in or HealthKit sync/background delivery; those separate checks above remain open.
