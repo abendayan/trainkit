@@ -56,3 +56,21 @@ Before external TestFlight review or public App Store submission, prepare the su
 - The final archive's bundled HTML matches the prepared assets containing the deletion/restore fixes. Distribution signing retains HealthKit and background delivery; the exported IPA is verified separately from the development-signed archive.
 - Internal group **Trainkit Internal** created (`f363cd50-e3ac-43af-91cd-a78562aaa404`), manual distribution. Build association verified after compliance was cleared.
 - Server/client tests: repository test suite; synthetic fixtures only.
+
+## Build 2 — Sunday weeks and continuation
+
+- [x] Version `0.1.0` (`2`), signed archive `/tmp/trainkit-release/Trainkit-build2.xcarchive`; archive log `/tmp/trainkit-ios-build2-archive.log`.
+- [x] Prepared native HTML matches the signed archive, includes Sunday/continuation controls, and excludes the removed synthetic QA harness.
+- [x] 301 JavaScript tests across 44 suites; production build and XcodeGen preparation pass. Mobile browser checks use isolated synthetic data (see `docs/VERIFICATION.md`).
+- [x] Uploaded successfully; `/tmp/trainkit-ios-build2-upload.log` reports `Uploaded Trainkit` and `EXPORT SUCCEEDED`.
+- [x] Apple processing completed for build 2; **Missing Compliance**. Build 2 was not added to a testing group and is superseded by build 3 below.
+
+Physical-device sign-in, real Health delivery and background scheduling remain unchecked as listed above. This update changes bundled planning behavior and does not expand Health access or change encryption implementation.
+
+## Build 3 — final source-label correction
+
+- [x] Version `0.1.0` (`3`), signed archive `/tmp/trainkit-release/Trainkit-build3.xcarchive`; archive log `/tmp/trainkit-ios-build3-archive.log`.
+- [x] Corrected existing linked manual/demo records so the earlier-activity review preserves their true source label. Regression assertion included; 301 tests in 44 suites still pass.
+- [x] Archived HTML matches prepared production assets. No new Health permissions or encryption implementation changes.
+- [x] Upload succeeded; `/tmp/trainkit-ios-build3-upload.log` reports `Uploaded Trainkit` and `EXPORT SUCCEEDED`.
+- [ ] Apple processing, compliance and internal group association verified for build 3.
