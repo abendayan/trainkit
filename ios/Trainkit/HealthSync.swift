@@ -1,0 +1,583 @@
+import Foundation
+import HealthKit
+import Network
+import UIKit
+
+private struct HealthCloudStatus: Decodable {
+    let generation: String
+    let consentRevision: Int
+    let enabled: Bool
+    let consentId: String?
+}
+
+private enum HealthSyncError: LocalizedError {
+    case signIn, unavailable, stopped, cloud(Int), invalidResponse, storage, permission, timedOut
+    var errorDescription: String? {
+        switch self {
+        case .signIn: return "Sign in to your Trainkit account on this device to sync Apple Health."
+        case .unavailable: return "Apple Health is unavailable on this device."
+        case .stopped: return "Apple Health sharing stopped or the account changed."
+        case .cloud(409): return "Cloud Health sharing changed. Review it and enable sharing again to restart."
+        case .cloud(401), .cloud(403): return "Your native account session needs to reconnect before Apple Health can sync."
+        case .cloud: return "Trainkit could not accept this Health batch. It remains queued for retry."
+        case .invalidResponse: return "Trainkit did not acknowledge the Health batch. It remains queued for retry."
+        case .storage: return "The protected Health sync checkpoint could not be saved. Unlock the device and try again."
+        case .permission: return "The Apple Health permission request did not complete. Review access in Apple Health."
+        case .timedOut: return "Apple Health sync will continue when the app next has background time or opens."
+        }
+    }
+}
+
+/// Prevent authenticated Health requests being redirected to another origin.
+private final class HealthSyncRedirectGuard: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+/// One native coordinator owns consent, queries, account checks and durable uploads.
+/// Call start() during didFinishLaunching, before awaiting the account SDK or WebKit.
+@MainActor
+final class HealthSync {
+    static let shared = HealthSync()
+    private let store = HKHealthStore()
+    private let pageSize = 200
+    private let stoppedKey = "trainkit.healthSync.explicitlyStopped.v1"
+    private let endpoint = URL(string: "https://trainkit.dev/api/health")!
+    private let network = NWPathMonitor()
+    private let redirectGuard = HealthSyncRedirectGuard()
+    private lazy var session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.httpCookieStorage = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForRequest = 15
+        configuration.timeoutIntervalForResource = 20
+        configuration.waitsForConnectivity = false
+        return URLSession(configuration: configuration, delegate: redirectGuard, delegateQueue: nil)
+    }()
+    private var journal = HealthSyncJournal()
+    private var storageLoaded = false
+    private var observers: [HKObserverQuery] = []
+    private var activeQueries: [UUID: (HKQuery, CheckedContinuation<HealthSyncBatch, Error>)] = [:]
+    private var observerCompletions: [UUID: HKObserverQueryCompletionHandler] = [:]
+    private var syncTask: Task<Void, Never>?
+    private var retryTask: Task<Void, Never>?
+    private var runId: UUID?
+    private var lifecycle = UUID()
+    private var notificationTokens: [NSObjectProtocol] = []
+    private var started = false
+    private var lastError: String?
+    private var backgroundDeliveryEnabled = false
+    private var backgroundTypes = Set<String>()
+    private var retryCount = 0
+    private var catchupRequested = false
+
+    private init() {}
+
+    func start() {
+        guard !started else { return }
+        started = true
+        loadJournal()
+        notificationTokens.append(NotificationCenter.default.addObserver(forName: .trainkitAccountWillSignOut, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.forgetAccount() }
+        })
+        notificationTokens.append(NotificationCenter.default.addObserver(forName: .trainkitAccountChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if let connection = self.journal.connection,
+                   NativeAccount.shared.isReady,
+                   NativeAccount.shared.userID != connection.accountId { self.forgetAccount() }
+                else { self.foreground() }
+            }
+        })
+        notificationTokens.append(NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if !self.storageLoaded || self.journal.connection == nil { self.loadJournal(); self.installObservers() }
+                self.requestSync()
+            }
+        })
+        // Register synchronously on launch: HealthKit may wake the app without WebKit
+        // ever being opened. Credentials are refreshed and account-checked later.
+        installObservers()
+        network.pathUpdateHandler = { [weak self] path in
+            guard path.status == .satisfied else { return }
+            Task { @MainActor in self?.requestSync() }
+        }
+        network.start(queue: DispatchQueue(label: "app.trainkit.health-connectivity"))
+        requestSync()
+    }
+
+    func foreground() {
+        if !started { start() }
+        if !storageLoaded { loadJournal() }
+        installObservers()
+        requestSync()
+    }
+
+    func status() -> [String: Any] {
+        let connection = journal.connection
+        let enabled = connection?.enabled == true && !UserDefaults.standard.bool(forKey: stoppedKey)
+        let pending = connection?.pending != nil || connection?.needsRevocation == true || connection?.needsDeletion == true
+        let state = syncTask != nil ? "syncing" : !enabled ? "disabled" : lastError != nil ? "waiting" : (connection?.uploadedSamples ?? 0) > 0 ? "ready" : "empty"
+        var result: [String: Any] = [
+            "available": HKHealthStore.isHealthDataAvailable(), "enabled": enabled,
+            "status": state, "pending": pending, "deviceId": journal.deviceId,
+            "backgroundDeliveryEnabled": backgroundDeliveryEnabled,
+            "readAccess": "unknown", "historyDays": 365,
+            "uploadedSamples": connection?.uploadedSamples ?? 0,
+            "skippedSamples": connection?.skippedSamples ?? 0,
+            "message": "iOS schedules background updates. Locked Health data, offline access, a force-quit app or expired sign-in can delay delivery; opening Trainkit retries. Apple does not reveal read permission, so an empty result may also mean access was denied."
+        ]
+        result["accountId"] = connection?.accountId ?? NSNull()
+        result["lastAttemptAt"] = connection?.lastAttemptAt.map { ISO8601DateFormatter().string(from: $0) } ?? NSNull()
+        result["lastSyncedAt"] = connection?.lastSyncedAt.map { ISO8601DateFormatter().string(from: $0) } ?? NSNull()
+        result["lastError"] = lastError ?? NSNull()
+        return result
+    }
+
+    /// An explicit app-level opt-in, independent of Apple's per-type read permission.
+    func enable() async throws -> [String: Any] {
+        if !started { start() }
+        guard HKHealthStore.isHealthDataAvailable() else { throw HealthSyncError.unavailable }
+        let revision = lifecycle
+        let account = try await requireAccount()
+        try checkLifecycle(revision, accountId: account.userId)
+        if let previous = journal.connection, previous.accountId != account.userId { forgetAccount() }
+        // A previous offline disable/delete must finish before creating fresh consent.
+        if journal.connection?.needsDeletion == true || journal.connection?.needsRevocation == true {
+            try await finishRevocation(accountId: account.userId, revision: lifecycle)
+        }
+        let enableRevision = lifecycle
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            HealthReader().authorize { error in
+                if let error { continuation.resume(throwing: error) }
+                else { continuation.resume() }
+            }
+        }
+        try checkLifecycle(enableRevision, accountId: account.userId)
+        let cloud: HealthCloudStatus = try await api(method: "GET", accountId: account.userId, revision: enableRevision)
+        try checkLifecycle(enableRevision, accountId: account.userId)
+        // Persist the proposed consent before sending it, so a simultaneous disable can
+        // revoke that exact ID even if the consent request is still in flight.
+        stopWork()
+        let consentRevision = lifecycle
+        let consentId = UUID().uuidString.lowercased()
+        journal.connection = HealthSyncConnection(accountId: account.userId, generation: cloud.generation, consentId: consentId, historyStart: Calendar.current.date(byAdding: .day, value: -365, to: Date())!, enabled: false)
+        UserDefaults.standard.set(true, forKey: stoppedKey)
+        try saveJournal()
+        let payload: [String: Any] = ["action": "consent", "deviceId": journal.deviceId, "generation": cloud.generation, "consentRevision": cloud.consentRevision, "consentId": consentId, "consent": ["version": 1, "grantedAt": ISO8601DateFormatter().string(from: Date())]]
+        let acknowledgement: HealthCloudStatus = try await api(method: "POST", body: payload, accountId: account.userId, revision: consentRevision)
+        try checkLifecycle(consentRevision, accountId: account.userId)
+        guard acknowledgement.enabled, acknowledgement.generation == cloud.generation, acknowledgement.consentId == consentId else { throw HealthSyncError.invalidResponse }
+        journal.connection?.enabled = true
+        try saveJournal()
+        UserDefaults.standard.set(false, forKey: stoppedKey)
+        lastError = nil
+        installObservers()
+        requestSync()
+        return status()
+    }
+
+    /// Local sharing stops before any network operation. Offline revocations are durable.
+    func disable() async throws -> [String: Any] {
+        stopLocally()
+        guard let accountId = journal.connection?.accountId else { return status() }
+        do { try await finishRevocation(accountId: accountId, revision: lifecycle); lastError = nil }
+        catch {
+            lastError = "Sharing is stopped on this device. Cloud revocation will retry when this account reconnects."
+            scheduleRetry()
+        }
+        return status()
+    }
+
+    func deleteCloudHealth() async throws -> [String: Any] {
+        if !started { start() }
+        // Stop and persist the user's intent before refreshing a token. Offline auth
+        // must never leave sharing enabled or discard a requested cloud deletion.
+        stopLocally(deleting: true)
+        guard let accountId = NativeAccount.shared.userID ?? journal.connection?.accountId else { throw HealthSyncError.signIn }
+        if journal.connection == nil {
+            // Deletion is allowed even if this device never enabled Apple Health.
+            journal.connection = HealthSyncConnection(accountId: accountId, generation: "", consentId: "", historyStart: Date(), enabled: false)
+            journal.connection?.needsDeletion = true
+        }
+        guard journal.connection?.accountId == accountId else { throw HealthSyncError.stopped }
+        try saveJournal()
+        do {
+            try await finishRevocation(accountId: accountId, revision: lifecycle)
+            lastError = nil
+        } catch {
+            lastError = "Sharing is stopped. Cloud Health deletion is pending and will retry when this account reconnects."
+            scheduleRetry()
+            throw error
+        }
+        return status()
+    }
+
+    func syncNow() async throws -> [String: Any] {
+        guard journal.connection?.enabled == true else { throw HealthSyncError.stopped }
+        requestSync()
+        let task = syncTask
+        await task?.value
+        return status()
+    }
+
+    private func installObservers() {
+        guard observers.isEmpty, journal.connection?.enabled == true,
+              !UserDefaults.standard.bool(forKey: stoppedKey), HKHealthStore.isHealthDataAvailable() else { return }
+        let revision = lifecycle
+        for type in HealthReader.sampleTypes {
+            let observer = HKObserverQuery(sampleType: type, predicate: nil) { [weak self] _, completion, error in
+                // Always complete, including permission/locked-store errors, cancellation,
+                // sign-out and observer callbacks racing with coordinator shutdown.
+                Task { @MainActor in
+                    guard let self, self.lifecycle == revision, self.journal.connection?.enabled == true else { completion(); return }
+                    if let error {
+                        self.lastError = self.message(for: error)
+                        completion()
+                        self.scheduleRetry()
+                        return
+                    }
+                    self.observerCompletions[UUID()] = completion
+                    self.requestSync()
+                }
+            }
+            observers.append(observer)
+            store.execute(observer)
+            store.enableBackgroundDelivery(for: type, frequency: .immediate) { [weak self] success, _ in
+                Task { @MainActor in
+                    guard let self, self.lifecycle == revision else { return }
+                    if success {
+                        self.backgroundTypes.insert(type.identifier)
+                        self.backgroundDeliveryEnabled = self.backgroundTypes.count == HealthReader.sampleTypes.count
+                    } else {
+                        self.backgroundDeliveryEnabled = false
+                        self.lastError = "Background Health delivery is unavailable. Opening Trainkit still retries sync."
+                    }
+                }
+            }
+        }
+    }
+
+    private func requestSync() {
+        guard started, storageLoaded,
+              let connection = journal.connection,
+              connection.enabled || connection.needsRevocation || connection.needsDeletion else { completeObservers(); return }
+        guard syncTask == nil else { catchupRequested = true; return }
+        retryTask?.cancel()
+        retryTask = nil
+        let id = UUID()
+        let revision = lifecycle
+        runId = id
+        syncTask = Task { [weak self] in
+            guard let self else { return }
+            var backgroundTask = UIBackgroundTaskIdentifier.invalid
+            backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Apple Health sync") { [weak self] in
+                Task { @MainActor in
+                    guard let self, self.runId == id else { return }
+                    self.syncTask?.cancel()
+                    self.cancelQueries()
+                    self.completeObservers()
+                    if backgroundTask != .invalid {
+                        UIApplication.shared.endBackgroundTask(backgroundTask)
+                        backgroundTask = .invalid
+                    }
+                }
+            }
+            let watchdog = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 22_000_000_000)
+                guard !Task.isCancelled, let self, self.runId == id else { return }
+                self.syncTask?.cancel()
+                self.cancelQueries()
+                self.completeObservers()
+            }
+            defer {
+                watchdog.cancel()
+                if backgroundTask != .invalid { UIApplication.shared.endBackgroundTask(backgroundTask) }
+                if self.runId == id {
+                    self.syncTask = nil
+                    self.runId = nil
+                    self.completeObservers()
+                }
+            }
+            do {
+                try await self.performSync(revision: revision)
+                guard self.lifecycle == revision else { return }
+                self.lastError = nil
+                self.retryCount = 0
+            } catch {
+                guard self.lifecycle == revision else { return }
+                self.lastError = self.message(for: error)
+                if case HealthSyncError.cloud(409) = error {
+                    self.stopLocally()
+                } else { self.scheduleRetry() }
+            }
+            // Continue bounded pages while the foreground app has time. Background runs
+            // stop at their budget and retain anchors/pending work for the next wake.
+            if self.lifecycle == revision, self.catchupRequested,
+               UIApplication.shared.applicationState == .active {
+                self.catchupRequested = false
+                Task { @MainActor [weak self] in self?.requestSync() }
+            }
+        }
+    }
+
+    private func performSync(revision: UUID) async throws {
+        guard let connection = journal.connection else { return }
+        let account = try await requireAccount()
+        try checkLifecycle(revision, accountId: account.userId)
+        guard account.userId == connection.accountId else { forgetAccount(); throw HealthSyncError.stopped }
+        if connection.needsDeletion || connection.needsRevocation {
+            try await finishRevocation(accountId: account.userId, revision: revision)
+            return
+        }
+        guard connection.enabled, !UserDefaults.standard.bool(forKey: stoppedKey) else { throw HealthSyncError.stopped }
+        journal.connection?.lastAttemptAt = Date()
+        try saveJournal()
+        let cloud: HealthCloudStatus = try await api(method: "GET", accountId: account.userId, revision: revision)
+        guard cloud.enabled, cloud.generation == connection.generation, cloud.consentId == connection.consentId else { throw HealthSyncError.cloud(409) }
+        var finished = Set<String>()
+        let deadline = Date().addingTimeInterval(18)
+        let types = HealthReader.sampleTypes
+        var index = 0
+        // Round-robin pagination prevents large workout histories starving sleep/HRV.
+        for _ in 0..<32 {
+            try checkLifecycle(revision, accountId: account.userId)
+            if Date() >= deadline { catchupRequested = true; return }
+            let batch: HealthSyncBatch
+            if let pending = journal.connection?.pending { batch = pending }
+            else {
+                if finished.count == types.count { return }
+                let type = types[index % types.count]
+                index += 1
+                if finished.contains(type.identifier) { continue }
+                batch = try await readPage(type: type, revision: revision)
+                try checkLifecycle(revision, accountId: account.userId)
+                journal.connection?.pending = batch
+                try saveJournal() // Payload and tentative anchor are durable before POST.
+            }
+            guard let current = journal.connection else { throw HealthSyncError.stopped }
+            let payload: [String: Any] = ["action": "sync", "deviceId": journal.deviceId, "generation": current.generation, "consentId": current.consentId, "batchId": batch.batchId, "sequence": batch.sequence, "records": batch.records.map(\.dictionary), "deletedIds": batch.deletedIds]
+            let acknowledgement: HealthSyncAcknowledgement = try await api(method: "POST", body: payload, accountId: account.userId, revision: revision)
+            try checkLifecycle(revision, accountId: account.userId)
+            var acknowledged = current
+            try acknowledged.acknowledge(acknowledgement, at: Date())
+            // Restore the old pending batch if disk commit fails; never advance an
+            // in-memory anchor past the durable checkpoint and accidentally skip rows.
+            journal.connection = acknowledged
+            do { try saveJournal() }
+            catch { journal.connection = current; throw error }
+            if batch.rawCount < pageSize { finished.insert(batch.sampleType) }
+        }
+        catchupRequested = true
+    }
+
+    private func readPage(type: HKSampleType, revision: UUID) async throws -> HealthSyncBatch {
+        guard let connection = journal.connection else { throw HealthSyncError.stopped }
+        let anchor: HKQueryAnchor?
+        if let data = connection.checkpoints[type.identifier]?.anchor {
+            // A corrupt anchor fails closed; silently resetting could duplicate history.
+            guard let decoded = try NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: data) else { throw HealthSyncError.storage }
+            anchor = decoded
+        } else { anchor = nil }
+        let predicate = HKQuery.predicateForSamples(withStart: connection.historyStart, end: nil, options: .strictStartDate)
+        let queryId = UUID()
+        return try await withTaskCancellationHandler(operation: {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { continuation in
+                let query = HKAnchoredObjectQuery(type: type, predicate: predicate, anchor: anchor, limit: pageSize) { [weak self] _, samples, deleted, nextAnchor, error in
+                    Task { @MainActor in
+                        guard let self, let (_, continuation) = self.activeQueries.removeValue(forKey: queryId) else { return }
+                        guard self.lifecycle == revision else { continuation.resume(throwing: HealthSyncError.stopped); return }
+                        if let error { continuation.resume(throwing: error); return }
+                        do {
+                            guard let nextAnchor else { throw HealthSyncError.invalidResponse }
+                            let encoded = try NSKeyedArchiver.archivedData(withRootObject: nextAnchor, requiringSecureCoding: true)
+                            let records = (samples ?? []).compactMap(HealthReader.record)
+                            let batch = HealthSyncBatch(batchId: UUID().uuidString.lowercased(), sequence: connection.nextSequence, sampleType: type.identifier, nextAnchor: encoded, rawCount: (samples?.count ?? 0) + (deleted?.count ?? 0), skippedCount: (samples?.count ?? 0) - records.count, records: records, deletedIds: (deleted ?? []).map { $0.uuid.uuidString.lowercased() })
+                            continuation.resume(returning: batch)
+                        } catch { continuation.resume(throwing: error) }
+                    }
+                }
+                activeQueries[queryId] = (query, continuation)
+                store.execute(query)
+            }
+        }, onCancel: {
+            Task { @MainActor [weak self] in self?.cancelQuery(queryId) }
+        })
+    }
+
+    private func finishRevocation(accountId: String, revision: UUID) async throws {
+        guard let connection = journal.connection, connection.accountId == accountId else { throw HealthSyncError.stopped }
+        if connection.needsDeletion {
+            let _: [String: JSONValue] = try await api(method: "DELETE", accountId: accountId, revision: revision)
+            try checkLifecycle(revision, accountId: accountId)
+            journal.connection = nil
+        } else if connection.needsRevocation {
+            let payload: [String: Any] = ["action": "disable", "deviceId": journal.deviceId, "generation": connection.generation, "consentId": connection.consentId]
+            do {
+                let _: HealthCloudStatus = try await api(method: "POST", body: payload, accountId: accountId, revision: revision)
+            } catch HealthSyncError.cloud(409) {
+                // A changed cloud generation/consent already rejects this device's old
+                // batches. No new consent is created by a retry of an offline disable.
+            }
+            try checkLifecycle(revision, accountId: accountId)
+            journal.connection?.needsRevocation = false
+        }
+        try saveJournal()
+    }
+
+    private func api<T: Decodable>(method: String, body: [String: Any]? = nil, accountId: String, revision: UUID) async throws -> T {
+        let account = try await requireAccount()
+        try checkLifecycle(revision, accountId: accountId)
+        guard account.userId == accountId else { throw HealthSyncError.stopped }
+        var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)!
+        if method == "GET" { components.queryItems = [URLQueryItem(name: "view", value: "status"), URLQueryItem(name: "deviceId", value: journal.deviceId)] }
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = method
+        request.setValue("Bearer \(account.token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let (data, response) = try await session.data(for: request)
+        try checkLifecycle(revision, accountId: accountId)
+        guard let response = response as? HTTPURLResponse else { throw HealthSyncError.invalidResponse }
+        guard (200..<300).contains(response.statusCode) else { throw HealthSyncError.cloud(response.statusCode) }
+        guard data.count <= 128 * 1024 else { throw HealthSyncError.invalidResponse }
+        do { return try JSONDecoder().decode(T.self, from: data) }
+        catch { throw HealthSyncError.invalidResponse }
+    }
+
+    private func requireAccount() async throws -> NativeSession {
+        guard let account = try await NativeAccount.shared.currentSession() else { throw HealthSyncError.signIn }
+        return account
+    }
+
+    private func checkLifecycle(_ revision: UUID, accountId: String) throws {
+        try Task.checkCancellation()
+        guard lifecycle == revision, NativeAccount.shared.userID == accountId else { throw HealthSyncError.stopped }
+    }
+
+    private func stopLocally(deleting: Bool = false) {
+        UserDefaults.standard.set(true, forKey: stoppedKey)
+        stopWork()
+        journal.connection?.stop(deleting: deleting)
+        do { try saveJournal() } catch { lastError = HealthSyncError.storage.localizedDescription }
+    }
+
+    private func forgetAccount() {
+        UserDefaults.standard.set(true, forKey: stoppedKey)
+        stopWork()
+        journal.connection = nil
+        // No old account's samples, anchors, consent or credentials are available to a
+        // replacement account. Auth SDK owns and removes its Keychain credentials.
+        try? saveJournal()
+        lastError = nil
+    }
+
+    private func stopWork() {
+        lifecycle = UUID()
+        syncTask?.cancel()
+        syncTask = nil
+        runId = nil
+        retryTask?.cancel()
+        retryTask = nil
+        catchupRequested = false
+        cancelQueries()
+        for observer in observers { store.stop(observer) }
+        observers.removeAll()
+        backgroundDeliveryEnabled = false
+        backgroundTypes.removeAll()
+        // Limit to these four types, and issue disables before a future enable so
+        // HealthKit receives operations in lifecycle order.
+        for type in HealthReader.sampleTypes { store.disableBackgroundDelivery(for: type) { _, _ in } }
+        completeObservers()
+    }
+
+    private func cancelQueries() {
+        for id in Array(activeQueries.keys) { cancelQuery(id) }
+    }
+
+    private func cancelQuery(_ id: UUID) {
+        guard let (query, continuation) = activeQueries.removeValue(forKey: id) else { return }
+        store.stop(query)
+        continuation.resume(throwing: CancellationError())
+    }
+
+    private func completeObservers() {
+        let completions = Array(observerCompletions.values)
+        observerCompletions.removeAll()
+        for completion in completions { completion() }
+    }
+
+    private func scheduleRetry() {
+        guard retryTask == nil, journal.connection != nil else { return }
+        retryCount = min(retryCount + 1, 6)
+        let delay = UInt64(min(300, 5 * (1 << retryCount))) * 1_000_000_000
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: delay)
+            guard !Task.isCancelled, let self else { return }
+            self.retryTask = nil
+            // A suspended process has no timer guarantee. Next observer, connectivity
+            // change, unlock or foreground launch retries the same durable batch.
+            self.requestSync()
+        }
+    }
+
+    private func message(for error: Error) -> String {
+        if let error = error as? HealthSyncError { return error.localizedDescription }
+        if error is CancellationError { return HealthSyncError.timedOut.localizedDescription }
+        let value = error as NSError
+        if value.domain == HKErrorDomain {
+            return "Apple Health could not be read. Unlock the device and review Health access; Trainkit will retry without advancing its checkpoint."
+        }
+        return "Apple Health sync is waiting for connectivity or native sign-in. Pending changes will retry automatically when iOS gives Trainkit time, or when you open the app."
+    }
+
+    private var journalURL: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("HealthSync", isDirectory: true).appendingPathComponent("journal-v1.json")
+    }
+
+    private func loadJournal() {
+        do {
+            let url = journalURL
+            if FileManager.default.fileExists(atPath: url.path) {
+                journal = try JSONDecoder().decode(HealthSyncJournal.self, from: Data(contentsOf: url))
+            }
+            storageLoaded = true
+            if UserDefaults.standard.bool(forKey: stoppedKey) { journal.connection?.enabled = false }
+        } catch {
+            // Never replace an unreadable protected journal with a fresh anchor.
+            storageLoaded = false
+            lastError = HealthSyncError.storage.localizedDescription
+        }
+    }
+
+    private func saveJournal() throws {
+        do {
+            let url = journalURL
+            let folder = url.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: folder.path)
+            var folderURL = folder
+            var excluded = URLResourceValues()
+            excluded.isExcludedFromBackup = true
+            try folderURL.setResourceValues(excluded)
+            try JSONEncoder().encode(journal).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            var fileURL = url
+            try fileURL.setResourceValues(excluded)
+            storageLoaded = true
+        } catch { throw HealthSyncError.storage }
+    }
+}
+
+/// DELETE acknowledgements are intentionally not coupled to training-state fields.
+private enum JSONValue: Decodable {
+    case ignored
+    init(from decoder: Decoder) throws { self = .ignored }
+}

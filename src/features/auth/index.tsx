@@ -4,6 +4,8 @@ import { ClerkFailed, ClerkLoaded, ClerkLoading, ClerkProvider, SignIn, SignUp, 
 import { ArrowRight, CalendarDays, ChartNoAxesColumnIncreasing, Leaf, LoaderCircle, LogOut, ShieldCheck } from "lucide-react";
 import App from "../../App";
 import { setRequestSession } from "./session";
+import { readNativeSession, verifyNativeAccount } from "./nativeSession";
+import { nativeCall, nativeHealthAvailable } from "../connections/bridge";
 import "./auth.css";
 
 type VerifiedAccount = { id: string; email: string; sessionId: string };
@@ -173,8 +175,74 @@ function VerifiedGate() {
   </StatusCard></AccountFrame>;
 }
 
+function NativeAccountGate() {
+  const [account, setAccount] = useState<VerifiedAccount | null>(null);
+  const [checked, setChecked] = useState(false);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [signingOut, setSigningOut] = useState(false);
+  useEffect(() => {
+    const recheck = () => {
+      if (signingOut) return;
+      setRequestSession(null);
+      setAccount(null);
+      setChecked(false);
+      setAttempt(value => value + 1);
+    };
+    const events = ["trainkit-auth-state", "trainkit-foreground", "online", "offline"];
+    for (const event of events) window.addEventListener(event, recheck);
+    return () => { for (const event of events) window.removeEventListener(event, recheck); };
+  }, [signingOut]);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    setRequestSession(null);
+    setAccount(null);
+    if (signingOut) return () => { controller.abort(); };
+    setChecked(false);
+    setError("");
+    void verifyNativeAccount(controller.signal).then(verified => {
+      if (controller.signal.aborted) return;
+      if (verified) {
+        setRequestSession({ userId: verified.id, sessionId: verified.sessionId, getToken: verified.getToken });
+        setAccount(verified);
+      }
+      setChecked(true);
+    }).catch(reason => {
+      if (controller.signal.aborted) return;
+      setRequestSession(null);
+      setError(reason instanceof Error ? reason.message : "Native sign-in is unavailable. Try again.");
+      setChecked(true);
+    });
+    return () => { controller.abort(); setRequestSession(null); };
+  }, [attempt, signingOut]);
+  const signOut = async () => {
+    const expected = account ? { userId: account.id, sessionId: account.sessionId } : null;
+    setRequestSession(null);
+    setAccount(null);
+    setSigningOut(true);
+    setChecked(false);
+    setError("");
+    try {
+      const identity = expected ?? await readNativeSession();
+      if (identity) await nativeCall("nativeSignOut", { userId: identity.userId, sessionId: identity.sessionId });
+      setSigningOut(false);
+      setAttempt(value => value + 1);
+    } catch { setError("Sign out could not finish. Your space stays locked; try signing out again."); setChecked(true); }
+  };
+  if (account) return <App key={`${account.id}:${account.sessionId}`} accountEmail={account.email} onSignOut={() => void signOut()} />;
+  return <AccountFrame><StatusCard title={signingOut ? error ? "Your space is locked." : "Signing out…" : !checked ? "Opening your training space…" : error ? "Your space is locked." : "Welcome to Trainkit."} busy={!checked}>
+    <p>{error || (checked ? "Sign in with your email. Your training account works on iPhone and the website." : "Checking your secure native account.")}</p>
+    {checked && <div className="auth-status-actions">
+      {!signingOut && <button className="button primary" onClick={() => { void nativeCall("presentNativeSignIn").catch(() => setError("Native sign-in could not open. Reopen the app and try again.")); }}>Sign in or create account <ArrowRight size={16} /></button>}
+      {error && !signingOut && <button className="button" onClick={() => setAttempt(value => value + 1)}>Try again</button>}
+      {error && <button className="button" onClick={() => void signOut()}>Sign out</button>}
+    </div>}
+  </StatusCard></AccountFrame>;
+}
+
 export default function AccountGate() {
   const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
+  if (nativeHealthAvailable()) return <NativeAccountGate />;
   if (window.__trainkitNative || !/^https?:$/.test(window.location.protocol)) {
     return <AccountFrame><StatusCard title="Account sign-in needs the web app."><p>This native build does not support secure account sign-in yet. Open Trainkit in your browser to access your training account.</p><a className="button primary" href="https://trainkit.dev/">Open Trainkit in Safari <ArrowRight size={16} /></a><p>Your existing device data has been preserved.</p></StatusCard></AccountFrame>;
   }

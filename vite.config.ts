@@ -4,6 +4,7 @@ import react from "@vitejs/plugin-react";
 import expl from "./api/expl.js";
 import sync from "./api/sync.js";
 import authSession from "./api/auth-session.js";
+import health from "./api/health.js";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 export default defineConfig(({ mode }) => {
@@ -21,6 +22,9 @@ export default defineConfig(({ mode }) => {
     {
       name: "trainkit-local-plan-proxy",
       configureServer(server) {
+        server.middlewares.use("/api/health", (req, res) => {
+          void health(req, res);
+        });
         server.middlewares.use("/api/auth-session", (req, res) => {
           void authSession(req, res);
         });
@@ -32,6 +36,9 @@ export default defineConfig(({ mode }) => {
         });
       },
       configurePreviewServer(server) {
+        server.middlewares.use("/api/health", (req, res) => {
+          void health(req, res);
+        });
         server.middlewares.use("/api/auth-session", (req, res) => {
           void authSession(req, res);
         });

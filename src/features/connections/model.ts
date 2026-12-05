@@ -13,6 +13,13 @@ export interface ConnectionsState {
   healthStatus: "idle" | "ready" | "empty" | "error";
   lastHealthRefresh?: string;
   healthMessage?: string;
+  healthCloudPaused?: boolean;
+  healthCloud?: {
+    workoutIds: string[];
+    dailyKeys: string[];
+    recoveryKeys: string[];
+    lastSyncedAt?: string;
+  };
 }
 export const defaultConnections = (): ConnectionsState => ({
   healthEnabled: false,
@@ -29,8 +36,17 @@ export function validateConnections(value: unknown): value is ConnectionsState {
         v.lastHealthRefresh.length <= 50 &&
         Number.isFinite(Date.parse(v.lastHealthRefresh)))) &&
     (v.healthMessage === undefined ||
-      (typeof v.healthMessage === "string" && v.healthMessage.length <= 1000))
+      (typeof v.healthMessage === "string" && v.healthMessage.length <= 1000)) &&
+    (v.healthCloudPaused === undefined || typeof v.healthCloudPaused === "boolean") &&
+    (v.healthCloud === undefined || validCloudOwnership(v.healthCloud))
   );
+}
+function validCloudOwnership(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const v = value as Record<string, unknown>;
+  return ["workoutIds", "dailyKeys", "recoveryKeys"].every(key =>
+    Array.isArray(v[key]) && v[key].length <= 100000 && v[key].every((id: unknown) => typeof id === "string" && id.length <= 400),
+  ) && (v.lastSyncedAt === undefined || (typeof v.lastSyncedAt === "string" && v.lastSyncedAt.length <= 50 && Number.isFinite(Date.parse(v.lastSyncedAt))));
 }
 export interface NativeSample {
   id: string;

@@ -514,7 +514,7 @@ describe("Clerk session and verified email boundary", () => {
   });
   it("verifies only session tokens, explicit authorized parties, and server-fetched primary email", async () => {
     const { verify, req, authenticateRequest, getUser } = clerkVerifier();
-    await expect(verify(req("Bearer valid-session", { cookie: "secret-cookie", "x-user-id": "user_b" })))
+    await expect(verify(req("Bearer valid-session", { origin: "https://trainkit.dev", cookie: "secret-cookie", "x-user-id": "user_b" })))
       .resolves.toEqual({ userId: "user_a", email: "athlete@example.com" });
     const [request, options] = authenticateRequest.mock.calls[0];
     expect(request.headers.get("Authorization")).toBe("Bearer valid-session");
@@ -539,6 +539,20 @@ describe("Clerk session and verified email boundary", () => {
       state.toAuth = () => ({ userId: "user_a", sessionId: "sess_a", sessionClaims: { azp } });
       await expect(verify(req())).rejects.toMatchObject({ status: 401 });
     }
+    expect(getUser).not.toHaveBeenCalled();
+  });
+  it("accepts SDK-verified native sessions without azp only without Origin or on the exact bundled loopback origin", async () => {
+    const { verify, req, state, authenticateRequest, getUser } = clerkVerifier();
+    state.toAuth = () => ({ userId: "user_a", sessionId: "sess_a", sessionClaims: {} }) as ReturnType<typeof state.toAuth>;
+    await expect(verify(req())).resolves.toMatchObject({ userId: "user_a" });
+    await expect(verify(req("Bearer valid-session", { origin: "http://127.0.0.1:43127" }))).resolves.toMatchObject({ userId: "user_a" });
+    expect(authenticateRequest.mock.calls.slice(0,2).every(([, options]) => JSON.stringify(options) === JSON.stringify({ acceptsToken: "session_token" }))).toBe(true);
+    getUser.mockClear();
+    for (const origin of ["https://trainkit.dev", "https://attacker.example", "http://127.0.0.1:43128", "null", ""]) {
+      await expect(verify(req("Bearer valid-session", { origin, "x-trainkit-native": "true" }))).rejects.toMatchObject({ status: 401 });
+    }
+    state.isAuthenticated = false;
+    await expect(verify(req("Bearer forged-native", { origin: "http://127.0.0.1:43127" }))).rejects.toMatchObject({ status: 401 });
     expect(getUser).not.toHaveBeenCalled();
   });
   it("does not substitute a verified secondary email for an unverified primary", async () => {

@@ -77,6 +77,8 @@ import ConnectionsHub, {
   recordSnapshot,
 } from "./features/connections";
 import { clearSyncPairing } from "./features/connections/cloud";
+import { pauseHealthCloud } from "./features/connections/healthCloud";
+import { defaultConnections } from "./features/connections/model";
 import AthleteHub from "./features/athlete";
 import { planContentId } from "./lib/planVersion";
 import { getAccountScopeEpoch } from "./lib/accountScope";
@@ -364,15 +366,16 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
       if (!accountIsCurrent()) return;
       await recordSnapshot(real, new Date(), true);
       if (!accountIsCurrent()) return;
+      await pauseHealthCloud();
+      if (!accountIsCurrent()) return;
       setReal({
         ...restored,
-        connections: restored.connections
-          ? {
-              ...restored.connections,
-              healthEnabled: false,
-              healthStatus: "idle",
-            }
-          : undefined,
+        connections: {
+          ...(restored.connections ?? defaultConnections()),
+          healthEnabled: false,
+          healthCloudPaused: true,
+          healthStatus: "idle",
+        },
       });
       setPersistenceReady(true);
       setNotice("Backup restored to your personal data.");
@@ -1396,12 +1399,15 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                         <button
                           className="text-button"
                           disabled={!!demo}
-                          onClick={() => {
+                          onClick={async () => {
                             if (
                               window.confirm(
                                 "Delete imported Health workouts, resting heart rate, sleep and HRV? Manual logs, recovery check-ins and plans will stay.",
                               )
                             ) {
+                              try {
+                              await pauseHealthCloud();
+                              if (!accountIsCurrent()) return;
                               setReal((s) => ({
                                 ...s,
                                 workouts: s.workouts.filter(
@@ -1410,17 +1416,17 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                                 dailyMetrics: [],
                                 recoveryMetrics: [],
                                 lastImport: undefined,
-                                connections: s.connections
-                                  ? {
-                                      ...s.connections,
+                                connections: {
+                                      ...(s.connections ?? defaultConnections()),
                                       healthEnabled: false,
+                                      healthCloudPaused: true,
                                       healthStatus: "idle",
                                       healthMessage:
                                         "Health import deleted. Automatic refresh stopped; enable it again when wanted.",
-                                    }
-                                  : undefined,
+                                    },
                               }));
-                              setNotice("Imported Health records deleted.");
+                              setNotice("Imported Health records deleted from this device. Cloud records remain until deleted in Apple Health sync.");
+                              } catch { setError("Health sync could not be stopped. Try again before deleting local records."); }
                             }
                           }}
                         >
@@ -1672,7 +1678,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
       {dialog?.kind === "delete" ? (
         <Modal
           title="Delete your personal training data?"
-          subtitle="This removes your records, local recovery points and saved pairing code from this device. Delete cloud versions first in Your data → Encrypted device transfer if you also want to remove remote backups."
+          subtitle="This removes your records, local recovery points and saved pairing code from this device. Delete cloud Health records and encrypted cloud versions separately in Your data if you also want to remove remote copies."
           onClose={() => setDialog(null)}
         >
           <p>Download a JSON backup first if you would like to keep a copy.</p>
@@ -1686,14 +1692,18 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
             <button
               className="button danger-button"
               onClick={async () => {
+                try {
+                await pauseHealthCloud();
+                if (!accountIsCurrent()) return;
                 await clearSnapshots();
                 if (!accountIsCurrent()) return;
                 await clearSyncPairing();
                 if (!accountIsCurrent()) return;
-                setReal(initialState());
+                setReal({ ...initialState(), connections: { healthEnabled: false, healthStatus: "idle", healthCloudPaused: true } });
                 setPersistenceReady(true);
                 setDialog(null);
-                setNotice("All personal training data deleted.");
+                setNotice("Personal training data deleted from this device. Remote copies remain until separately deleted.");
+                } catch { setError("Could not stop sync and clear this device. Retry while signed in."); }
               }}
             >
               <Trash2 size={16} /> Delete all data

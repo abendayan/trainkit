@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { getAccountScopeEpoch } from "../../lib/accountScope";
 import type { AppState } from "../../types";
-import { defaultConnections, mergeNativeHealth } from "./model";
-import { nativeCall, nativeHealthAvailable, readNativeHealth } from "./bridge";
+import { defaultConnections } from "./model";
+import { nativeCall, nativeHealthAvailable } from "./bridge";
+import HealthCloudConnection from "./HealthCloudConnection";
+import { mergeHealthCloud, pauseHealthCloud, readHealthCloud } from "./healthCloud";
+import { captureRequestSession } from "../auth/session";
 import {
   clearSnapshots,
   decryptBackup,
@@ -31,7 +34,7 @@ export {
   restoreSnapshot,
 } from "./backup";
 
-/** Mount once against real loaded state. Network access is never used for health data. */
+/** Mount once against the verified account: recovery points and cloud Health reads. */
 export function useConnections(
   state: AppState,
   onChange: (next: AppState) => void,
@@ -79,53 +82,34 @@ export function useConnections(
     return () => clearTimeout(timer);
   }, [state, disabled]);
   useEffect(() => {
+    if (disabled) return;
     let active = true;
     const accountEpoch = getAccountScopeEpoch();
     const refresh = async () => {
-      const current = latest.current;
-      if (
-        current.disabled ||
-        !current.state.connections?.healthEnabled ||
-        !nativeHealthAvailable() ||
-        busy.current ||
-        document.visibilityState === "hidden"
-      )
-        return;
+      if (busy.current || latest.current.disabled || latest.current.state.connections?.healthCloudPaused || document.visibilityState === "hidden") return;
       busy.current = true;
       try {
-        const result = await readNativeHealth();
+        const snapshot = await readHealthCloud();
         if (!active || accountEpoch !== getAccountScopeEpoch()) return;
         const next = latest.current;
-        if (!next.disabled && next.state.connections?.healthEnabled)
-          next.onChange(mergeNativeHealth(next.state, result));
-      } catch (error) {
-        if (!active || accountEpoch !== getAccountScopeEpoch()) return;
-        const next = latest.current;
-        if (!next.disabled && next.state.connections?.healthEnabled)
-          next.onChange({
-            ...next.state,
-            connections: {
-              ...next.state.connections,
-              healthStatus: "error",
-              healthMessage: String(error).slice(0, 1000),
-            },
-          });
-      } finally {
-        busy.current = false;
-      }
+        if (!next.disabled && !next.state.connections?.healthCloudPaused)
+          next.onChange(mergeHealthCloud(next.state, snapshot));
+      } catch { /* Keep existing records. The connection panel supports explicit retry. */ }
+      finally { busy.current = false; }
     };
-    const resume = () => {
-      void refresh();
-    };
+    const resume = () => { void refresh(); };
     resume();
+    const interval = window.setInterval(resume, 300000);
     document.addEventListener("visibilitychange", resume);
     window.addEventListener("trainkit-foreground", resume);
+    window.addEventListener("online", resume);
     return () => {
-      active = false;
+      active = false; window.clearInterval(interval);
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("trainkit-foreground", resume);
+      window.removeEventListener("online", resume);
     };
-  }, [disabled, state.connections?.healthEnabled]);
+  }, [disabled]);
 }
 export function ConnectionsHub({
   state,
@@ -136,7 +120,6 @@ export function ConnectionsHub({
   onChange: (next: AppState) => void;
   disabled?: boolean;
 }) {
-  const connection = state.connections ?? defaultConnections();
   const [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
     [passphrase, setPassphrase] = useState(""),
@@ -171,18 +154,6 @@ export function ConnectionsHub({
       setBusy(false);
     }
   };
-  const refresh = (authorize: boolean) =>
-    run(async () => {
-      const accountEpoch = getAccountScopeEpoch();
-      if (authorize) await nativeCall("authorize");
-      if (accountEpoch !== getAccountScopeEpoch()) return;
-      const result = await readNativeHealth();
-      if (accountEpoch !== getAccountScopeEpoch()) return;
-      onChange(mergeNativeHealth(latest.current, result));
-      setMessage(
-        "Apple Health refresh completed. Existing data remains available when access is limited.",
-      );
-    });
   const exportBackup = () =>
     run(async () => {
       const accountEpoch = getAccountScopeEpoch();
@@ -206,94 +177,12 @@ export function ConnectionsHub({
     });
   return (
     <div className="connections-hub">
-      <section className="panel">
-        <h2>Apple Health connection</h2>
-        <p>
-          {native
-            ? "Read running, cycling, swimming, sleep, resting heart rate and HRV (SDNN) on this iPhone. Trainkit refreshes the last 365 days when you open or return to the app."
-            : "Automatic Apple Health refresh needs the native iPhone companion. This browser cannot access HealthKit. You can still import an Apple Health export in Your data."}
-        </p>
-        <p>
-          <strong>
-            {native
-              ? connection.healthEnabled
-                ? "Automatic foreground refresh enabled"
-                : "Not connected"
-              : "Unavailable in this browser"}
-          </strong>
-        </p>
-        <p>
-          HealthKit reads stay on this device. Optional encrypted cloud transfer
-          runs only when you request it. Different Health sources stay separate.
-          Missing readings stay missing; they are never treated as zero.
-        </p>
-        {connection.lastHealthRefresh && (
-          <p>
-            Last refresh:{" "}
-            {new Date(connection.lastHealthRefresh).toLocaleString()}
-          </p>
-        )}
-        {connection.healthMessage && (
-          <p role="status">{connection.healthMessage}</p>
-        )}
-        {native && (
-          <div className="button-row">
-            <button
-              className="button primary"
-              disabled={disabled || busy}
-              onClick={() => {
-                void refresh(true);
-              }}
-            >
-              {connection.healthEnabled
-                ? "Review Health permissions"
-                : "Enable Apple Health"}
-            </button>
-            {connection.healthEnabled && (
-              <>
-                <button
-                  className="button secondary"
-                  disabled={disabled || busy}
-                  onClick={() => {
-                    void refresh(false);
-                  }}
-                >
-                  Refresh now
-                </button>
-                <button
-                  className="button secondary"
-                  disabled={disabled || busy}
-                  onClick={() =>
-                    onChange({
-                      ...state,
-                      connections: {
-                        ...connection,
-                        healthEnabled: false,
-                        healthStatus: "idle",
-                        healthMessage:
-                          "Automatic refresh stopped. Previously read data is still on this device. Manage read permissions in Apple Health.",
-                      },
-                    })
-                  }
-                >
-                  Stop automatic refresh
-                </button>
-              </>
-            )}
-          </div>
-        )}
-        <p className="tiny">
-          Apple protects read permissions: Trainkit cannot distinguish denied
-          access from no readable samples. Review access in Apple Health →
-          profile → Apps → Trainkit. Refresh runs while the app is open;
-          background delivery is not enabled.
-        </p>
-      </section>
+      <HealthCloudConnection state={state} onChange={onChange} disabled={disabled || busy} />
       <section className="panel form">
         <h2>Private backup & recovery</h2>
         <p>
-          Your training data is stored on this device. Automatic cross-device
-          sync is not enabled. Export an encrypted backup or use encrypted
+          Plans, logs and check-ins are stored on this device. Apple Health
+          records sync separately when connected above. Export an encrypted backup or use encrypted
           device transfer; local recovery points cannot protect against device
           loss or clearing browser storage.
         </p>
@@ -409,12 +298,17 @@ export function ConnectionsHub({
               disabled={disabled || busy}
               onClick={() => {
                 void run(async () => {
+                  const account = captureRequestSession();
                   await recordSnapshot(latest.current, new Date(), true);
+                  account.assertCurrent();
+                  await pauseHealthCloud();
+                  account.assertCurrent();
                   onChange({
                     ...restoreCandidate,
                     connections: {
                       ...(restoreCandidate.connections ?? defaultConnections()),
                       healthEnabled: false,
+                      healthCloudPaused: true,
                       healthStatus: "idle",
                     },
                   });

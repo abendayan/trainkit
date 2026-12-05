@@ -1,0 +1,11 @@
+Make room for running, cycling and swimming around the rest of your life.
+
+Trainkit brings published training plans, a flexible calendar, progress and recovery into your personal training space. Explore 34 built-in plans and courses, from Couch to 5K and adult swimming foundations to marathon and 100-mile training. Workout instructions are included in the app.
+
+Move training and recovery days, review your available time, log your activities and track changes over time. Compare your recorded training with your plans, and keep recovery check-ins alongside the work.
+
+On iPhone, choose to connect Apple Health. With your permission, Trainkit automatically syncs supported running, cycling and swimming workouts, sleep, resting heart rate and HRV (SDNN) to your private Trainkit account. Review those Health records on iPhone or at trainkit.dev. iOS schedules background delivery; updates can be delayed while offline, locked or signed out.
+
+Email sign-in keeps accounts separate. You can stop Health uploads or delete synced Health records in Your data. Other training records remain on the device unless you use an explicit backup or encrypted transfer.
+
+Trainkit helps you plan and review training. It does not control indoor trainers, run live workouts or provide medical advice. Review each plan's prerequisites before starting.

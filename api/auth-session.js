@@ -51,6 +51,7 @@ export function createSessionVerifier(makeClient = createClerkClient) {
     if (typeof authorization !== "string" || !/^Bearer \S+$/.test(authorization))
       throw new AppAuthError(401, "Sign in to your Trainkit account.");
     const parties = authorizedParties();
+    const nativeRequest = req.headers.origin === undefined || req.headers.origin === "http://127.0.0.1:43127";
     let client, requestState;
     try {
       client = makeClient({ secretKey, publishableKey });
@@ -59,7 +60,9 @@ export function createSessionVerifier(makeClient = createClerkClient) {
         new Request("https://trainkit.dev/api/auth-session", {
           headers: { Authorization: authorization },
         }),
-        { acceptsToken: "session_token", authorizedParties: parties },
+        // Native SDK sessions can omit azp because they have no Origin. The SDK
+        // still verifies signature/issuer/expiry; inspect its VERIFIED claims below.
+        { acceptsToken: "session_token", ...(nativeRequest ? {} : { authorizedParties: parties }) },
       );
     } catch {
       throw new AppAuthError(401, "Your account session is invalid or expired. Sign in again.");
@@ -67,9 +70,10 @@ export function createSessionVerifier(makeClient = createClerkClient) {
     if (!requestState.isAuthenticated || requestState.tokenType !== "session_token")
       throw new AppAuthError(401, "Your account session is invalid or expired. Sign in again.");
     const auth = requestState.toAuth();
-    if (!auth.userId || !auth.sessionId ||
-        typeof auth.sessionClaims?.azp !== "string" ||
-        !parties.includes(auth.sessionClaims.azp))
+    const azp = auth.sessionClaims?.azp;
+    const validParty = typeof azp === "string" ? parties.includes(azp) :
+      azp === undefined && nativeRequest;
+    if (!auth.userId || !auth.sessionId || !validParty)
       throw new AppAuthError(401, "Your account session is invalid or expired. Sign in again.");
     let user;
     try {

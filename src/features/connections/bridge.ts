@@ -29,7 +29,15 @@ export function nativeCall<T>(
     | "shareBackup"
     | "listCalendars"
     | "readBusyCalendar"
-    | "exportPlannedCalendar",
+    | "exportPlannedCalendar"
+    | "getNativeSession"
+    | "presentNativeSignIn"
+    | "nativeSignOut"
+    | "healthSyncStatus"
+    | "enableHealthSync"
+    | "disableHealthSync"
+    | "syncHealthNow"
+    | "deleteCloudHealth",
   payload?: unknown,
 ): Promise<T> {
   if (!nativeHealthAvailable())

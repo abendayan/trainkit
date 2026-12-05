@@ -7,10 +7,19 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		06BC2E230865F91BB4EDF796 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = DB4762CD48935F332F787BA4 /* Assets.xcassets */; };
 		346BD37809DBFCF901D23E66 /* CalendarService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D591EF71BC9B8E7ED19CB12 /* CalendarService.swift */; };
+		3700C41A07EE942FE19F4B10 /* HealthSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DDD186AA37154BD3B54BFC2 /* HealthSync.swift */; };
+		37F9C687897C48154669428B /* NativeAccount.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20F53456BE31ECDCC904B907 /* NativeAccount.swift */; };
 		3C6FDBDA5DF4E89547511DBD /* BundleServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D8233A17E7E35C0E38FDDBD /* BundleServer.swift */; };
 		5DE0630DBE01B4E2FC9F4402 /* HealthReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37C98C58DCDE88771B7D50B3 /* HealthReader.swift */; };
+		897E63247D2605FA9ED51BD3 /* NativeSignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3150D099DE7A75512381D598 /* NativeSignInView.swift */; };
+		9AE01D6243061FA43013CA30 /* PrivateWebStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52DC8EC9825FA0C4228A063F /* PrivateWebStorage.swift */; };
+		BD4BB4CD6D929AD98ABCF55E /* HealthSyncJournal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C1EB0C502A2A5C5980A36B5 /* HealthSyncJournal.swift */; };
 		C2606D40663FF709C3CA130E /* Web in Resources */ = {isa = PBXBuildFile; fileRef = A1701E7446ADF6895F170D12 /* Web */; };
+		C614AFD63E327354ED431D4A /* ClerkKit in Frameworks */ = {isa = PBXBuildFile; productRef = 16CE63389E650320681AC67C /* ClerkKit */; };
+		D90466D480964E6A7325E0F2 /* ClerkKitUI in Frameworks */ = {isa = PBXBuildFile; productRef = A2AA453677A6C671708F5027 /* ClerkKitUI */; };
+		DD176003A62FA4F82B125452 /* NativeAccountIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81F9D5CB9958DC444EEA346B /* NativeAccountIdentity.swift */; };
 		E850A5F5343E46AF1CE7E075 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 42C7E994DD8F594231D1F896 /* PrivacyInfo.xcprivacy */; };
 		F56464AE3A75D7DF0F89FF1F /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09A2752134249EA95D57E2C5 /* AppDelegate.swift */; };
 /* End PBXBuildFile section */
@@ -18,14 +27,33 @@
 /* Begin PBXFileReference section */
 		09A2752134249EA95D57E2C5 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		0D591EF71BC9B8E7ED19CB12 /* CalendarService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarService.swift; sourceTree = "<group>"; };
+		1C1EB0C502A2A5C5980A36B5 /* HealthSyncJournal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthSyncJournal.swift; sourceTree = "<group>"; };
+		20F53456BE31ECDCC904B907 /* NativeAccount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeAccount.swift; sourceTree = "<group>"; };
+		3150D099DE7A75512381D598 /* NativeSignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSignInView.swift; sourceTree = "<group>"; };
 		37C98C58DCDE88771B7D50B3 /* HealthReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthReader.swift; sourceTree = "<group>"; };
 		42C7E994DD8F594231D1F896 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		49121CC066398B6493516F56 /* Trainkit.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Trainkit.entitlements; sourceTree = "<group>"; };
 		4B8AD3CBCAA0EA87669E1A42 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		52DC8EC9825FA0C4228A063F /* PrivateWebStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivateWebStorage.swift; sourceTree = "<group>"; };
 		678F30A85872163C1D5542AE /* Trainkit.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Trainkit.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7DDD186AA37154BD3B54BFC2 /* HealthSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthSync.swift; sourceTree = "<group>"; };
+		81F9D5CB9958DC444EEA346B /* NativeAccountIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeAccountIdentity.swift; sourceTree = "<group>"; };
 		8D8233A17E7E35C0E38FDDBD /* BundleServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundleServer.swift; sourceTree = "<group>"; };
 		A1701E7446ADF6895F170D12 /* Web */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Web; path = Trainkit/Web; sourceTree = SOURCE_ROOT; };
+		DB4762CD48935F332F787BA4 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		615D7E93FA1C22FC49434EE7 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C614AFD63E327354ED431D4A /* ClerkKit in Frameworks */,
+				D90466D480964E6A7325E0F2 /* ClerkKitUI in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		1E461F3AFEC14075C06D7104 /* Products */ = {
@@ -40,11 +68,18 @@
 			isa = PBXGroup;
 			children = (
 				09A2752134249EA95D57E2C5 /* AppDelegate.swift */,
+				DB4762CD48935F332F787BA4 /* Assets.xcassets */,
 				8D8233A17E7E35C0E38FDDBD /* BundleServer.swift */,
 				0D591EF71BC9B8E7ED19CB12 /* CalendarService.swift */,
 				37C98C58DCDE88771B7D50B3 /* HealthReader.swift */,
+				7DDD186AA37154BD3B54BFC2 /* HealthSync.swift */,
+				1C1EB0C502A2A5C5980A36B5 /* HealthSyncJournal.swift */,
 				4B8AD3CBCAA0EA87669E1A42 /* Info.plist */,
+				20F53456BE31ECDCC904B907 /* NativeAccount.swift */,
+				81F9D5CB9958DC444EEA346B /* NativeAccountIdentity.swift */,
+				3150D099DE7A75512381D598 /* NativeSignInView.swift */,
 				42C7E994DD8F594231D1F896 /* PrivacyInfo.xcprivacy */,
+				52DC8EC9825FA0C4228A063F /* PrivateWebStorage.swift */,
 				49121CC066398B6493516F56 /* Trainkit.entitlements */,
 			);
 			path = Trainkit;
@@ -68,6 +103,7 @@
 			buildPhases = (
 				4325D63678C4B4239661A431 /* Sources */,
 				F8618A5D500AB325F463FFB4 /* Resources */,
+				615D7E93FA1C22FC49434EE7 /* Frameworks */,
 			);
 			buildRules = (
 			);
@@ -75,6 +111,8 @@
 			);
 			name = Trainkit;
 			packageProductDependencies = (
+				16CE63389E650320681AC67C /* ClerkKit */,
+				A2AA453677A6C671708F5027 /* ClerkKitUI */,
 			);
 			productName = Trainkit;
 			productReference = 678F30A85872163C1D5542AE /* Trainkit.app */;
@@ -100,6 +138,9 @@
 			);
 			mainGroup = B50DFBCB2CB4011810DA5ED0;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				A125139A027D4B08D9442A68 /* XCRemoteSwiftPackageReference "clerk-ios" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 1E461F3AFEC14075C06D7104 /* Products */;
 			projectDirPath = "";
@@ -115,6 +156,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				06BC2E230865F91BB4EDF796 /* Assets.xcassets in Resources */,
 				E850A5F5343E46AF1CE7E075 /* PrivacyInfo.xcprivacy in Resources */,
 				C2606D40663FF709C3CA130E /* Web in Resources */,
 			);
@@ -131,6 +173,12 @@
 				3C6FDBDA5DF4E89547511DBD /* BundleServer.swift in Sources */,
 				346BD37809DBFCF901D23E66 /* CalendarService.swift in Sources */,
 				5DE0630DBE01B4E2FC9F4402 /* HealthReader.swift in Sources */,
+				3700C41A07EE942FE19F4B10 /* HealthSync.swift in Sources */,
+				BD4BB4CD6D929AD98ABCF55E /* HealthSyncJournal.swift in Sources */,
+				37F9C687897C48154669428B /* NativeAccount.swift in Sources */,
+				DD176003A62FA4F82B125452 /* NativeAccountIdentity.swift in Sources */,
+				897E63247D2605FA9ED51BD3 /* NativeSignInView.swift in Sources */,
+				9AE01D6243061FA43013CA30 /* PrivateWebStorage.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -322,6 +370,30 @@
 			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		A125139A027D4B08D9442A68 /* XCRemoteSwiftPackageReference "clerk-ios" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/clerk/clerk-ios";
+			requirement = {
+				kind = exactVersion;
+				version = 1.8.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		16CE63389E650320681AC67C /* ClerkKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A125139A027D4B08D9442A68 /* XCRemoteSwiftPackageReference "clerk-ios" */;
+			productName = ClerkKit;
+		};
+		A2AA453677A6C671708F5027 /* ClerkKitUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A125139A027D4B08D9442A68 /* XCRemoteSwiftPackageReference "clerk-ios" */;
+			productName = ClerkKitUI;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 95A8559962B6230055FF864B /* Project object */;
 }

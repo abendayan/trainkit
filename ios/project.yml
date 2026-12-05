@@ -3,10 +3,19 @@ options:
   bundleIdPrefix: app.trainkit
   deploymentTarget:
     iOS: '17.0'
+packages:
+  Clerk:
+    url: https://github.com/clerk/clerk-ios
+    exactVersion: 1.8.0
 targets:
   Trainkit:
     type: application
     platform: iOS
+    dependencies:
+      - package: Clerk
+        product: ClerkKit
+      - package: Clerk
+        product: ClerkKitUI
     sources:
       - path: Trainkit
         excludes: [Web]
@@ -24,5 +33,6 @@ targets:
         CODE_SIGN_ENTITLEMENTS: Trainkit/Trainkit.entitlements
         CURRENT_PROJECT_VERSION: '1'
         MARKETING_VERSION: '0.1.0'
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     scheme:
       gatherCoverageData: false

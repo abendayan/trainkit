@@ -1,0 +1,1 @@
+Initial iPhone beta: native email sign-in, built-in training plans, scheduling, progress, recovery and opt-in automatic Apple Health account sync.
