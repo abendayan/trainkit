@@ -46,6 +46,41 @@ describe("availability and combined scheduling", () => {
     expect(addCivilDays("2027-11-06", 2)).toBe("2027-11-08");
     expect(weekStart("2027-01-01")).toBe("2026-12-28");
   });
+  it("groups Sunday reviews and proposals without changing source weeks or dates", () => {
+    const state = { ...base, profile: { ...base.profile, weekStartsOn: 0 as const } };
+    const p = defaultPlanning(state);
+    const schedule = [
+      session("before", "bike", "2027-03-13"),
+      session("sun", "bike", "2027-03-14"),
+      session("sat", "bike", "2027-03-20"),
+      session("after", "bike", "2027-03-21"),
+    ];
+    const before = structuredClone(schedule);
+    const start = weekStart("2027-03-15", state.profile.weekStartsOn);
+    expect(start).toBe("2027-03-14");
+    const days = conflicts(schedule, p, start);
+    expect(days.map((d) => d.date)).toEqual([
+      "2027-03-14", "2027-03-15", "2027-03-16", "2027-03-17",
+      "2027-03-18", "2027-03-19", "2027-03-20",
+    ]);
+    expect(days.reduce((n, d) => n + d.knownMinutes, 0)).toBe(80);
+    const proposal = makeProposal(state, schedule, p, "2027-03-15", "cap", 0);
+    expect(proposal.week).toBe(start);
+    expect(proposal.patches.map((patch) => patch.sessionId)).toEqual(["sun", "sat"]);
+    expect(schedule).toEqual(before);
+  });
+  it("keeps unverified pre-continuation sessions out of active budgets, proposals and calendar export", () => {
+    const p = defaultPlanning(base);
+    const earlier = { ...session("earlier"), beforeContinuation: true };
+    const current = session("current");
+    const schedule = [earlier, current];
+    expect(conflicts(schedule, p, "2027-03-15")[0].knownMinutes).toBe(40);
+    expect(makeProposal(base, schedule, p, "2027-03-15", "cap", 0).patches.map((v) => v.sessionId)).toEqual(["current"]);
+    const exported = exportCalendar(schedule, p);
+    expect(exported).not.toContain("UID:earlier@");
+    expect(exported).toContain("UID:current@");
+    expect(schedule[0]).toEqual(earlier);
+  });
   it("validates planning backups including clocks and nested history", () => {
     const p = defaultPlanning(base);
     expect(validatePlanning(p)).toBe(true);
@@ -311,6 +346,24 @@ describe("plan fit, reminders and timezone boundaries", () => {
       if (prior === undefined) delete process.env.TZ;
       else process.env.TZ = prior;
     }
+  });
+  it("exports Sunday-week reviews on Saturday and leaves workout dates intact", () => {
+    const schedule = [
+      session("sat", "bike", "2027-01-02"),
+      session("sun", "bike", "2027-01-03"),
+      session("mon", "bike", "2027-01-04"),
+    ];
+    const data = exportCalendar(schedule, defaultPlanning(base), false, {
+      weeklyReview: true, reviewWeek: "2027-01-04", weekStartsOn: 0,
+    }).replace(/\r\n /g, "");
+    expect(data.match(/SUMMARY:Trainkit weekly review/g)).toHaveLength(2);
+    expect(data).toContain("UID:weekly-review-2026-12-27@trainkit.local");
+    expect(data).toContain("UID:weekly-review-2027-01-03@trainkit.local");
+    expect(data).toContain("DTSTART:20270102T180000");
+    expect(data).toContain("DTSTART:20270109T180000");
+    expect(data).toContain("suggests Saturday 18:00");
+    for (const day of ["20270102", "20270103", "20270104"])
+      expect(data).toContain(`DTSTART;VALUE=DATE:${day}`);
   });
   it("exports only linked planned fuel and includes user-enabled weekly review once per week", () => {
     const options = {

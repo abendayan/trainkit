@@ -38,6 +38,28 @@ describe("analytics", () => {
       else process.env.TZ = before;
     }
   });
+  it("regroups the same actuals into Sunday weeks across a year and DST", () => {
+    const workouts = [w("sat", "2027-01-02"), w("sun", "2027-01-03")];
+    const before = structuredClone(workouts);
+    expect(weeklySeries(workouts, "all", 2, "2027-01-03", 0)).toEqual([
+      { week: "2026-12-27", minutes: 30, distanceKm: 5, sessions: 1 },
+      { week: "2027-01-03", minutes: 30, distanceKm: 5, sessions: 1 },
+    ]);
+    expect(weeklySeries(workouts, "all", 1, "2027-01-03")[0].minutes).toBe(60);
+    expect(workouts).toEqual(before);
+    const previous = process.env.TZ;
+    try {
+      process.env.TZ = "America/Los_Angeles";
+      expect(weeklySeries([
+        w("sat", "2027-03-13"), w("sun", "2027-03-14"),
+      ], "all", 2, "2027-03-14", 0).map((p) => [p.week, p.minutes])).toEqual([
+        ["2027-03-07", 30], ["2027-03-14", 30],
+      ]);
+    } finally {
+      if (previous === undefined) delete process.env.TZ;
+      else process.env.TZ = previous;
+    }
+  });
   it("compares only matching benchmarks and distances", () => {
     const pair = compareBenchmarks(
       [w("a", "2025-01-01"), w("b", "2025-02-01", 10), w("c", "2025-03-01")],

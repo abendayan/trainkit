@@ -177,7 +177,7 @@ export function plannedCalendarEvents(
     });
   };
   for (const session of schedule.filter(
-    (s) => s.status === "planned" && s.date >= from && s.date <= to,
+    (s) => s.status === "planned" && !s.beforeContinuation && s.date >= from && s.date <= to,
   )) {
     const fuel = (state.athlete?.fuel ?? [])
       .filter((f) => f.kind === "plan" && f.sessionId === session.id)

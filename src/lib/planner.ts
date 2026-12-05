@@ -146,12 +146,26 @@ export function buildSchedule(
       continue;
     enrollmentIds.add(enrollment.id);
     const plan = planFor(enrollment.planId, customPlans)!;
+    if (!Array.isArray(plan.sessions)) continue;
+    const continuation = enrollment.continueFrom;
+    if (
+      continuation !== undefined &&
+      (!continuation ||
+        typeof continuation.templateId !== "string" ||
+        civilDay(continuation.date) === null ||
+        plan.mode !== "embedded" ||
+        plan.progression === "skills")
+    )
+      continue;
+    const enrollmentSchedule: ScheduledSession[] = [];
+    let continuationIndex = -1;
     const start = civilDay(enrollment.startDate)!;
     const usedTemplates = new Set<string>();
     const usedSlots = new Set<string>();
     let nextSkillDate = weekDates(start, 1, enrollment.trainingDays)[0];
     let activeSkillShown = false;
     for (const template of plan.sessions) {
+      if (!template || typeof template.id !== "string" || !template.id.trim()) continue;
       const slot = `${template.week}:${plan.calendarMode === "fixed" ? template.dayOffset : template.sequence}${plan.multiSport ? `:${template.sequence}` : ""}`;
       if (
         !Number.isInteger(template.week) ||
@@ -196,6 +210,9 @@ export function buildSchedule(
       usedSlots.add(slot);
       const id = `${enrollment.id}:${template.id}`;
       const originalDate = dateString(selectedDate);
+      if (civilDay(originalDate) === null) continue;
+      if (continuation?.templateId === template.id && continuation.date === originalDate)
+        continuationIndex = enrollmentSchedule.length;
       const override = overrides[id];
       const validDate =
         override?.date && civilDay(override.date) !== null
@@ -223,7 +240,7 @@ export function buildSchedule(
       const modified =
         (validDate !== undefined && validDate !== originalDate) ||
         (validMinutes !== undefined && validMinutes !== template.durationMin);
-      schedule.push({
+      enrollmentSchedule.push({
         ...template,
         id,
         enrollmentId: enrollment.id,
@@ -245,6 +262,14 @@ export function buildSchedule(
         );
       }
     }
+    // The boundary follows accepted source order, including linked sessions on
+    // one day. Moving a calendar booking cannot change which source work is prior.
+    if (continuation) {
+      if (continuationIndex < 0) continue;
+      for (let i = 0; i < continuationIndex; i++)
+        enrollmentSchedule[i].beforeContinuation = true;
+    }
+    schedule.push(...enrollmentSchedule);
   }
   return schedule.sort(
     (a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id),

@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { AppState, ScheduledSession, Sport } from "../../types";
 import { civilDay } from "../../lib/planner";
 import { dateKey } from "../../lib/demo";
+import { orderedWeekdays } from "../../lib/week";
 import {
   SportBadge,
   sportNames,
@@ -59,7 +60,8 @@ export default function PlanningHub({
 }: PlanningHubProps) {
   const today = dateKey(new Date()),
     p = planningFor(state);
-  const [week, setWeek] = useState(weekStart(today)),
+  const weekStartsOn = state.profile.weekStartsOn ?? 1;
+  const [selectedWeek, setWeek] = useState(today),
     [action, setAction] = useState<AdaptationAction>("cap"),
     [cap, setCap] = useState(state.profile.weeklyBudgetMin),
     [selected, setSelected] = useState("");
@@ -72,6 +74,7 @@ export default function PlanningHub({
     [rangeEnd, setRangeEnd] = useState(today),
     [rangeReason, setRangeReason] = useState("Travel"),
     [reminders, setReminders] = useState(false);
+  const week = weekStart(selectedWeek, weekStartsOn);
   const athlete = (
     state as AppState & {
       athlete?: {
@@ -81,7 +84,10 @@ export default function PlanningHub({
   ).athlete;
   const days = conflicts(schedule, p, week, athlete?.strength),
     sessions = schedule.filter(
-      (s) => s.date >= week && s.date <= addCivilDays(week, 6),
+      (s) =>
+        s.date >= week &&
+        s.date <= addCivilDays(week, 6) &&
+        !(s.beforeContinuation && s.status === "planned"),
     );
   const recentCheck = state.checkIns
     .filter((c) => c.date <= today)
@@ -101,7 +107,7 @@ export default function PlanningHub({
         `${a.reference.planId}:${a.reference.templateId}` === alternativeKey,
     );
   const navigateWeek = (day: string) => {
-    const start = weekStart(day);
+    const start = weekStart(day, weekStartsOn);
     if (civilDay(start) !== null && civilDay(addCivilDays(start, 6)) !== null) {
       setWeek(start);
       setPreview(null);
@@ -244,9 +250,9 @@ export default function PlanningHub({
           confirm each session time below. Travel is the total round trip.
         </p>
         <div className="planning-days">
-          {weekdays.map((name, day) => (
-            <fieldset key={name}>
-              <legend>{name}</legend>
+          {orderedWeekdays(weekStartsOn).map((day) => (
+            <fieldset key={day}>
+              <legend>{weekdays[day]}</legend>
               <label>
                 Available minutes
                 <input
@@ -444,7 +450,7 @@ export default function PlanningHub({
               value={week}
               onChange={(e) => {
                 if (e.target.value) {
-                  setWeek(weekStart(e.target.value));
+                  setWeek(weekStart(e.target.value, weekStartsOn));
                   setPreview(null);
                 }
               }}
@@ -952,8 +958,9 @@ export default function PlanningHub({
           Calendar. Confirmed starts use floating local time; unconfirmed
           sessions are all-day placeholders. Saved personal fueling plans are
           included for their linked sessions. Weekly review reminders follow
-          your Athlete toolkit preference (Sunday 18:00 local, editable in your
-          calendar). Importing again may duplicate events; this is a one-time
+          your Athlete toolkit preference ({weekStartsOn === 0 ? "Saturday" : "Sunday"}{" "}
+          18:00 local, editable in your calendar). Importing again may duplicate
+          events; this is a one-time
           file exchange, not live sync.
         </p>
         <label className="planning-check">
@@ -974,6 +981,7 @@ export default function PlanningHub({
                 exportCalendar(sessions, p, reminders, {
                   fuel: state.athlete?.fuel,
                   weeklyReview: state.athlete?.reminder === "calendar",
+                  weekStartsOn,
                   reviewWeek: week,
                   strength: state.athlete?.strength.filter(
                     (s) => s.date >= week && s.date <= addCivilDays(week, 6),
@@ -992,6 +1000,7 @@ export default function PlanningHub({
                 exportCalendar(schedule, p, reminders, {
                   fuel: state.athlete?.fuel,
                   weeklyReview: state.athlete?.reminder === "calendar",
+                  weekStartsOn,
                   strength: state.athlete?.strength,
                 }),
               )

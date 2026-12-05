@@ -53,7 +53,8 @@ import {
 import { importHealthFile } from "./lib/health";
 import { weeklySeries, compareBenchmarks, formatPace } from "./lib/analytics";
 import { parsePersonalPlanCsv, personalPlanTemplate } from "./lib/personalPlan";
-import { addDays, dateKey, demoState, monday } from "./lib/demo";
+import { addDays, dateKey, demoState } from "./lib/demo";
+import { getWeekStart, orderedWeekdays } from "./lib/week";
 import {
   AthleticArt,
   Empty,
@@ -83,11 +84,15 @@ import AthleteHub from "./features/athlete";
 import { planContentId } from "./lib/planVersion";
 import { getAccountScopeEpoch } from "./lib/accountScope";
 import LegacyRecovery from "./features/auth/LegacyRecovery";
+import PlanContinuationForm from "./components/PlanContinuationForm";
+import PriorHealthReview from "./components/PriorHealthReview";
 
 type Page = "today" | "plan" | "progress" | "recovery" | "library" | "data";
 type Dialog =
   | { kind: "log"; sport?: Sport }
   | { kind: "enroll"; plan: PlanDefinition }
+  | { kind: "continue"; plan: PlanDefinition; enrollment?: Enrollment }
+  | { kind: "review-health"; enrollment: Enrollment }
   | { kind: "weekdays"; plan: PlanDefinition; enrollment: Enrollment }
   | { kind: "session"; session: ScheduledSession }
   | { kind: "edit"; workout: Workout }
@@ -138,7 +143,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
   >("calendar");
   const [toolkitSection, setToolkitSection] = useState("races");
   const [dialog, setDialog] = useState<Dialog>(null);
-  const [week, setWeek] = useState(monday(today));
+  const [week, setWeek] = useState(getWeekStart(today));
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [sportFilter, setSportFilter] = useState<Sport | "all">("all");
@@ -153,6 +158,13 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
   const scopeEpoch = useRef(getAccountScopeEpoch());
   const accountIsCurrent = () => mounted.current && scopeEpoch.current === getAccountScopeEpoch();
   const state = demo ?? real;
+  const weekStartsOn = state.profile.weekStartsOn ?? 1;
+  const previousWeekStart = useRef<0 | 1>(1);
+  useEffect(() => {
+    const previous = previousWeekStart.current;
+    previousWeekStart.current = weekStartsOn;
+    setWeek(value => getWeekStart(value === getWeekStart(today, previous) ? today : addDays(value, 3), weekStartsOn));
+  }, [weekStartsOn]);
   useConnections(
     real,
     setReal,
@@ -258,7 +270,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
   );
   const plannedMinutes =
     weekSessions
-      .filter((s) => s.status !== "skipped")
+      .filter((s) => s.status !== "skipped" && !(s.beforeContinuation && s.status === "planned"))
       .reduce((n, s) => n + (s.durationMin ?? 0), 0) +
     (state.athlete?.strength ?? [])
       .filter(
@@ -269,13 +281,13 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
       )
       .reduce((n, s) => n + s.durationMin, 0);
   const unknownMinutes = weekSessions.filter(
-    (s) => s.status !== "skipped" && s.durationMin === undefined,
+    (s) => s.status !== "skipped" && !(s.beforeContinuation && s.status === "planned") && s.durationMin === undefined,
   ).length;
-  const currentWeek = monday(today);
+  const currentWeek = getWeekStart(today, weekStartsOn);
   const recorded = analysisState.workouts.filter(
     (w) => w.date >= currentWeek && w.date <= addDays(currentWeek, 6),
   );
-  const next = schedule.find((s) => s.date >= today && s.status === "planned");
+  const next = schedule.find((s) => s.date >= today && s.status === "planned" && !s.beforeContinuation);
   const todayCheck = state.checkIns.find((c) => c.date === today);
   const budget = state.profile.weeklyBudgetMin;
   const setOverride = (
@@ -611,6 +623,8 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                       />
                       <WeekCalendar
                         week={week}
+                        weekStartsOn={weekStartsOn}
+                        onWeekStartChange={value => update(current => ({ ...current, profile: { ...current.profile, weekStartsOn: value } }))}
                         sessions={weekSessions}
                         onChange={setWeek}
                         onSession={(s) =>
@@ -834,6 +848,8 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                       <section className="panel calendar-panel">
                         <WeekCalendar
                           week={week}
+                          weekStartsOn={weekStartsOn}
+                          onWeekStartChange={value => update(current => ({ ...current, profile: { ...current.profile, weekStartsOn: value } }))}
                           sessions={weekSessions}
                           onChange={setWeek}
                           onSession={(s) =>
@@ -980,6 +996,13 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                                     <Settings2 size={16} /> Change weekly days
                                   </button>
                                 )}
+                                {p.progression !== "skills" && p.mode === "embedded" ? (
+                                  <div className="plan-continuation-actions">
+                                    <button className="text-button" onClick={() => setDialog({ kind: "continue", plan: p, enrollment: e })}>Continue from a specific workout</button>
+                                    {e.continueFrom ? <button className="text-button" onClick={() => setDialog({ kind: "review-health", enrollment: e })}>Review earlier Health activities</button> : null}
+                                    {e.continueFrom ? <p className="tiny muted">Continuing from {prettyDate(e.continueFrom.date)} · {ss.filter(item => item.beforeContinuation && item.status === "planned").length} earlier sessions unconfirmed</p> : null}
+                                  </div>
+                                ) : null}
                                 <details>
                                   <summary>Optional reference</summary>
                                   <SourceLink href={p.sourceUrl} />
@@ -1523,6 +1546,9 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
           subtitle={dialog.plan.title}
           onClose={() => setDialog(null)}
         >
+          {dialog.plan.progression !== "skills" && dialog.plan.mode === "embedded" ? (
+            <p><button className="button secondary" onClick={() => setDialog({ kind: "continue", plan: dialog.plan })}>Already started? Continue from a workout <ArrowRight size={17} /></button></p>
+          ) : null}
           <EnrollmentForm
             plan={dialog.plan}
             state={analysisState}
@@ -1539,7 +1565,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                 dialog.plan.progression === "skills"
                   ? buildSchedule([e], {}, state.personalPlans)[0]
                   : undefined;
-              setWeek(monday(firstLesson?.date ?? start));
+              setWeek(getWeekStart(firstLesson?.date ?? start, weekStartsOn));
               setPlanWorkspace("calendar");
               setDialog(null);
               navigate("plan");
@@ -1549,6 +1575,38 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                   : "Your plan has a place in the calendar.",
               );
             }}
+          />
+        </Modal>
+      ) : null}
+      {dialog?.kind === "continue" ? (
+        <Modal title="Pick up where you are." subtitle={dialog.plan.title} onClose={() => setDialog(null)} wide>
+          <PlanContinuationForm
+            plan={dialog.plan}
+            state={state}
+            enrollment={dialog.enrollment}
+            onCancel={() => setDialog(null)}
+            onSave={(nextState) => {
+              const enrollment = dialog.enrollment
+                ? nextState.enrollments.find(item => item.id === dialog.enrollment!.id)
+                : nextState.enrollments.at(-1);
+              if (!enrollment?.continueFrom) return;
+              update(current => ({ ...current, enrollments: nextState.enrollments, overrides: nextState.overrides }));
+              setWeek(getWeekStart(enrollment.continueFrom.date, weekStartsOn));
+              setPlanWorkspace("calendar");
+              navigate("plan");
+              setDialog({ kind: "review-health", enrollment });
+              setNotice("Your next workout is scheduled. Earlier sessions stay unconfirmed until reviewed.");
+            }}
+          />
+        </Modal>
+      ) : null}
+      {dialog?.kind === "review-health" ? (
+        <Modal title="Review your earlier training." subtitle="Check possible Health matches before confirming completion." onClose={() => setDialog(null)} wide>
+          <PriorHealthReview
+            state={state}
+            schedule={schedule}
+            enrollment={state.enrollments.find(item => item.id === dialog.enrollment.id) ?? dialog.enrollment}
+            onChange={nextState => update(current => ({ ...current, insights: nextState.insights, overrides: nextState.overrides }))}
           />
         </Modal>
       ) : null}
@@ -1562,6 +1620,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
           <WeeklyDaysEditor
             schedule={schedule}
             enrollment={dialog.enrollment}
+            weekStartsOn={weekStartsOn}
             plan={dialog.plan}
             today={today}
             onSave={(changes) => {
@@ -1574,7 +1633,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                   };
                 return { ...s, overrides };
               });
-              if (changes[0]) setWeek(monday(changes[0].to));
+              if (changes[0]) setWeek(getWeekStart(changes[0].to, weekStartsOn));
               setDialog(null);
               setNotice(
                 `Updated ${changes.length} ${changes.length === 1 ? "session" : "sessions"}. Your calendar, your way.`,
@@ -1739,8 +1798,12 @@ function WeekCalendar({
   onChange,
   onSession,
   expanded = false,
+  weekStartsOn = 1,
+  onWeekStartChange,
 }: {
   week: string;
+  weekStartsOn?: 0 | 1;
+  onWeekStartChange?: (value: 0 | 1) => void;
   sessions: ScheduledSession[];
   onChange: (d: string) => void;
   onSession: (s: ScheduledSession) => void;
@@ -1752,10 +1815,15 @@ function WeekCalendar({
         <strong>
           {prettyDate(week)} — {prettyDate(addDays(week, 6))}
         </strong>
+        {onWeekStartChange ? <label className="calendar-week-start">Week starts
+          <select aria-label="Week starts" value={weekStartsOn} onChange={event => onWeekStartChange(Number(event.target.value) === 0 ? 0 : 1)}>
+            <option value={0}>Sunday</option><option value={1}>Monday</option>
+          </select>
+        </label> : null}
         <div>
           <button
             className="text-button"
-            onClick={() => onChange(monday(today))}
+            onClick={() => onChange(getWeekStart(today, weekStartsOn))}
           >
             This week
           </button>
@@ -1793,9 +1861,9 @@ function WeekCalendar({
                   ss.map((s) => (
                     <button
                       key={s.id}
-                      className={`calendar-session ${s.sport} ${s.status}`}
+                      className={`calendar-session ${s.sport} ${s.status}${s.beforeContinuation && s.status === "planned" ? " unconfirmed-history" : ""}`}
                       onClick={() => onSession(s)}
-                      aria-label={`${s.title}, ${prettyDate(date)}, ${s.status}`}
+                      aria-label={`${s.title}, ${prettyDate(date)}, ${s.beforeContinuation && s.status === "planned" ? "unconfirmed history" : s.status}`}
                     >
                       <SportIcon sport={s.sport} size={17} />
                       <span>
@@ -1809,6 +1877,8 @@ function WeekCalendar({
                       <small>
                         {s.status === "done"
                           ? "Done"
+                          : s.beforeContinuation && s.status === "planned"
+                            ? "Unconfirmed history"
                           : s.status === "skipped"
                             ? s.progression === "skills"
                               ? "Paused"
@@ -1998,7 +2068,7 @@ function Progress({
   const filtered = state.workouts.filter(
     (w) => sourceFilter === "all" || w.sourceName === sourceFilter,
   );
-  const series = weeklySeries(filtered, sport, 8, today);
+  const series = weeklySeries(filtered, sport, 8, today, state.profile.weekStartsOn ?? 1);
   const workouts = filtered
     .filter((w) => sport === "all" || w.sport === sport)
     .sort((a, b) => b.date.localeCompare(a.date));
@@ -2039,7 +2109,7 @@ function Progress({
       <section className="panel chart-panel">
         <SectionHeading
           title="The rhythm of your weeks"
-          subtitle="Weekly recorded minutes · weeks start Monday"
+          subtitle={`Weekly recorded minutes · weeks start ${state.profile.weekStartsOn === 0 ? "Sunday" : "Monday"}`}
         />
         <div
           className="bar-chart"
@@ -2380,13 +2450,15 @@ function LogForm({
 function DayPicker({
   days,
   onChange,
+  weekStartsOn = 1,
 }: {
   days: number[];
+  weekStartsOn?: 0 | 1;
   onChange: (days: number[]) => void;
 }) {
   return (
     <div className="day-picker" role="group" aria-label="Training days">
-      {[1, 2, 3, 4, 5, 6, 0].map((d) => (
+      {orderedWeekdays(weekStartsOn).map((d) => (
         <button
           key={d}
           type="button"
@@ -2574,6 +2646,7 @@ function EnrollmentForm({
             {skills ? "First lesson weekday" : "Days that work for you"}
           </legend>
           <DayPicker
+            weekStartsOn={state.profile.weekStartsOn ?? 1}
             days={days}
             onChange={
               skills
@@ -2710,6 +2783,7 @@ function SessionForm({
         </span>
       </div>
       {skills ? <SwimLessonContext /> : null}
+      {s.beforeContinuation && s.status === "planned" ? <p className="info-strip">This workout is before your continuation point. Its completion is unconfirmed; it is not a missed workout. Review an earlier Health activity or record its status yourself.</p> : null}
       <div className="session-guidance">
         <h3>
           {guideOnly
@@ -2862,6 +2936,7 @@ function ProfileForm({
           name: String(data.get("name")).trim(),
           weeklyBudgetMin: Number(data.get("budget")),
           daysAvailable: days,
+          weekStartsOn: Number(data.get("weekStartsOn")) === 0 ? 0 : 1,
         });
       }}
     >
@@ -2890,9 +2965,17 @@ function ProfileForm({
           totals count only session time.
         </small>
       </label>
+      <label>
+        Start of your week
+        <select name="weekStartsOn" defaultValue={state.profile.weekStartsOn ?? 1}>
+          <option value={0}>Sunday</option>
+          <option value={1}>Monday</option>
+        </select>
+        <small>Used for calendars, weekly totals and reviews. Your scheduled workout dates stay the same.</small>
+      </label>
       <fieldset>
         <legend>Days generally available</legend>
-        <DayPicker days={days} onChange={setDays} />
+        <DayPicker days={days} onChange={setDays} weekStartsOn={state.profile.weekStartsOn ?? 1} />
         <p className="tiny muted">
           A preference for your planning. Each programme’s training days are
           selected separately when you add it.

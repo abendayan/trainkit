@@ -1,9 +1,9 @@
 import type { ScheduledSession } from "../types";
 import { civilDay, dateString } from "./planner";
+import { getWeekStart } from "./week";
 
 const DAY = 86_400_000;
 const weekday = (stamp: number) => new Date(stamp).getUTCDay();
-const mondayStamp = (stamp: number) => stamp - ((weekday(stamp) + 6) % 7) * DAY;
 
 export interface DaySwapChange {
   id: string;
@@ -18,6 +18,7 @@ export interface DaySwapOptions {
   today: string;
   scope: "week" | "future";
   keepRaces: boolean;
+  weekStartsOn?: 0 | 1;
 }
 export interface DaySwapPreview {
   changes: DaySwapChange[];
@@ -34,7 +35,11 @@ function isRace(session: ScheduledSession) {
 }
 function adjacentRunPairs(sessions: ScheduledSession[]) {
   const runs = sessions
-    .filter((s) => s.sport === "run" && s.status !== "skipped")
+    .filter((s) =>
+      s.sport === "run" &&
+      s.status !== "skipped" &&
+      !(s.beforeContinuation && s.status === "planned"),
+    )
     .map((s) => ({ id: s.id, stamp: civilDay(s.date) }))
     .filter((s): s is { id: string; stamp: number } => s.stamp !== null)
     .sort((a, b) => a.stamp - b.stamp);
@@ -46,7 +51,7 @@ function adjacentRunPairs(sessions: ScheduledSession[]) {
   return pairs;
 }
 
-/** Swap the two calendar weekdays atomically within each Monday–Sunday week.
+/** Swap the two calendar weekdays atomically within each selected calendar week.
  * Existing date overrides are the starting point. Applying the returned dates
  * to the same IDs preserves durations, statuses, source guidance and backups.
  */
@@ -74,14 +79,17 @@ export function previewWeekdaySwap(
     result.warnings.push("Choose a valid apply-from date.");
     return result;
   }
+  const weekStartsOn = options.weekStartsOn ?? 1;
+  const weekStamp = (stamp: number) =>
+    Date.parse(`${getWeekStart(dateString(stamp), weekStartsOn)}T00:00:00Z`);
   const cutoff = Math.max(from, now),
-    firstWeek = mondayStamp(cutoff);
+    firstWeek = weekStamp(cutoff);
   const own = schedule.filter((s) => s.enrollmentId === enrollmentId);
   const weeks = new Map<number, ScheduledSession[]>();
   for (const session of own) {
     const stamp = civilDay(session.date);
     if (stamp === null || ![fromDay, toDay].includes(weekday(stamp))) continue;
-    const week = mondayStamp(stamp);
+    const week = weekStamp(stamp);
     if (week < firstWeek || (scope === "week" && week !== firstWeek)) continue;
     const group = weeks.get(week) ?? [];
     group.push(session);
@@ -89,7 +97,10 @@ export function previewWeekdaySwap(
   }
   for (const [week, group] of weeks) {
     const eligible = group.filter(
-      (s) => s.status === "planned" && civilDay(s.date)! >= cutoff,
+      (s) =>
+        s.status === "planned" &&
+        !s.beforeContinuation &&
+        civilDay(s.date)! >= cutoff,
     );
     if (!eligible.length) continue;
     const changes = eligible.map((s) => {
@@ -99,13 +110,18 @@ export function previewWeekdaySwap(
         id: s.id,
         title: s.title,
         from: s.date,
-        to: dateString(week + ((targetDay + 6) % 7) * DAY),
+        to: dateString(week + ((targetDay - weekStartsOn + 7) % 7) * DAY),
       };
     });
     // Keep both sides unchanged if a swap would move into history, a completed
     // session or a race date. Do not silently stack the other side on that day.
     if (
-      group.some((s) => s.status !== "planned" || (keepRaces && isRace(s))) ||
+      group.some(
+        (s) =>
+          s.beforeContinuation ||
+          s.status !== "planned" ||
+          (keepRaces && isRace(s)),
+      ) ||
       changes.some((c) => civilDay(c.to) === null || civilDay(c.to)! < cutoff)
     ) {
       result.skippedWeeks.push(dateString(week));
@@ -129,7 +145,11 @@ export function previewWeekdaySwap(
   }
   const otherDates = new Set(
     schedule
-      .filter((s) => s.enrollmentId !== enrollmentId && s.status !== "skipped")
+      .filter((s) =>
+        s.enrollmentId !== enrollmentId &&
+        s.status !== "skipped" &&
+        !(s.beforeContinuation && s.status === "planned"),
+      )
       .map((s) => s.date),
   );
   const overlap = new Set(

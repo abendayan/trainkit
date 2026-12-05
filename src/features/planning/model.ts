@@ -8,6 +8,7 @@ import type {
 } from "../../types";
 import { civilDay, dateString } from "../../lib/planner";
 import { plans } from "../../data/plans";
+import { getWeekStart } from "../../lib/week";
 
 const DAY = 86400000;
 export const weekdays = [
@@ -88,10 +89,7 @@ export type AdaptationAction =
   | "recovery";
 export const addCivilDays = (day: string, n: number) =>
   dateString(civilDay(day)! + n * DAY);
-export function weekStart(day: string) {
-  const stamp = civilDay(day)!;
-  return dateString(stamp - ((new Date(stamp).getUTCDay() + 6) % 7) * DAY);
-}
+export const weekStart = getWeekStart;
 export function defaultPlanning(state: AppState): PlanningState {
   return {
     days: weekdays.map((_, i) => ({
@@ -292,7 +290,9 @@ export function conflicts(
   unknown: number;
   sessions: ScheduledSession[];
 }[] {
-  const active = schedule.filter((s) => s.status === "planned");
+  const active = schedule.filter(
+    (s) => s.status === "planned" && !s.beforeContinuation,
+  );
   return Array.from({ length: 7 }, (_, i) => {
     const date = addCivilDays(start, i),
       day = new Date(civilDay(date)!).getUTCDay(),
@@ -410,6 +410,7 @@ export function conflicts(
 }
 function protectedSession(state: AppState, s: ScheduledSession): boolean {
   if (
+    s.beforeContinuation ||
     s.progression === "skills" ||
     s.status !== "planned" ||
     state.overrides[s.id]?.status === "done"
@@ -437,6 +438,7 @@ export function makeProposal(
   selectedId?: string,
   today?: string,
 ): Proposal {
+  week = weekStart(week, state.profile.weekStartsOn ?? 1);
   const end = addCivilDays(week, 6),
     candidates = schedule.filter(
       (s) =>
@@ -455,6 +457,7 @@ export function makeProposal(
       .filter(
         (s) =>
           s.status === "planned" &&
+          !s.beforeContinuation &&
           s.date >= week &&
           s.date <= end &&
           !candidates.some((c) => c.id === s.id),
@@ -493,6 +496,7 @@ export function makeProposal(
       schedule.some(
         (s) =>
           s.status === "planned" &&
+          !s.beforeContinuation &&
           s.date >= week &&
           s.date <= end &&
           s.durationMin === undefined,
@@ -691,6 +695,7 @@ export function alternativeOptions(
 }[] {
   if (
     session.status !== "planned" ||
+    session.beforeContinuation ||
     session.progression === "skills" ||
     unsafeTitle(session.title)
   )
@@ -781,7 +786,7 @@ export function makeAlternativeProposal(
       "Choose a complete source workout that fits the available time including overhead.",
     );
   return {
-    week: weekStart(s.date),
+    week: weekStart(s.date, state.profile.weekStartsOn ?? 1),
     reason: `${totalMinutes}-minute window: explicit source workout substitution`,
     patches: [],
     alternativePatches: [

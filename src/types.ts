@@ -82,6 +82,7 @@ export interface Enrollment {
   startDate: string;
   trainingDays: number[];
   createdAt: string;
+  continueFrom?: { templateId: string; date: string };
 }
 export interface SessionOverride {
   date?: string;
@@ -89,6 +90,7 @@ export interface SessionOverride {
   durationMin?: number;
 }
 export interface ScheduledSession extends PlanTemplate {
+  beforeContinuation?: boolean;
   substitutionSource?: { planId: string; templateId: string };
   progression?: "skills";
   enrollmentId: string;
@@ -102,6 +104,7 @@ export interface Profile {
   name: string;
   weeklyBudgetMin: number;
   daysAvailable: number[];
+  weekStartsOn?: 0 | 1;
 }
 export interface CheckIn {
   date: string;

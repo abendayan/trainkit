@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import type { AppState, ScheduledSession, Sport } from "../../types";
-import { dateKey, addDays, monday } from "../../lib/demo";
+import { dateKey, addDays } from "../../lib/demo";
+import { getWeekStart } from "../../lib/week";
 import { civilDay } from "../../lib/planner";
 import { SourceLink, sportNames } from "../../components/Primitives";
 import {
@@ -1022,7 +1023,9 @@ export function WeeklyReview({
   athlete?: AthleteState;
   onSave: (a: AthleteState) => void;
 }) {
-  const [week, setWeek] = useState(monday(today()));
+  const weekStartsOn = state.profile.weekStartsOn ?? 1;
+  const [selectedDay, setWeek] = useState(today());
+  const week = getWeekStart(selectedDay, weekStartsOn);
   const r = weeklyReview(state, week);
   return (
     <div>
@@ -1036,7 +1039,7 @@ export function WeeklyReview({
           value={week}
           onChange={(e) => {
             if (civilDay(e.target.value) !== null)
-              setWeek(monday(e.target.value));
+              setWeek(getWeekStart(e.target.value, weekStartsOn));
           }}
         />
       </label>

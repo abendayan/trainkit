@@ -4820,3 +4820,11 @@ a {
 .skill-status-picker {
   grid-template-columns: 1fr;
 }
+
+/* Plan continuation history remains visible without becoming a new obligation. */
+.plan-continuation-actions { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; }
+.plan-continuation-actions p { flex-basis: 100%; }
+.calendar-session.unconfirmed-history { opacity: .7; border-style: dashed; }
+.calendar-session.unconfirmed-history small { white-space: normal; }
+.calendar-week-start { display: flex; align-items: center; gap: .4rem; font-size: .75rem; }
+.calendar-week-start select { min-height: 40px; width: auto; padding: .35rem .5rem; }

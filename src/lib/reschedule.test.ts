@@ -58,6 +58,35 @@ describe("weekday and recovery-day changes", () => {
       ["sun", "2027-03-08"],
     ]);
   });
+  it("pairs Sunday with the following Monday for Sunday weeks without crossing bounds", () => {
+    const preview = previewWeekdaySwap([
+      session("previous", "2027-03-08"),
+      session("sun", "2027-03-14"),
+      session("mon", "2027-03-15"),
+      session("next", "2027-03-21"),
+    ], "enrolled", {
+      ...options, fromDay: 0, toDay: 1, weekStartsOn: 0,
+      today: "2027-03-14", effectiveFrom: "2027-03-14", scope: "week",
+    });
+    expect(preview.changes.map((c) => [c.id, c.to])).toEqual([
+      ["sun", "2027-03-15"], ["mon", "2027-03-14"],
+    ]);
+    expect(preview.skippedWeeks).toEqual([]);
+  });
+  it("protects both sides of Sunday-week swaps with a completed or elapsed Sunday", () => {
+    for (const held of [{ status: "done" as const }, {}]) {
+      const elapsed = !Object.keys(held).length;
+      const preview = previewWeekdaySwap([
+        session("sun", "2027-03-14", held), session("mon", "2027-03-15"),
+      ], "enrolled", {
+        ...options, fromDay: 0, toDay: 1, weekStartsOn: 0,
+        today: elapsed ? "2027-03-15" : "2027-03-14",
+        effectiveFrom: "2027-03-14", scope: "week",
+      });
+      expect(preview.changes).toEqual([]);
+      expect(preview.skippedWeeks).toEqual(["2027-03-14"]);
+    }
+  });
   it("supports just this week and applies existing manual date changes", () => {
     const schedule = [
       session("manual-move", "2027-03-09"),
@@ -125,6 +154,14 @@ describe("weekday and recovery-day changes", () => {
         options,
       ).changes,
     ).toHaveLength(1);
+  });
+  it("does not rearrange unverified sessions before a continuation point", () => {
+    const preview = previewWeekdaySwap([
+      session("earlier", "2027-03-08", { beforeContinuation: true }),
+      session("current", "2027-03-09"),
+    ], "enrolled", options);
+    expect(preview.changes).toEqual([]);
+    expect(preview.skippedWeeks).toEqual(["2027-03-08"]);
   });
   it("does not freeze workouts that mention race preparation or goal pace", () => {
     for (const workout of [

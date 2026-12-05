@@ -1,4 +1,6 @@
 import type { Sport, WeeklyPoint, Workout } from "../types";
+import { getWeekStart } from "./week";
+import { civilDay, dateString } from "./planner";
 
 const dateKey = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -8,28 +10,29 @@ export function weeklySeries(
   sport: Sport | "all",
   weeks = 12,
   now = new Date().toISOString(),
+  weekStartsOn: 0 | 1 = 1,
 ): WeeklyPoint[] {
-  const end = /^\d{4}-\d{2}-\d{2}$/.test(now)
-    ? new Date(`${now}T12:00:00`)
-    : new Date(now);
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(now);
+  const end = new Date(now);
   if (!Number.isFinite(end.getTime())) return [];
-  end.setHours(0, 0, 0, 0);
-  end.setDate(end.getDate() - ((end.getDay() + 6) % 7));
+  const start = civilDay(
+    getWeekStart(dateOnly ? now : dateKey(end), weekStartsOn),
+  );
+  if (start === null) return [];
   const count = Math.max(
     1,
     Math.min(520, Math.floor(Number.isFinite(weeks) ? weeks : 12)),
   );
-  const points = Array.from({ length: count }, (_, i) => {
-    const day = new Date(end);
-    day.setDate(day.getDate() - (count - i - 1) * 7);
-    return { week: dateKey(day), minutes: 0, distanceKm: 0, sessions: 0 };
-  });
+  const points = Array.from({ length: count }, (_, i) => ({
+    week: dateString(start - (count - i - 1) * 7 * 86_400_000),
+    minutes: 0,
+    distanceKm: 0,
+    sessions: 0,
+  }));
   for (const workout of workouts) {
     if (sport !== "all" && workout.sport !== sport) continue;
-    const date = new Date(`${workout.date}T12:00:00`);
-    if (!Number.isFinite(date.getTime())) continue;
-    date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
-    const point = points.find((p) => p.week === dateKey(date));
+    const week = getWeekStart(workout.date, weekStartsOn);
+    const point = points.find((p) => p.week === week);
     if (!point) continue;
     point.sessions++;
     point.minutes += workout.durationMin;

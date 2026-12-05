@@ -14,6 +14,7 @@ export function initialState(): AppState {
       name: "",
       weeklyBudgetMin: 300,
       daysAvailable: [1, 2, 3, 4, 5, 6, 0],
+      weekStartsOn: 1,
     },
     enrollments: [],
     overrides: {},
@@ -92,7 +93,8 @@ function validate(v: unknown): v is AppState {
     !obj(v.profile) ||
     !str(v.profile.name, 300) ||
     !finite(v.profile.weeklyBudgetMin, 0, 10080) ||
-    !days(v.profile.daysAvailable)
+    !days(v.profile.daysAvailable) ||
+    !optional(v.profile.weekStartsOn, (x) => x === 0 || x === 1)
   )
     return false;
   if (
@@ -162,7 +164,8 @@ function validate(v: unknown): v is AppState {
         !!e.planId &&
         day(e.startDate) &&
         days(e.trainingDays) &&
-        timestamp(e.createdAt),
+        timestamp(e.createdAt) &&
+        optional(e.continueFrom, (x) => obj(x) && str(x.templateId, 200) && !!x.templateId && day(x.date)),
     )
   )
     return false;

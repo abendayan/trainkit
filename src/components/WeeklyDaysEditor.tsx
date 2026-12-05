@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 import type { Enrollment, PlanDefinition, ScheduledSession } from "../types";
-import { addDays, monday } from "../lib/demo";
+import { addDays } from "../lib/demo";
+import { getWeekStart, orderedWeekdays } from "../lib/week";
 import { previewWeekdaySwap } from "../lib/reschedule";
 
-const days = [1, 2, 3, 4, 5, 6, 0];
 const names = [
   "Sunday",
   "Monday",
@@ -27,33 +27,41 @@ export default function WeeklyDaysEditor({
   enrollment,
   plan,
   today,
+  weekStartsOn = 1,
   onSave,
 }: {
   schedule: ScheduledSession[];
   enrollment: Enrollment;
   plan: PlanDefinition;
   today: string;
+  weekStartsOn?: 0 | 1;
   onSave: (changes: Move[]) => void;
 }) {
+  const days = orderedWeekdays(weekStartsOn);
+  const weekStart = (day: string) => getWeekStart(day, weekStartsOn);
   const firstEligible =
     today > enrollment.startDate ? today : enrollment.startDate;
   const upcoming = schedule
-    .filter((s) => s.enrollmentId === enrollment.id && s.date >= firstEligible)
+    .filter((s) =>
+      s.enrollmentId === enrollment.id &&
+      s.date >= firstEligible &&
+      !(s.beforeContinuation && s.status === "planned"),
+    )
     .sort((a, b) => a.date.localeCompare(b.date));
-  const nextMonday =
-    monday(firstEligible) === firstEligible
+  const nextWeek =
+    weekStart(firstEligible) === firstEligible
       ? firstEligible
-      : addDays(monday(firstEligible), 7);
+      : addDays(weekStart(firstEligible), 7);
   const sampleSession =
-    upcoming.find((s) => s.date >= nextMonday) ?? upcoming[0];
-  const sampleMonday = sampleSession
-    ? monday(sampleSession.date)
-    : monday(firstEligible);
-  const sampleEnd = addDays(sampleMonday, 6);
+    upcoming.find((s) => s.date >= nextWeek) ?? upcoming[0];
+  const sampleWeek = sampleSession
+    ? weekStart(sampleSession.date)
+    : weekStart(firstEligible);
+  const sampleEnd = addDays(sampleWeek, 6);
   const sample = schedule.filter(
     (s) =>
       s.enrollmentId === enrollment.id &&
-      s.date >= sampleMonday &&
+      s.date >= sampleWeek &&
       s.date <= sampleEnd,
   );
   const occupied = new Set(sample.map((s) => dayOf(s.date)));
@@ -78,6 +86,7 @@ export default function WeeklyDaysEditor({
         today,
         scope,
         keepRaces,
+        weekStartsOn,
       }),
     [
       schedule,
@@ -88,9 +97,10 @@ export default function WeeklyDaysEditor({
       today,
       scope,
       keepRaces,
+      weekStartsOn,
     ],
   );
-  const selectedWeek = monday(effectiveFrom || today);
+  const selectedWeek = weekStart(effectiveFrom || today);
   const weekChanges = preview.changes.filter(
     (change) =>
       change.from >= selectedWeek && change.from <= addDays(selectedWeek, 6),
@@ -102,7 +112,7 @@ export default function WeeklyDaysEditor({
       s.date <= addDays(selectedWeek, 6),
   );
   const summary = (day: number, after: boolean) => {
-    const date = addDays(selectedWeek, (day + 6) % 7);
+    const date = addDays(selectedWeek, (day - weekStartsOn + 7) % 7);
     const titles = weekSessions
       .filter(
         (s) =>
@@ -156,7 +166,7 @@ export default function WeeklyDaysEditor({
           <p className="muted">
             {freeDay === undefined
               ? "No recovery day was found in an upcoming scheduled week. Choose any two days to swap."
-              : `In the week of ${displayDate(sampleMonday)}, ${names[freeDay]} has no planned session in this plan.`}
+              : `In the week of ${displayDate(sampleWeek)}, ${names[freeDay]} has no planned session in this plan.`}
           </p>
         )}
       </fieldset>

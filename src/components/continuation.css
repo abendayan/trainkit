@@ -1,0 +1,24 @@
+.continuation-form, .prior-health-review { min-width: 0; }
+.continuation-form select, .prior-health-review select { max-width: 100%; }
+.continuation-week-navigation { display: flex; align-items: end; gap: 12px; }
+.continuation-week-navigation label { flex: 1; min-width: 0; }
+.continuation-week-navigation .button { min-height: 44px; }
+.continuation-prescription, .continuation-preview, .prior-health-row { padding: 16px; border: 1px solid var(--line); border-radius: 8px; }
+.continuation-prescription h3, .continuation-preview h3, .prior-health-row h3 { margin-top: 0; }
+.continuation-prescription .workout-prescription, .prior-health-row .workout-prescription { white-space: pre-wrap; }
+.continuation-calendar { padding-left: 20px; margin-bottom: 0; }
+.continuation-calendar li { padding: 8px 0; }
+.continuation-calendar li > * { display: block; }
+.prior-health-list { display: grid; gap: 16px; }
+.prior-health-row { display: grid; gap: 12px; min-width: 0; }
+.prior-health-row p { margin: 0; }
+.prior-health-actions, .prior-health-pagination { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.prior-health-activity { padding: 12px; background: var(--paper, #f6f8f2); border-radius: 6px; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .continuation-week-navigation { flex-wrap: wrap; }
+  .continuation-week-navigation label { min-width: 100%; order: -1; }
+  .continuation-week-navigation .button { flex: 1; }
+  .continuation-form .day-picker { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .continuation-form .day-picker button { min-width: 44px; }
+  .prior-health-actions .button { width: 100%; }
+}

@@ -39,6 +39,7 @@ export function exportCalendar(
     weeklyReview?: boolean;
     reviewWeek?: string;
     strength?: StrengthBooking[];
+    weekStartsOn?: 0 | 1;
   } = {},
 ): string {
   const lines = [
@@ -48,7 +49,9 @@ export function exportCalendar(
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
   ];
-  for (const s of schedule.filter((s) => s.status === "planned")) {
+  for (const s of schedule.filter(
+    (s) => s.status === "planned" && !s.beforeContinuation,
+  )) {
     lines.push(
       "BEGIN:VEVENT",
       `UID:${escapeText(s.id)}@trainkit.local`,
@@ -125,12 +128,14 @@ export function exportCalendar(
     const weeks = [
       ...new Set([
         ...schedule
-          .filter((s) => s.status === "planned")
-          .map((s) => weekStart(s.date)),
+          .filter((s) => s.status === "planned" && !s.beforeContinuation)
+          .map((s) => weekStart(s.date, options.weekStartsOn)),
         ...(options.strength ?? [])
           .filter((s) => s.status === "planned")
-          .map((s) => weekStart(s.date)),
-        ...(options.reviewWeek ? [weekStart(options.reviewWeek)] : []),
+          .map((s) => weekStart(s.date, options.weekStartsOn)),
+        ...(options.reviewWeek
+          ? [weekStart(options.reviewWeek, options.weekStartsOn)]
+          : []),
       ]),
     ];
     for (const week of weeks) {
@@ -144,7 +149,7 @@ export function exportCalendar(
         `DTSTART:${compact(addCivilDays(week, 6))}T180000`,
         "DURATION:PT15M",
         "SUMMARY:Trainkit weekly review",
-        "DESCRIPTION:Review your completed training and next week. Trainkit suggests Sunday 18:00 local for 15 minutes; edit this calendar event to suit you.",
+        `DESCRIPTION:Review your completed training and next week. Trainkit suggests ${options.weekStartsOn === 0 ? "Saturday" : "Sunday"} 18:00 local for 15 minutes; edit this calendar event to suit you.`,
         "BEGIN:VALARM",
         "TRIGGER:-PT30M",
         "ACTION:DISPLAY",

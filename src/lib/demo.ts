@@ -2,6 +2,7 @@ import type { AppState, Sport, Workout } from "../types";
 import { initialState } from "./storage";
 import { plans } from "../data/plans";
 import { createEnrollment } from "./planner";
+import { getWeekStart } from "./week";
 export const dateKey = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 export function addDays(day: string, amount: number) {
@@ -10,8 +11,7 @@ export function addDays(day: string, amount: number) {
   return dateKey(d);
 }
 export function monday(day: string) {
-  const d = new Date(`${day}T12:00:00`);
-  return addDays(day, -((d.getDay() + 6) % 7));
+  return getWeekStart(day);
 }
 export function demoState(): AppState {
   const s = initialState();

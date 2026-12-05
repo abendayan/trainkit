@@ -186,5 +186,8 @@ describe("reviewed native training event payloads", () => {
         (e) => e.id === "stable-enrollment:known",
       )?.id,
     ).toBe(events[0].id);
+    state.enrollments[0].continueFrom = { templateId: "unknown", date: "2027-03-17" };
+    expect(plannedCalendarEvents(state, "2027-03-15", "2027-03-21").map(item => item.id))
+      .toEqual(["stable-enrollment:unknown"]);
   });
 });
