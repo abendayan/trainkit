@@ -84,6 +84,8 @@ Physical-device sign-in, real Health delivery and background scheduling remain u
 - [x] Local HTTP responses send a final TCP message and await peer closure, with bounded request lifetimes. Added native opening/error/retry UI, a render acknowledgement, navigation/process-failure handling and a launch timeout. No storage is deleted, no remote content replaces the bundled interface, and account verification stays in place.
 - [x] Installed the Release-configured development-signed fix on the connected iPhone. The account holder confirmed **“Yes, it opens now”** after the corrected path handling was installed. The earlier fallback-only build showed the visible error rather than white, separating recovery UI from the underlying path fix.
 - [x] Real TCP regression executable covers an aliased root, rejection of a symlink escape, concurrent exact-byte HTML/large-asset transfers, HEAD, 404 and a slow reader that receives complete bytes before EOF. JavaScript suite: 301 tests across 44 files.
-- [ ] Final signed archive/build-4 upload, Apple processing and internal TestFlight association verified.
+- [x] Final archive `/tmp/trainkit-release/Trainkit-build4.xcarchive` is version `0.1.0` (`4`); its bundled HTML matches the prepared interface. Installed and launched this archive on the connected iPhone after the user-confirmed fix.
+- [x] Build 4 uploaded successfully; `/tmp/trainkit-ios-build4-upload.log` reports `Uploaded Trainkit` and `EXPORT SUCCEEDED`. Existing native identity, private-storage and Health journal regression executables pass.
+- [ ] Apple processing/compliance and internal TestFlight association verified for build 4.
 
 The device launch confirmation does not establish successful sign-in or HealthKit sync/background delivery; those separate checks above remain open.

@@ -121,6 +121,13 @@ export function createHealthHandler(store, authenticate = verifyAppSession) {
       }
       throw new HealthError(503,'Health sync is busy. Retry the same saved batch.');
     } catch (error) {
+      // Operational diagnostics only: never log a token, account, sample, UUID,
+      // request body, storage path or an upstream error message/stack.
+      console.warn('health_request_rejected', {
+        status: error instanceof AppAuthError || error instanceof HealthError ? error.status : 502,
+        category: error instanceof Error ? error.name : 'UnknownError',
+        ...(error instanceof HealthError ? { reason: error.message } : {}),
+      });
       if (error instanceof AppAuthError || error instanceof HealthError) return json(error.status,{ error: error.message });
       return json(502,{ error: 'Private health sync is temporarily unavailable. Retry the same saved batch.' });
     }
