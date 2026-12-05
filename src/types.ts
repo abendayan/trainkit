@@ -13,6 +13,10 @@ export interface Workout {
   durationMin: number;
   distanceKm?: number;
   avgHeartRate?: number;
+  avgPowerWatts?: number;
+  elevationM?: number;
+  swimStrokeCount?: number;
+  poolLengthM?: number;
   rpe?: number;
   intent: Intent;
   source: "manual" | "apple-health" | "demo";

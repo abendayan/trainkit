@@ -98,3 +98,25 @@ Physical-device sign-in, real Health delivery and background scheduling remain u
 - [x] Subsequent physical-device journal checks showed acknowledgements advancing through the initial history. The final check had no pending batch and persisted checkpoints for workouts, sleep, resting heart rate and SDNN. Diagnostic copies were deleted immediately after reporting counts/checkpoint types only; no Health values are retained in this repository.
 
 This establishes a real authenticated upload to the production backend and native checkpoint advancement. It does not establish sign-out/account-switch behavior, deletion propagation, system-scheduled background delivery, or that the full snapshot has appeared in the web interface; those checks remain separate. Snapshot downloads correctly reject a revision that changes during an active upload rather than applying mixed pages.
+
+## Build 5 — mobile UX and Health history
+
+### Prepared locally
+
+- [x] Four main mobile tabs; persistent settings entry; workout-first Today and day agenda with complete workout labels.
+- [x] Chart-first Progress with consistent sport filtering; focused availability, adjustments, toolkit and connection screens.
+- [x] Short activity entry, discard protection, valid continuation defaults and hours/minutes preferences.
+- [x] One-step scheduled-activity recording preserves partial completion, existing matches and instructor-reviewed skill progression.
+- [x] Combined JavaScript tests: 331 across 47 files; production build, Release Simulator build, Health journal/scan and bundle-server regressions pass.
+- [x] 320 px and 393 px layout and core interactions verified with isolated synthetic records; no page overflow. Discard protection, saving, partial recording, filtering and focused planning/toolkit screens exercised.
+- [ ] Signed archive and uploaded version `0.1.0` (`5`) verified.
+
+### Credentials or legal confirmation
+
+- [x] User signed into App Store Connect and explicitly authorized combining the concurrent HealthKit fixes in this beta on 5 December 2026.
+- [ ] Build 5 export-compliance response affirmed by the account holder if Apple requests it.
+
+### Post-upload verification
+
+- [ ] Apple processing completed; existing Trainkit Internal group associated.
+- [ ] Physical TestFlight install and account/Health/Calendar smoke tests complete.

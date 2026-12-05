@@ -62,6 +62,66 @@ enum HealthSyncJournalChecks {
         restored.connection = nil // Sign-out drops all account-scoped consent and data.
         let signedOut = try JSONDecoder().decode(HealthSyncJournal.self, from: JSONEncoder().encode(restored))
         precondition(signedOut.connection == nil && signedOut.deviceId == journal.deviceId)
+        // Decode the schema written by build 4: optional new fields must not
+        // make an existing account lose its consent, pending batch or anchors.
+        var legacyObject = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
+        var legacyConnection = legacyObject["connection"] as! [String: Any]
+        for key in ["scan", "historyImportComplete", "workoutMetricsEnabled", "workoutHistoryStart", "needsWorkoutBackfill"] { legacyConnection.removeValue(forKey: key) }
+        legacyObject["connection"] = legacyConnection
+        let legacy = try JSONDecoder().decode(HealthSyncJournal.self, from: JSONSerialization.data(withJSONObject: legacyObject))
+        precondition(legacy.connection?.pending?.batchId == batch.batchId)
+        precondition(legacy.connection?.workoutMetricsEnabled == nil)
+
+        var scan = HealthSyncScan(types: ["workout", "sleep", "resting", "hrv"])
+        precondition(scan.nextType() == "workout")
+        scan.acknowledge(type: "workout", exhausted: false)
+        // Save/reload between every tiny slice: later types cannot starve.
+        scan = try JSONDecoder().decode(HealthSyncScan.self, from: JSONEncoder().encode(scan))
+        precondition(scan.nextType() == "sleep")
+        scan.acknowledge(type: "sleep", exhausted: true)
+        precondition(scan.nextType() == "resting")
+        scan.acknowledge(type: "resting", exhausted: true)
+        precondition(scan.nextType() == "hrv")
+        scan.acknowledge(type: "hrv", exhausted: true)
+        precondition(!scan.isComplete && scan.nextType() == "workout")
+        scan.acknowledge(type: "workout", exhausted: true)
+        precondition(scan.isComplete && scan.nextType() == nil)
+        scan.reopen(type: "workout")
+        precondition(!scan.isComplete && scan.nextType() == "workout")
+
+        // Short/deletion-only/skipped pages exhaust only after the server ack.
+        var importing = legacy.connection!
+        importing.scan = HealthSyncScan(types: [batch.sampleType])
+        importing.historyImportComplete = false
+        do { try importing.acknowledge(HealthSyncAcknowledgement(accepted: false, batchId: batch.batchId, sequence: batch.sequence), at: acknowledgedAt); preconditionFailure() }
+        catch HealthSyncJournalError.invalidAcknowledgement {}
+        precondition(importing.scan?.isComplete == false && importing.historyImportComplete == false)
+        try importing.acknowledge(accepted, at: acknowledgedAt)
+        precondition(importing.scan?.isComplete == true && importing.historyImportComplete == true)
+        importing.stop()
+        precondition(importing.scan == nil && importing.historyImportComplete == false)
+
+        // A permission upgrade never changes an old pending batch. Replay it
+        // first, then remove only the workout anchor to backfill new statistics.
+        var upgrading = legacy.connection!
+        upgrading.checkpoints["HKWorkoutTypeIdentifier"] = HealthSyncCheckpoint(anchor: firstAnchor)
+        upgrading.scan = HealthSyncScan(types: ["HKWorkoutTypeIdentifier", batch.sampleType])
+        upgrading.needsWorkoutBackfill = true
+        try upgrading.acknowledge(accepted, at: acknowledgedAt)
+        precondition(upgrading.checkpoints["HKWorkoutTypeIdentifier"] == nil)
+        precondition(upgrading.checkpoints[batch.sampleType]?.anchor == nextAnchor)
+        precondition(upgrading.historyImportComplete == false && upgrading.needsWorkoutBackfill == false)
+
+        var budget = HealthSyncBudget()
+        let clock = Date(timeIntervalSince1970: 0)
+        precondition(!budget.shouldCancel(isForeground: true, at: clock))
+        precondition(!budget.shouldCancel(isForeground: true, at: clock.addingTimeInterval(3600)))
+        precondition(!budget.shouldCancel(isForeground: false, at: clock.addingTimeInterval(3601)))
+        precondition(!budget.shouldCancel(isForeground: false, at: clock.addingTimeInterval(3620)))
+        precondition(budget.shouldCancel(isForeground: false, at: clock.addingTimeInterval(3621)))
+        precondition(!budget.shouldCancel(isForeground: true, at: clock.addingTimeInterval(3622)))
+        precondition(!budget.shouldCancel(isForeground: false, at: clock.addingTimeInterval(3700)))
+
         print("Health sync journal checks passed: durable replay, strict acknowledgement, account clearing and revocation.")
     }
 }

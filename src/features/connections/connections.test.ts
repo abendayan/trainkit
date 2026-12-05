@@ -75,6 +75,37 @@ describe("native normalization", () => {
     });
     expect(parseBackup(JSON.stringify(next))).toEqual(next);
   });
+  it("normalizes workout measurements and retains them when a refresh cannot read them", () => {
+    const first = mergeNativeHealth(initialState(), result([
+      sample({ avgHeartRate: 145, avgPowerWatts: 240, elevationM: 0 }),
+      sample({ id: "bike", sport: "bike", avgPowerWatts: 210, elevationM: 350 }),
+      sample({ id: "swim", sport: "swim", swimStrokeCount: 900, poolLengthM: 25 }),
+    ]));
+    first.workouts[0].notes = "Keep this note";
+    first.workouts[0].rpe = 3;
+    const next = mergeNativeHealth(first, result([sample({ avgHeartRate: 150 })]));
+    expect(next.workouts.find(workout => workout.id === "healthkit-unique")).toMatchObject({avgHeartRate:150,avgPowerWatts:240,elevationM:0,notes:"Keep this note",rpe:3});
+    expect(next.workouts.find(workout => workout.sport === "bike")).toMatchObject({avgPowerWatts:210,elevationM:350});
+    expect(next.workouts.find(workout => workout.sport === "swim")).toMatchObject({swimStrokeCount:900,poolLengthM:25});
+    expect(parseBackup(JSON.stringify(next))).toEqual(next);
+    for (const invalid of [
+      {avgPowerWatts:3001}, {elevationM:-1}, {swimStrokeCount:4},
+      {sport:"swim",swimStrokeCount:1.5}, {sport:"swim",poolLengthM:0},
+    ]) expect(() => parseBackup(JSON.stringify({...next,workouts:[{...next.workouts[0],...invalid}]}))).toThrow();
+  });
+  it("rejects malformed optional workout measurements and fields on recovery samples", () => {
+    const invalid: Partial<NativeSample>[] = [
+      {avgHeartRate:NaN}, {avgHeartRate:251}, {avgPowerWatts:-1}, {elevationM:-1},
+      {swimStrokeCount:500}, {poolLengthM:25},
+      {sport:"swim",avgPowerWatts:200}, {sport:"swim",swimStrokeCount:2.5},
+      {type:"hrv",value:45,avgHeartRate:50},
+    ];
+    for (const fields of invalid) {
+      const data = normalizeNativeHealth(result([sample(fields)]));
+      expect(data.workouts).toEqual([]);
+      expect(data.recoveryMetrics).toEqual([]);
+    }
+  });
   it("unions sleep across midnight and overlapping stages by source, without adding awake gaps", () => {
     const recovery = normalizeNativeHealth(
       result([

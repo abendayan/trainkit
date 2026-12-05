@@ -110,3 +110,12 @@ Synthetic browser verification used a separate disposable local account scope: c
 Feature commit `d260bae129f062df3e0e7a96e694b749f50c5bab` deployed to Vercel production as `dpl_5fjL3zzxkxu1wiQj1LteGLxXTpRy` (`READY`). Public `https://trainkit.dev/` returns 200, its JavaScript includes the new continuation and week-start controls, and unsigned `/api/health` still returns 401 with `Cache-Control: no-store`.
 
 The final activity-source label correction is commit `096ee21371d3b326ee31b1edf3811074b138ecb5`, Vercel production deployment `dpl_GYHNuHDBuNY67LrgqcpLT6tuxEM9` (`READY`). The public asset `/assets/index-C_Os8F89.js` includes the corrected manual/demo labels. The 301-test suite passed again, and native build 3's signed archive matches the prepared HTML.
+
+## 5 December 2026 — mobile UX / build 5
+
+- Four main phone destinations, profile/settings access, compact Today, full-label mobile agenda and chart-first Progress. Sport selection also filters matching and measurement views.
+- Planning split into current week, availability, adjustments and calendar; toolkit uses dedicated sections and compact add forms. Connections precede optional file imports.
+- Browser QA at 320×740 and 393×852 uses an external temporary harness with a synthetic account scope and built-in demo only; no harness is included in the native/production entry point. Main screens have document width equal to viewport width.
+- Exercised activity save, keep-editing discard guard with value retained, partial scheduled recording without completion, equipment-type-specific fields, profile links and connection sections. Native Health/Calendar access and real-account sign-in were not simulated as passed.
+- Full combined suite: 331 tests, 47 files. TypeScript, production build, Release Simulator build and signed device archive succeed. Build 5 archive HTML matches prepared assets exactly and excludes the service worker. Health history/measurement tests include prior-format journal replay, fair scan progress, permission backfill, snapshot stability and enrichment.
+- Physical TestFlight installation, permission upgrade and live Health/Calendar verification remain separate from simulator/synthetic QA.

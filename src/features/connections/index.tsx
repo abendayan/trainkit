@@ -5,6 +5,7 @@ import { defaultConnections } from "./model";
 import { nativeCall, nativeHealthAvailable } from "./bridge";
 import HealthCloudConnection from "./HealthCloudConnection";
 import { mergeHealthCloud, pauseHealthCloud, readHealthCloud } from "./healthCloud";
+import { createHealthRefresh, parseNativeHealthStatus, registerHealthRefresh } from "./healthRefresh";
 import { captureRequestSession } from "../auth/session";
 import {
   clearSnapshots,
@@ -43,7 +44,6 @@ export function useConnections(
 ) {
   const latest = useRef({ state, onChange, disabled, onBackupError });
   latest.current = { state, onChange, disabled, onBackupError };
-  const busy = useRef(false);
   useEffect(() => {
     if (disabled) return;
     const accountEpoch = getAccountScopeEpoch();
@@ -85,29 +85,50 @@ export function useConnections(
     if (disabled) return;
     let active = true;
     const accountEpoch = getAccountScopeEpoch();
-    const refresh = async () => {
-      if (busy.current || latest.current.disabled || latest.current.state.connections?.healthCloudPaused || document.visibilityState === "hidden") return;
-      busy.current = true;
-      try {
-        const snapshot = await readHealthCloud();
-        if (!active || accountEpoch !== getAccountScopeEpoch()) return;
-        const next = latest.current;
-        if (!next.disabled && !next.state.connections?.healthCloudPaused)
-          next.onChange(mergeHealthCloud(next.state, snapshot));
-      } catch { /* Keep existing records. The connection panel supports explicit retry. */ }
-      finally { busy.current = false; }
+    const session = captureRequestSession();
+    const native = nativeHealthAvailable();
+    const isCurrent = () => {
+      try { session.assertCurrent(); } catch { return false; }
+      return active && accountEpoch === getAccountScopeEpoch() && !latest.current.disabled;
     };
-    const resume = () => { void refresh(); };
-    resume();
-    const interval = window.setInterval(resume, 300000);
+    const controller = createHealthRefresh({
+      current: isCurrent,
+      allowed: () => !latest.current.state.connections?.healthCloudPaused,
+      visible: () => document.visibilityState !== "hidden",
+      status: native ? async () => {
+        session.assertCurrent();
+        const result = await nativeCall<unknown>("healthSyncStatus", { userId: session.userId, sessionId: session.sessionId });
+        session.assertCurrent();
+        return parseNativeHealthStatus(result);
+      } : undefined,
+      read: readHealthCloud,
+      apply: snapshot => {
+        if (!isCurrent()) return;
+        const next = latest.current;
+        next.onChange(mergeHealthCloud(next.state, snapshot));
+      },
+      publish: progress => registration.publish(progress),
+    });
+    const registration = registerHealthRefresh(accountEpoch, controller.request);
+    const resume = () => controller.trigger();
+    const completed = () => {
+      // Native event detail is a hint only: the controller rechecks account and status.
+      if (isCurrent()) controller.trigger();
+    };
+    controller.trigger();
+    const interval = window.setInterval(() => native ? controller.poll() : controller.trigger(), native ? 4000 : 300000);
+    const periodic = native ? window.setInterval(resume, 300000) : undefined;
     document.addEventListener("visibilitychange", resume);
     window.addEventListener("trainkit-foreground", resume);
     window.addEventListener("online", resume);
+    window.addEventListener("trainkit-health-sync", completed);
     return () => {
-      active = false; window.clearInterval(interval);
+      active = false; controller.stop(); registration.remove();
+      window.clearInterval(interval); if (periodic) window.clearInterval(periodic);
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("trainkit-foreground", resume);
       window.removeEventListener("online", resume);
+      window.removeEventListener("trainkit-health-sync", completed);
     };
   }, [disabled]);
 }
@@ -120,6 +141,7 @@ export function ConnectionsHub({
   onChange: (next: AppState) => void;
   disabled?: boolean;
 }) {
+  const [section, setSection] = useState("health");
   const [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
     [passphrase, setPassphrase] = useState(""),
@@ -177,8 +199,11 @@ export function ConnectionsHub({
     });
   return (
     <div className="connections-hub">
-      <HealthCloudConnection state={state} onChange={onChange} disabled={disabled || busy} />
-      <section className="panel form">
+      <div className="section-switcher" role="group" aria-label="Connection settings">
+        {[["health", "Apple Health"], ["calendar", "Calendar"], ["backup", "Backups"], ["transfer", "Device transfer"]].map(([id, label]) => <button key={id} aria-pressed={section === id} onClick={() => setSection(id)}>{label}</button>)}
+      </div>
+      {section === "health" && <HealthCloudConnection state={state} onChange={onChange} disabled={disabled || busy} />}
+      {section === "backup" && <section className="panel form">
         <h2>Private backup & recovery</h2>
         <p>
           Plans, logs and check-ins are stored on this device. Apple Health
@@ -231,12 +256,14 @@ export function ConnectionsHub({
             />
           </label>
         </div>
+        <details className="advanced-section"><summary>How backup protection works</summary>
         <p className="tiny">
           AES-256-GCM with a separate random salt and nonce for each backup;
           PBKDF2-SHA256 derives the key. There is no passphrase recovery.
           Ordinary browser storage and local recovery points are not passphrase
           encrypted.
         </p>
+        </details>
         <h3>Local recovery points</h3>
         <p>
           Automatically keeps the latest saved state and up to nine older hourly
@@ -330,17 +357,17 @@ export function ConnectionsHub({
             </button>
           </div>
         )}
-      </section>
-      <NativeCalendar
+      </section>}
+      {section === "calendar" && <NativeCalendar
         state={state}
         onChange={onChange}
         disabled={disabled || busy}
-      />
-      <CloudTransfer
+      />}
+      {section === "transfer" && <CloudTransfer
         state={state}
         disabled={disabled || busy}
-        onReview={setRestoreCandidate}
-      />
+        onReview={candidate => { setRestoreCandidate(candidate); setSection("backup"); }}
+      />}
       {message && (
         <p role="status" className="alert">
           {message}

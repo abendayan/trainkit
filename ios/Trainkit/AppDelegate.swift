@@ -102,6 +102,7 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
         ])
         NotificationCenter.default.addObserver(self, selector: #selector(resume), name: UIApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(accountChanged), name: .trainkitAccountChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(healthSyncChanged), name: .trainkitHealthSyncChanged, object: nil)
         startLocalServer()
     }
     private func startLocalServer() {
@@ -165,10 +166,11 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
         }
     }
     @objc private func resume() {
-        dispatchEvent("trainkit-foreground")
         HealthSync.shared.foreground()
+        dispatchEvent("trainkit-foreground")
         Task { await NativeAccount.shared.refresh() }
     }
+    @objc private func healthSyncChanged() { dispatchEvent("trainkit-health-sync") }
     @objc private func accountChanged() {
         let account = NativeAccount.shared
         let identity: Any = account.userID.map { ["userId": $0, "sessionId": account.sessionID ?? ""] } ?? NSNull()
@@ -250,7 +252,7 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
                 present(controller, animated: true) { respond(true, nil) }
             } catch { respond(nil, error) }
         case "healthSyncStatus": respond(HealthSync.shared.status(), nil)
-        case "nativeSignOut", "enableHealthSync", "disableHealthSync", "syncHealthNow", "deleteCloudHealth":
+        case "nativeSignOut", "enableHealthSync", "disableHealthSync", "syncHealthNow", "deleteCloudHealth", "updateHealthWorkoutAccess":
             do {
                 // Reject old-account requests before enqueuing any native work.
                 let identity = try NativeAccount.shared.requireIdentity(body["payload"])
@@ -265,6 +267,7 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
                         case "enableHealthSync": result = try await HealthSync.shared.enable()
                         case "disableHealthSync": result = try await HealthSync.shared.disable()
                         case "syncHealthNow": result = try await HealthSync.shared.syncNow()
+                        case "updateHealthWorkoutAccess": result = try await HealthSync.shared.updateWorkoutAccess()
                         default: result = try await HealthSync.shared.deleteCloudHealth()
                         }
                         respond(result, nil)

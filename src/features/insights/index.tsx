@@ -21,6 +21,7 @@ import {
 } from "./model";
 import type { InsightsState, SessionMatch, WorkoutDetail } from "./model";
 import "./insights.css";
+import SportMeasurements from "./SportMeasurements";
 export { includedWorkouts, validateInsights, emptyInsights } from "./model";
 export type { InsightsState } from "./model";
 
@@ -44,18 +45,21 @@ export default function InsightsHub({
   state,
   schedule,
   onChange,
+  sportFilter = "all",
 }: {
+  sportFilter?: Sport | "all";
   state: AppState;
   schedule: ScheduledSession[];
   onChange: (next: AppState) => void;
 }) {
   const insights = state.insights ?? emptyInsights();
   const [selectedId, setSelectedId] = useState("");
-  const [analysisSport, setAnalysisSport] = useState<Sport>("run");
+  const [selectedSport, setAnalysisSport] = useState<Sport>("run");
+  const analysisSport = sportFilter === "all" ? selectedSport : sportFilter;
   const [trainer, setTrainer] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const workouts = [...state.workouts].sort(
+  const workouts = state.workouts.filter(workout => sportFilter === "all" || workout.sport === sportFilter).sort(
     (a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id),
   );
   const selected = workouts.find((w) => w.id === selectedId);
@@ -80,7 +84,7 @@ export default function InsightsHub({
         : "Activity excluded from analysis. The original recording and match are retained.",
     );
   };
-  const summaries = (["run", "bike", "swim"] as const).map((sport) => ({
+  const summaries = (["run", "bike", "swim"] as const).filter(sport => sportFilter === "all" || sport === sportFilter).map((sport) => ({
     sport,
     ...sportSummary(workouts, insights, sport),
   }));
@@ -392,7 +396,7 @@ export default function InsightsHub({
 
       <section className="tk-card">
         <h3>Sport measurements</h3>
-        <label>
+        {sportFilter === "all" && <label>
           Sport
           <select
             value={analysisSport}
@@ -404,11 +408,12 @@ export default function InsightsHub({
               </option>
             ))}
           </select>
-        </label>
+        </label>}
         <p>
           All dates · {analysisWorkouts.length} included activities. Tables show
           recorded values; differences do not establish a change in fitness.
         </p>
+        <SportMeasurements key={analysisSport} workouts={analysisWorkouts} sport={analysisSport} details={insights.perWorkout} />
         {analysisSport === "run" && (
           <>
             <h4>Heart rate in comparable runs</h4>

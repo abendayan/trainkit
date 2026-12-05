@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import AccountGate from "./features/auth";
 import LegacyDeviceRecovery from "./features/auth/LegacyDeviceRecovery";
 import "./styles.css";
+import "./mobile.css";
 
 const originalHost = window.location.hostname === "trainkit-gamma.vercel.app";
 const recoverPreviousDevice = originalHost &&

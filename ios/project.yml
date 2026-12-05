@@ -31,7 +31,7 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: Trainkit/Info.plist
         CODE_SIGN_ENTITLEMENTS: Trainkit/Trainkit.entitlements
-        CURRENT_PROJECT_VERSION: '4'
+        CURRENT_PROJECT_VERSION: '5'
         MARKETING_VERSION: '0.1.0'
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     scheme:

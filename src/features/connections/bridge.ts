@@ -37,6 +37,7 @@ export function nativeCall<T>(
     | "enableHealthSync"
     | "disableHealthSync"
     | "syncHealthNow"
+    | "updateHealthWorkoutAccess"
     | "deleteCloudHealth",
   payload?: unknown,
 ): Promise<T> {

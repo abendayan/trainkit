@@ -7,10 +7,23 @@ An account change or sign-out stops observers, cancels work and removes the loca
 account's consent, pending sample payload and anchors.
 
 Apple's read permission and Trainkit's cloud-sharing consent are separate. Only
-the explicit `enableHealthSync` action creates cloud consent. The initial history
-starts 365 days before that action; the fixed predicate remains unchanged while
-anchored queries follow subsequent additions and deletions. Only running, cycling,
-swimming, asleep intervals, resting heart rate and HRV are serialized.
+the explicit `enableHealthSync` action creates cloud consent. New connections read
+all accessible running/cycling/swimming workout history and the previous 365 days
+of sleep, resting heart rate and HRV. Each type retains its predicate while anchored
+queries follow additions and deletions. Optional workout statistics come from
+HealthKit's associated statistics: average heart rate, running/cycling average
+power, distance and swim stroke count. Recorded metadata supplies climbing and
+pool length. Missing or unshared values stay absent; averages are not converted
+into FTP, CSS, interval records or fitness estimates.
+
+Older connections keep their existing read/upload scope until the explicit
+**Update Health access & measurements** action. It reviews Apple read permissions,
+enables workout statistics and backfills accessible older workouts. An already
+queued payload is replayed unchanged before its workout anchor is restarted.
+Only the workout checkpoint is reset; consent, recovery anchors, annotations and
+existing records are retained. The backend permits filling previously missing
+distance and enriching optional statistics on the same immutable sample UUID,
+while rejecting changes to known base contents and conflicting known distance.
 Unsupported or malformed/out-of-range samples are omitted and counted in the
 native status's `skippedSamples`; their values are never logged.
 
@@ -27,6 +40,13 @@ HealthKit itself may still deny access while locked. An unreadable/corrupt journ
 fails closed instead of resetting an anchor. Tokens are obtained from native
 Clerk's device-only Keychain credentials and are not stored in this journal.
 
+A durable round-robin scan records unfinished types and the next type cursor.
+Completion is committed with the acknowledged anchor, including skipped/empty
+pages. One owned task drains successive slices while the app is foregrounded;
+the background watchdog starts counting only after it leaves the foreground.
+Errors preserve the queue and use backoff rather than immediately restarting.
+Native progress distinguishes history completion from a single batch's upload.
+
 Sync uses bounded native URLSession requests within iOS background execution time.
 Observer completion handlers are drained on success, error, cancellation, logout,
 expiration and a watchdog. Pending work retries on connectivity changes, unlock,
@@ -35,6 +55,15 @@ no continuous timer or exact-delivery guarantee. Turning sharing off stops local
 work immediately; offline server revocation/deletion remains queued for the same
 account. Deleting cloud Health does not delete Apple Health data or the training
 plan.
+
+The web interface uses one account-fenced snapshot reader shared by manual and
+automatic refresh. Native status polling and a completion event defer downloads
+until uploading settles, then refresh analysis automatically. Racing or failed
+downloads retry with delays while retaining prior records. Sequence-only and
+no-op batch acknowledgements save durable sender checkpoints without changing the
+record snapshot revision, so they cannot starve pagination. Real record changes
+still invalidate stale pages. Sport measurements display actual recorded values,
+source names, coverage, and explicit missing states with 20-row pagination.
 
 ## Validation
 

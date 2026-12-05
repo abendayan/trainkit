@@ -1,7 +1,7 @@
 import type { AppState } from "../../types";
 import { captureRequestSession } from "../auth/session";
 import { nativeCall, nativeHealthAvailable } from "./bridge";
-import { defaultConnections, mergeNativeHealth, normalizeNativeHealth } from "./model";
+import { defaultConnections, mergeNativeHealth, normalizeNativeHealth, validNativeWorkoutMeasurements } from "./model";
 import type { NativeSample } from "./model";
 
 export interface HealthCloudSnapshot {
@@ -41,7 +41,10 @@ async function request(session: ReturnType<typeof captureRequestSession>, method
   if (text.length > 2 * 1024 * 1024) throw new Error("Health sync returned an oversized page.");
   return JSON.parse(text) as unknown;
 }
-class SnapshotChanged extends Error {}
+class SnapshotChanged extends Error {
+  constructor() { super("Health records changed during sync. Retry shortly."); }
+}
+export const isHealthSnapshotChanged = (error: unknown): boolean => error instanceof SnapshotChanged;
 
 function validRecord(value: unknown): value is NativeSample {
   if (!value || typeof value !== "object") return false;
@@ -49,7 +52,7 @@ function validRecord(value: unknown): value is NativeSample {
   if (typeof r.id !== "string" || !uuid.test(r.id) || !["workout", "sleep", "restingHeartRate", "hrv"].includes(r.type) ||
       typeof r.sourceName !== "string" || r.sourceName.length > 150 || typeof r.sourceBundle !== "string" || r.sourceBundle.length > 140 ||
       typeof r.day !== "string" || !/^\d{4}-\d\d-\d\d$/.test(r.day) || !Number.isFinite(Date.parse(r.day)) || new Date(r.day).toISOString().slice(0, 10) !== r.day ||
-      !Number.isFinite(Date.parse(r.start)) || !Number.isFinite(Date.parse(r.end)) || Date.parse(r.end) < Date.parse(r.start)) return false;
+      !Number.isFinite(Date.parse(r.start)) || !Number.isFinite(Date.parse(r.end)) || Date.parse(r.end) < Date.parse(r.start) || !validNativeWorkoutMeasurements(r)) return false;
   if (r.type === "workout") return ["run", "bike", "swim"].includes(r.sport ?? "") && typeof r.durationMin === "number" && Number.isFinite(r.durationMin) && r.durationMin > 0 && r.durationMin <= 10080 &&
     (r.distanceKm === undefined || (Number.isFinite(r.distanceKm) && r.distanceKm > 0 && r.distanceKm <= 10000));
   if (r.type === "sleep") return Date.parse(r.end) > Date.parse(r.start) && Date.parse(r.end) - Date.parse(r.start) <= 86400000;

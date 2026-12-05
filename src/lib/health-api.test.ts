@@ -41,7 +41,7 @@ function fixture() {
     expect(status.status).toBe(200);
     const body = { action: 'consent', deviceId: id(device), generation: status.data.generation, consentRevision: status.data.consentRevision, consentId: id(device+100), consent: { version: 1, grantedAt: new Date().toISOString() } };
     const result = await request('POST',body,{token}); expect(result.status).toBe(200);
-    return { body, sync: (records = [record()], deletedIds: string[] = [], sequence = 1) => ({ action: 'sync', deviceId: body.deviceId, generation: body.generation, consentId: body.consentId, batchId: id(device+200+sequence), sequence, records, deletedIds }) };
+    return { body, sync: (records: Record<string, unknown>[] = [record()], deletedIds: string[] = [], sequence = 1) => ({ action: 'sync', deviceId: body.deviceId, generation: body.generation, consentId: body.consentId, batchId: id(device+200+sequence), sequence, records, deletedIds }) };
   }
   return { request, consent, entries, store };
 }
@@ -124,6 +124,76 @@ describe('authenticated private HealthKit sync', () => {
       expect(status.data).toMatchObject({enabled:true,nextSequence:2});
     }
     expect((await request('POST',b.sync([moved],[],2))).status).toBe(200);
+  });
+  it('enriches historical workout statistics while retaining unavailable measurements and exact retry contents', async () => {
+    const { request, consent } = fixture(); const a = await consent();
+    await request('POST',a.sync());
+    const before = (await request()).data;
+    const enriched = { ...record(), avgHeartRate: 145, avgPowerWatts: 235, elevationM: 0 };
+    const batch = a.sync([enriched],[],2);
+    expect((await request('POST',batch)).status).toBe(200);
+    const after = (await request()).data;
+    expect(after.records).toEqual([enriched]);
+    expect(after.revision).not.toBe(before.revision);
+    expect((await request('POST',{ ...batch, records: [{ ...enriched, avgPowerWatts: 236 }] })).status).toBe(422);
+    const refreshed = { ...record(), avgHeartRate: 150 };
+    expect((await request('POST',a.sync([refreshed],[],3))).status).toBe(200);
+    expect((await request()).data.records).toEqual([{ ...enriched, avgHeartRate: 150 }]);
+    expect((await request('POST',a.sync([{ ...record(), durationMin: 59 }],[],4))).status).toBe(422);
+    const swimming = { ...record(2), sport: 'swim', swimStrokeCount: 900, poolLengthM: 25, avgHeartRate: 130 };
+    expect((await request('POST',a.sync([swimming],[],4))).status).toBe(200);
+    expect((await request()).data.records).toContainEqual(swimming);
+  });
+  it('fills unavailable historical distance once and retains it without accepting conflicting known distances', async () => {
+    const { request, consent } = fixture(); const a = await consent();
+    const withoutDistance = { ...record(), distanceKm: undefined };
+    expect((await request('POST',a.sync([withoutDistance]))).status).toBe(200);
+    const before = (await request()).data;
+    const backfill = a.sync([record()],[],2);
+    expect((await request('POST',backfill)).status).toBe(200);
+    const enriched = (await request()).data;
+    expect(enriched.records).toEqual([record()]);
+    expect(enriched.revision).not.toBe(before.revision);
+    expect((await request('POST',backfill)).status).toBe(200);
+    expect((await request('POST',a.sync([withoutDistance],[],3))).status).toBe(200);
+    expect((await request()).data).toMatchObject({records:[record()],revision:enriched.revision,lastSyncedAt:enriched.lastSyncedAt});
+    expect((await request('POST',a.sync([{...record(),distanceKm:11}],[],4))).status).toBe(422);
+    expect((await request()).data.records).toEqual([record()]);
+  });
+  it('saves empty and duplicate sequence checkpoints without invalidating a paginated record snapshot', async () => {
+    const { request, consent, store } = fixture(); const a = await consent();
+    await request('POST',a.sync([record(1),record(2),record(3)]));
+    const first = (await request('GET',undefined,{url:'/api/health?limit=2'})).data;
+    const writes = store.put.mock.calls.length;
+    for (const [records, sequence] of [[[],2],[[record(1)],3]] as const) {
+      expect((await request('POST',a.sync([...records],[],sequence))).status).toBe(200);
+      const next = await request('GET',undefined,{url:`/api/health?limit=2&cursor=${first.nextCursor}`});
+      expect(next.status).toBe(200);
+      expect(next.data).toMatchObject({revision:first.revision,lastSyncedAt:first.lastSyncedAt,records:[record(3)]});
+    }
+    expect(store.put).toHaveBeenCalledTimes(writes+2);
+    const status = await request('GET',undefined,{url:`/api/health?view=status&deviceId=${a.body.deviceId}`});
+    expect(status.data.nextSequence).toBe(4);
+    expect((await request('POST',a.sync([],[id(2)],4))).status).toBe(200);
+    expect((await request('GET',undefined,{url:`/api/health?cursor=${first.nextCursor}`})).status).toBe(409);
+  });
+  it('rejects invalid, unbounded and sport-inappropriate workout measurements before saving', async () => {
+    const { request, consent, store } = fixture(); const a = await consent(); const writes = store.put.mock.calls.length;
+    const invalid = [
+      {avgHeartRate:19}, {avgHeartRate:251}, {avgHeartRate:'150'}, {avgHeartRate:null},
+      {avgPowerWatts:0}, {avgPowerWatts:3001}, {avgPowerWatts:Infinity},
+      {elevationM:-1}, {elevationM:100001}, {elevationM:NaN},
+      {swimStrokeCount:900}, {poolLengthM:25},
+      {sport:'swim',avgPowerWatts:200}, {sport:'swim',elevationM:0},
+      {sport:'swim',swimStrokeCount:1.5}, {sport:'swim',swimStrokeCount:1000001},
+      {sport:'swim',poolLengthM:0}, {sport:'swim',poolLengthM:1001},
+    ];
+    for (const metrics of invalid) expect((await request('POST',{...a.sync(),records:[{...record(),...metrics}]})).status).toBe(400);
+    const recovery = { id:id(2),type:'hrv',sourceName:'Watch',sourceBundle:'com.apple.health',start:record().start,end:record().end,day:record().day,value:50 };
+    for (const type of ['hrv','restingHeartRate','sleep']) for (const key of ['avgHeartRate','avgPowerWatts','elevationM','swimStrokeCount','poolLengthM']) {
+      expect((await request('POST',{...a.sync(),records:[{...recovery,type,...(type === 'sleep' ? {value:undefined} : {}),[key]:50}]})).status).toBe(400);
+    }
+    expect(store.put).toHaveBeenCalledTimes(writes);
   });
   it('returns a retryable 503 after bounded CAS contention without revoking consent or accepting the batch', async () => {
     const { request, consent, store } = fixture(); const a = await consent();

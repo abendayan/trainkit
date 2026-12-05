@@ -110,15 +110,22 @@ export default function AthleteHub({
   state,
   schedule,
   onChange,
-  initialTab = "races",
+  initialTab = "home",
+  onTabChange,
+  onBeforeNavigate,
+  sessionId,
 }: {
   state: AppState;
   schedule: ScheduledSession[];
   onChange: (next: AppState) => void;
   initialTab?: string;
+  onTabChange?: (tab: string) => void;
+  onBeforeNavigate?: () => boolean;
+  sessionId?: string;
 }) {
   const [tab, setTab] = useState(initialTab);
   const [message, setMessage] = useState("");
+  const chooseTab = (next: string) => { if (onBeforeNavigate && !onBeforeNavigate()) return; setTab(next); onTabChange?.(next); setMessage(""); };
   const athlete = state.athlete ?? emptyAthlete();
   const save = (next: AthleteState) => {
     if (!validateAthlete(next)) {
@@ -132,17 +139,11 @@ export default function AthleteHub({
   };
   return (
     <section className="athlete-hub panel">
-      <h2>Your athlete toolkit</h2>
-      <p>
-        Preparation and routines that fit around work and your published plan.
-      </p>
-      <AthleteTabs
-        value={tab}
-        onChange={(v) => {
-          setTab(v);
-          setMessage("");
-        }}
-      />
+      {tab === "home" ? <>
+        <h1>Training tools</h1>
+        <p>Plan an event, prepare for a session, or reflect on your week.</p>
+        <AthleteTabs value={tab} onChange={chooseTab} />
+      </> : <button className="text-button tool-back" onClick={() => chooseTab("home")}>← All training tools</button>}
       {message ? (
         <p role="status" className="alert">
           {message}
@@ -260,6 +261,7 @@ export default function AthleteHub({
       ) : null}
       {tab === "fuel" ? (
         <FuelTools
+          initialSessionId={sessionId}
           athlete={athlete}
           state={state}
           schedule={schedule}
@@ -277,6 +279,7 @@ export default function AthleteHub({
             symptom notes do not generate phase-based prescriptions or
             diagnoses.
           </p>
+<details className="entry-form"><summary>Add personal context</summary>
           <form
             className="form athlete-form"
             onSubmit={(e) => {
@@ -328,6 +331,7 @@ export default function AthleteHub({
             </label>
             <button className="button primary">Save context</button>
           </form>
+</details>
           <div className="athlete-records">
             {[...athlete.context]
               .sort((a, b) => b.date.localeCompare(a.date))
@@ -380,6 +384,7 @@ function RaceTools({
         event. These are your labels; adding a race never silently rewrites a
         source taper.
       </p>
+<details className="entry-form" open={!!event}><summary>Add or edit event</summary>
       <form
         className="form athlete-form"
         key={event?.id ?? "new"}
@@ -449,6 +454,7 @@ function RaceTools({
           name="elevation"
           value={event?.elevationM}
         />
+        <details className="advanced-section"><summary>Taper, pacing & aid-station notes</summary>
         <label>
           Pacing, hiking and time-on-feet notes
           <textarea
@@ -476,6 +482,7 @@ function RaceTools({
             placeholder="Location, cut-off, food, water, kit and crew instructions"
           />
         </label>
+        </details>
         <button className="button primary">
           {event ? "Save event" : "Add event"}
         </button>
@@ -489,6 +496,7 @@ function RaceTools({
           </button>
         ) : null}
       </form>
+</details>
       <div className="athlete-records">
         {[...athlete.events]
           .sort((a, b) => a.date.localeCompare(b.date))
@@ -600,13 +608,16 @@ function FuelTools({
   state,
   schedule,
   onSave,
+  initialSessionId,
 }: {
+  initialSessionId?: string;
   athlete: AthleteState;
   state: AppState;
   schedule: ScheduledSession[];
   onSave: (a: AthleteState) => void;
 }) {
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState(initialSessionId ?? "");
+  const [kind, setKind] = useState("plan");
   const session = schedule.find((s) => s.id === selected);
   const workout = state.workouts.find((w) => w.id === selected);
   const duration = session?.durationMin ?? workout?.durationMin;
@@ -622,6 +633,7 @@ function FuelTools({
       <SourceLink href="https://www.ausport.gov.au/ais/nutrition/supplements/group_a/sports-foods2/sports-drink/how-and-when-do-i-use-it">
         AIS source and context
       </SourceLink>
+<details className="entry-form" open={initialSessionId ? true : undefined}><summary>Add fueling record</summary>
       <form
         className="form athlete-form"
         onSubmit={(e) => {
@@ -682,7 +694,7 @@ function FuelTools({
         ) : null}
         <label>
           Record type
-          <select name="kind">
+          <select name="kind" value={kind} onChange={event => setKind(event.target.value)}>
             <option value="plan">Personal fueling plan / reminder</option>
             <option value="actual">What I actually consumed</option>
           </select>
@@ -725,6 +737,7 @@ function FuelTools({
           label="Total fluid (ml, optional)"
           max={30000}
         />
+        {kind === "actual" && <>
         <label>
           Gut tolerance (actual records only)
           <select name="tolerance">
@@ -736,6 +749,7 @@ function FuelTools({
             <option value="5">5 · Very good</option>
           </select>
         </label>
+        </>}
         <label>
           Notes
           <textarea
@@ -746,6 +760,7 @@ function FuelTools({
         </label>
         <button className="button primary">Save fueling record</button>
       </form>
+</details>
       <div className="athlete-records">
         {[...athlete.fuel]
           .sort((a, b) => b.date.localeCompare(a.date))
@@ -798,6 +813,7 @@ function GearTools({
 }) {
   const [selected, setSelected] = useState("");
   const item = athlete.equipment.find((x) => x.id === selected);
+  const [gearKind, setGearKind] = useState<Equipment["kind"]>("shoes");
   return (
     <>
       <h3>Equipment and maintenance</h3>
@@ -806,6 +822,7 @@ function GearTools({
         from your manufacturer or mechanic; Trainkit does not invent
         shoe-replacement or calibration thresholds.
       </p>
+<details className="entry-form" open={!!item}><summary>Add or edit equipment</summary>
       <form
         className="form athlete-form"
         key={item?.id ?? "new"}
@@ -819,8 +836,8 @@ function GearTools({
             workoutIds: item?.workoutIds ?? [],
             serviceEveryKm: numeric(f, "service"),
             lastServiceKm: item?.lastServiceKm ?? 0,
-            calibrationDate: read(f, "calibration") || undefined,
-            calibrationEveryDays: numeric(f, "days"),
+            calibrationDate: gearKind === "shoes" ? item?.calibrationDate : read(f, "calibration") || undefined,
+            calibrationEveryDays: gearKind === "shoes" ? item?.calibrationEveryDays : numeric(f, "days"),
           };
           onSave({
             ...athlete,
@@ -836,7 +853,7 @@ function GearTools({
         {field("Item name", "name", item?.name, true)}
         <label>
           Type
-          <select name="kind" defaultValue={item?.kind ?? "shoes"}>
+          <select name="kind" value={gearKind} onChange={event => setGearKind(event.target.value as Equipment["kind"])}>
             <option value="shoes">Shoes</option>
             <option value="bike">Bike</option>
             <option value="trainer">Trainer</option>
@@ -855,6 +872,7 @@ function GearTools({
           value={item?.serviceEveryKm}
           min={1}
         />
+        {gearKind !== "shoes" && <>
         <label>
           Last calibration date (optional)
           <input
@@ -873,6 +891,7 @@ function GearTools({
           max={3650}
           step="1"
         />
+        </>}
         <button className="button primary">
           {item ? "Save equipment" : "Add equipment"}
         </button>
@@ -886,6 +905,7 @@ function GearTools({
           </button>
         ) : null}
       </form>
+</details>
       <div className="athlete-records">
         {athlete.equipment.map((g) => {
           const distance = equipmentDistance(g, state.workouts);
@@ -962,7 +982,7 @@ function GearTools({
               <div className="form-actions">
                 <button
                   className="button secondary"
-                  onClick={() => setSelected(g.id)}
+                  onClick={() => { setSelected(g.id); setGearKind(g.kind); }}
                 >
                   Edit
                 </button>

@@ -116,7 +116,8 @@ export function createHealthHandler(store, authenticate = verifyAppSession) {
         } else {
           const result = applyHealthMutation(state,/** @type {Record<string,any>} */ (body));
           if (!result.changed) return json(200,result.response);
-          state.revision = randomUUID(); response = result.response;
+          if (result.snapshotChanged) state.revision = randomUUID();
+          response = result.response;
         }
         try { await save(path,state,loaded.etag); return json(200,response); }
         catch (error) {

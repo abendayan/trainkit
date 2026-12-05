@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { AppState, Enrollment, PlanDefinition } from "../types";
-import { dateKey } from "../lib/demo";
+import { addDays, dateKey } from "../lib/demo";
 import { buildSchedule } from "../lib/planner";
 import {
   continueExistingPlan,
@@ -34,7 +34,6 @@ export default function PlanContinuationForm({
   const initialSession = plan.sessions.find((session) => session.id === existingNext?.templateId) ?? plan.sessions[0];
   const [templateId, setTemplateId] = useState(initialSession?.id ?? "");
   const [week, setWeek] = useState(initialSession?.week ?? 1);
-  const [date, setDate] = useState(existingNext?.date ?? dateKey(new Date()));
   const [trainingDays, setTrainingDays] = useState<number[]>(enrollment?.trainingDays ?? (
     plan.calendarMode === "fixed" ? [] : plan.id === "nhs-c25k" ? [1, 3, 5]
       : plan.id === "bc-sofa50" ? [2, 4, 6, 0]
@@ -42,6 +41,18 @@ export default function PlanContinuationForm({
           : plan.sessionsPerWeek === 3 ? [2, 4, 0]
             : [1, 2, 3, 4, 5, 6, 0].slice(0, plan.sessionsPerWeek)
   ));
+  const [date, setDate] = useState(() => {
+    if (existingNext) return existingNext.date;
+    const firstDate = dateKey(new Date());
+    for (let offset = 0; offset < 7; offset++) {
+      const candidate = addDays(firstDate, offset);
+      try {
+        createContinuationEnrollment(plan.id, initialSession?.id ?? "", candidate, trainingDays, state.personalPlans);
+        return candidate;
+      } catch { /* Try the next day using the real scheduler's placement rules. */ }
+    }
+    return firstDate;
+  });
   const [error, setError] = useState("");
   const selected = plan.sessions.find((session) => session.id === templateId);
   const weekSessions = plan.sessions.filter((session) => session.week === week);

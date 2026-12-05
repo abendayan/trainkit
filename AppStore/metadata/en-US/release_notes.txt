@@ -1,1 +1,1 @@
-Initial iPhone beta: native email sign-in, built-in training plans, scheduling, progress, recovery and opt-in automatic Apple Health account sync.
+Mobile navigation and workout logging improvements, a readable day agenda, focused planning and connection screens, and Apple Health history and workout measurement fixes.

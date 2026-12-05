@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { AppState, PlanDefinition, Workout } from "../types";
 import { initialState } from "../lib/storage";
 import { buildSchedule } from "../lib/planner";
 import { createContinuationEnrollment } from "../lib/planContinuation";
 import { emptyInsights } from "../features/insights/model";
+import { plans } from "../data/plans";
 import PlanContinuationForm from "./PlanContinuationForm";
 import PriorHealthReview from "./PriorHealthReview";
 
@@ -36,6 +37,18 @@ const activity = (id: string, patch: Partial<Workout> = {}): Workout => ({
 });
 
 describe("rendered continuation form", () => {
+  it("opens a new weekday plan on a valid future date even on a Saturday", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-05T12:00:00"));
+    try {
+      const plan = plans.find(plan => plan.id === "nhs-c25k")!;
+      const markup = renderToStaticMarkup(<PlanContinuationForm plan={plan} state={initialState()} onSave={noop} />);
+      expect(markup).toContain('value="2026-12-07"');
+      expect(markup).not.toContain("cannot fall on that date");
+      expect(markup).not.toContain('type="submit" disabled');
+    } finally { vi.useRealTimers(); }
+  });
+
   it("shows the selected full prescription, exact chosen date, source prior count and a bounded calendar preview", () => {
     const state = fixture();
     const markup = renderForm(state);

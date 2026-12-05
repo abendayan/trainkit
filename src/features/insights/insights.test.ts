@@ -406,3 +406,22 @@ describe("insights backup boundary", () => {
     ).toBe(false);
   });
 });
+
+
+describe("recorded elevation in sport analysis", () => {
+  it("includes native climbing in totals while retaining explicit manual context and zero", () => {
+    const insights = emptyInsights();
+    insights.perWorkout.override = { elevationM: 0 };
+    const workouts = [workout("native", { elevationM: 125 }), workout("override", { elevationM: 300 }), workout("missing")];
+    expect(sportSummary(workouts, insights, "run")).toMatchObject({ elevationM: 125, elevationSamples: 2 });
+  });
+  it("compares recorded elevation when full run context exists, with manual context taking precedence", () => {
+    const insights = emptyInsights();
+    for (const id of ["a", "b", "c"]) insights.perWorkout[id] = { route: "Loop", environment: "outdoor", conditions: "dry", equipment: "shoes" };
+    const workouts = [workout("a", { avgHeartRate: 140, elevationM: 50 }), workout("b", { avgHeartRate: 145, elevationM: 50 }), workout("c", { avgHeartRate: 140, elevationM: 100 })];
+    expect(comparableRuns(workouts, insights)[0].workouts.map(w => w.id)).toEqual(["a", "b"]);
+    insights.perWorkout.b.elevationM = 100;
+    expect(comparableRuns(workouts, insights)[0].workouts.map(w => w.id)).toEqual(["b", "c"]);
+    expect(comparableRuns(workouts, insights)[0].context).toContain("elevation 100 m");
+  });
+});

@@ -17,11 +17,11 @@ describe("visible weekly planning order", () => {
     state.profile.weekStartsOn = 0;
     const sunday = render();
     expect(sunday).toContain('value="2027-03-14"');
-    expect(sunday.indexOf("<legend>Sunday</legend>")).toBeLessThan(sunday.indexOf("<legend>Monday</legend>"));
+    expect(sunday.indexOf("Sun, Mar 14")).toBeLessThan(sunday.indexOf("Mon, Mar 15"));
     state.profile.weekStartsOn = 1;
     const monday = render();
     expect(monday).toContain('value="2027-03-08"');
-    expect(monday.indexOf("<legend>Monday</legend>")).toBeLessThan(monday.indexOf("<legend>Sunday</legend>"));
+    expect(monday.indexOf("Mon, Mar 8")).toBeLessThan(monday.indexOf("Sun, Mar 14"));
   });
 
   it("uses Sunday first in the weekday swap preview without changing day identities", () => {

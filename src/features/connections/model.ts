@@ -60,6 +60,11 @@ export interface NativeSample {
   value?: number;
   durationMin?: number;
   distanceKm?: number;
+  avgHeartRate?: number;
+  avgPowerWatts?: number;
+  elevationM?: number;
+  swimStrokeCount?: number;
+  poolLengthM?: number;
 }
 export interface NativeHealthResult {
   samples: NativeSample[];
@@ -69,6 +74,15 @@ export interface NativeHealthResult {
 const dayPattern = /^\d{4}-\d\d-\d\d$/;
 const positive = (n: unknown, max: number): n is number =>
   typeof n === "number" && Number.isFinite(n) && n > 0 && n <= max;
+/** Match the cloud contract while keeping historical records without statistics valid. */
+export function validNativeWorkoutMeasurements(s: NativeSample): boolean {
+  if (s.type !== "workout") return [s.avgHeartRate, s.avgPowerWatts, s.elevationM, s.swimStrokeCount, s.poolLengthM].every(value => value === undefined);
+  return (s.avgHeartRate === undefined || (positive(s.avgHeartRate, 250) && s.avgHeartRate >= 20)) &&
+    (s.avgPowerWatts === undefined || (s.sport !== "swim" && positive(s.avgPowerWatts, 3000))) &&
+    (s.elevationM === undefined || (s.sport !== "swim" && typeof s.elevationM === "number" && Number.isFinite(s.elevationM) && s.elevationM >= 0 && s.elevationM <= 100000)) &&
+    (s.swimStrokeCount === undefined || (s.sport === "swim" && positive(s.swimStrokeCount, 1000000) && Number.isSafeInteger(s.swimStrokeCount))) &&
+    (s.poolLengthM === undefined || (s.sport === "swim" && positive(s.poolLengthM, 1000)));
+}
 /** Samples use HealthKit UUIDs, source bundle IDs, and device-local civil dates.
  * Overlapping sleep stages are unioned within a source, never across devices. */
 export function normalizeNativeHealth(
@@ -120,7 +134,8 @@ export function normalizeNativeHealth(
       !Number.isFinite(Date.parse(`${s.day}T00:00:00Z`)) ||
       new Date(`${s.day}T00:00:00Z`).toISOString().slice(0, 10) !== s.day ||
       !Number.isFinite(Date.parse(s.start)) ||
-      !Number.isFinite(Date.parse(s.end))
+      !Number.isFinite(Date.parse(s.end)) ||
+      !validNativeWorkoutMeasurements(s)
     )
       continue;
     seen.add(s.id);
@@ -139,6 +154,11 @@ export function normalizeNativeHealth(
         startDate: s.start,
         durationMin: s.durationMin,
         ...(positive(s.distanceKm, 10000) ? { distanceKm: s.distanceKm } : {}),
+        ...(s.avgHeartRate !== undefined ? { avgHeartRate: s.avgHeartRate } : {}),
+        ...(s.avgPowerWatts !== undefined ? { avgPowerWatts: s.avgPowerWatts } : {}),
+        ...(s.elevationM !== undefined ? { elevationM: s.elevationM } : {}),
+        ...(s.swimStrokeCount !== undefined ? { swimStrokeCount: s.swimStrokeCount } : {}),
+        ...(s.poolLengthM !== undefined ? { poolLengthM: s.poolLengthM } : {}),
         intent: "unspecified",
         source: "apple-health",
         sourceName: source,
@@ -235,6 +255,7 @@ export function mergeNativeHealth(
     const old = previous.get(w.id);
     return old
       ? {
+          ...old,
           ...w,
           intent: old.intent,
           ...(old.rpe !== undefined ? { rpe: old.rpe } : {}),

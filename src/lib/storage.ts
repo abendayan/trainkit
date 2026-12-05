@@ -70,6 +70,10 @@ const workout = (v: unknown): v is Workout =>
   finite(v.durationMin, 0.001, 10080) &&
   optional(v.distanceKm, (x) => finite(x, 0.000001, 10000)) &&
   optional(v.avgHeartRate, (x) => finite(x, 1, 300)) &&
+  optional(v.avgPowerWatts, (x) => v.sport !== "swim" && finite(x, Number.MIN_VALUE, 3000)) &&
+  optional(v.elevationM, (x) => v.sport !== "swim" && finite(x, 0, 100000)) &&
+  optional(v.swimStrokeCount, (x) => v.sport === "swim" && integer(x, 1, 1000000)) &&
+  optional(v.poolLengthM, (x) => v.sport === "swim" && finite(x, Number.MIN_VALUE, 1000)) &&
   optional(v.rpe, (x) => finite(x, 0, 10)) &&
   typeof v.intent === "string" &&
   ["easy", "moderate", "hard", "unspecified"].includes(v.intent) &&

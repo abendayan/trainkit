@@ -84,12 +84,13 @@ import AthleteHub from "./features/athlete";
 import { planContentId } from "./lib/planVersion";
 import { getAccountScopeEpoch } from "./lib/accountScope";
 import LegacyRecovery from "./features/auth/LegacyRecovery";
+import { recordSessionActivity } from "./lib/recordSessionActivity";
 import PlanContinuationForm from "./components/PlanContinuationForm";
 import PriorHealthReview from "./components/PriorHealthReview";
 
 type Page = "today" | "plan" | "progress" | "recovery" | "library" | "data";
 type Dialog =
-  | { kind: "log"; sport?: Sport }
+  | { kind: "log"; sport?: Sport; session?: ScheduledSession }
   | { kind: "enroll"; plan: PlanDefinition }
   | { kind: "continue"; plan: PlanDefinition; enrollment?: Enrollment }
   | { kind: "review-health"; enrollment: Enrollment }
@@ -141,9 +142,18 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
   const [planWorkspace, setPlanWorkspace] = useState<
     "calendar" | "availability" | "athlete"
   >("calendar");
-  const [toolkitSection, setToolkitSection] = useState("races");
+  const [planningView, setPlanningView] = useState("week");
+  const [toolkitSection, setToolkitSection] = useState("home");
+  const [toolkitSessionId, setToolkitSessionId] = useState<string>();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [week, setWeek] = useState(getWeekStart(today));
+  const pageDraftDirty = useRef(false);
+  const confirmLeavePage = () => {
+    if (pageDraftDirty.current && !window.confirm("Discard the unsaved entry on this screen?")) return false;
+    pageDraftDirty.current = false;
+    return true;
+  };
+  const scrollPositions = useRef<Partial<Record<Page, number>>>({});
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [sportFilter, setSportFilter] = useState<Sport | "all">("all");
@@ -221,6 +231,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
     [state.enrollments, state.overrides, state.personalPlans, state.planning],
   );
   const update = (fn: (s: AppState) => AppState) => {
+    pageDraftDirty.current = false;
     if (demo) setDemo((s) => fn(s!));
     else setReal(fn);
   };
@@ -314,8 +325,10 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
       };
     });
   const navigate = (p: Page) => {
+    if (!confirmLeavePage()) return;
+    scrollPositions.current[page] = window.scrollY;
     setPage(p);
-    window.scrollTo({ top: 0, behavior: "instant" });
+    requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current[p] ?? 0, behavior: "instant" }));
   };
   const handleImport = async (file: File) => {
     if (demo) {
@@ -463,7 +476,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
       </aside>
       <div className="main-wrap">
         <header className="topbar">
-          <span className="mobile-brand">
+          <span className="mobile-brand" aria-hidden="true">
             <span className="brand-mark">
               <span />
               <span />
@@ -471,6 +484,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
             </span>
             trainkit
           </span>
+          <strong className="mobile-page-title">{navItems.find(n => n.id === page)?.label}</strong>
           <div className="breadcrumb">
             Your training space <span>/</span>{" "}
             {navItems.find((n) => n.id === page)?.label}
@@ -485,8 +499,8 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
               <span /> On-device storage
             </span>
             <button
-              className="icon-button"
-              aria-label="Time and preferences"
+              className="icon-button profile-entry"
+              aria-label="Profile and settings"
               onClick={() => setDialog({ kind: "profile" })}
             >
               <Settings2 size={18} />
@@ -516,7 +530,11 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
             </button>
           </div>
         ) : null}
-        <main id="main-content" tabIndex={-1}>
+        <main id="main-content" tabIndex={-1} onInputCapture={event => {
+          if (event.target instanceof Element && event.target.closest("form")) pageDraftDirty.current = true;
+        }} onChangeCapture={event => {
+          if (event.target instanceof Element && event.target.closest("form")) pageDraftDirty.current = true;
+        }}>
           {error ? (
             <div className="alert error" role="alert">
               <span>{error}</span>
@@ -546,11 +564,8 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                           day: "numeric",
                         })}
                       </p>
-                      <h1>
-                        A little structure.
-                        <br className="mobile-only" /> A lot of possibility.
-                      </h1>
-                      <p>Make room for training. Keep room for life.</p>
+                      <h1>{state.profile.name ? `Hi, ${state.profile.name}.` : "Today"}</h1>
+                      <p>{next ? "Your next session and the week ahead." : "Choose a plan to build your training week."}</p>
                     </div>
                     <button
                       className="button secondary"
@@ -560,7 +575,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                       <Settings2 size={14} />
                     </button>
                   </div>
-                  <section className="hero-panel">
+                  {!state.enrollments.length && <section className="hero-panel">
                     <div className="hero-copy">
                       <span className="hero-kicker">
                         <span /> BUILT AROUND YOUR REAL LIFE
@@ -606,12 +621,15 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                       </div>
                     </div>
                     <AthleticArt />
-                  </section>
+                  </section>}
+                  <div className="today-actions">
+                    <button className="button primary" onClick={() => setDialog({ kind: "log" })}><Plus size={17} /> Log activity</button>
+                    <button className="button secondary" onClick={() => { setToolkitSection("review"); setPlanWorkspace("athlete"); navigate("plan"); }}>Review week</button>
+                  </div>
                   <div className="dashboard-columns">
                     <section className="week-section">
                       <SectionHeading
-                        title="Your week, at a glance"
-                        subtitle="A little intention goes a long way."
+                        title="This week"
                         action={
                           <button
                             className="text-button"
@@ -670,7 +688,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                     </section>
                     <section className="next-section">
                       <SectionHeading
-                        title="Up next"
+                        title="Next session"
                         action={
                           <span className="tiny muted">
                             ONE SESSION AT A TIME
@@ -705,7 +723,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                               : ""}
                           </p>
                           <span className="workout-footer">
-                            View session & adjust <ArrowRight size={15} />
+                            View workout <ArrowRight size={15} />
                           </span>
                         </button>
                       ) : (
@@ -809,6 +827,8 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                   </div>
                   {planWorkspace === "availability" ? (
                     <PlanningHub
+                      initialView={planningView}
+                      onViewChange={setPlanningView}
                       state={state}
                       schedule={schedule}
                       onChange={(next) => update(() => next)}
@@ -820,6 +840,9 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                   {planWorkspace === "athlete" ? (
                     <AthleteHub
                       initialTab={toolkitSection}
+                      onBeforeNavigate={confirmLeavePage}
+                      onTabChange={tab => { setToolkitSection(tab); setToolkitSessionId(undefined); }}
+                      sessionId={toolkitSessionId}
                       state={state}
                       schedule={schedule}
                       onChange={(next) => update(() => next)}
@@ -832,7 +855,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                           <p className="eyebrow">
                             INTENTION, WITH SOME BREATHING ROOM
                           </p>
-                          <h1>Your plan. Your week.</h1>
+                          <h1>My plan</h1>
                           <p>
                             Source guidance meets your calendar. Every
                             adjustment stays in your hands.
@@ -1053,21 +1076,12 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                   <div className="page-heading">
                     <div>
                       <p className="eyebrow">A GOOD PLACE TO BEGIN</p>
-                      <h1>Find your next chapter.</h1>
+                      <h1>Plan library</h1>
                       <p>
                         Choose a built-in plan. Every scheduled workout is here
                         in the app.
                       </p>
                     </div>
-                  </div>
-                  <div className="library-intro">
-                    <span className="mini-overline">THE STARTING LINE</span>
-                    <h2>Ready to train.</h2>
-                    <p>
-                      Choose a single-sport programme or a published triathlon
-                      plan. Review combined training and recovery in Fit my
-                      week.
-                    </p>
                   </div>
                   <SportFilters
                     value={librarySport}
@@ -1163,26 +1177,26 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                   <div className="page-heading">
                     <div>
                       <p className="eyebrow">THE WORK YOU PUT IN</p>
-                      <h1>See your training take shape.</h1>
+                      <h1>Progress</h1>
                       <p>
-                        Your recorded activity, with context. Progress is more
-                        than a single number.
+                        Your training time, trends and recorded activities.
                       </p>
                     </div>
-                    <button
-                      className="button secondary"
-                      onClick={() => setDialog({ kind: "log" })}
-                    >
-                      <Plus size={16} /> Log activity
-                    </button>
+
                   </div>
                   <SportFilters value={sportFilter} onChange={setSportFilter} />
+                  <Progress
+                    activityTools={<>
+                  <details className="advanced-section">
+                    <summary>Sport measurements & activity matching</summary>
                   <InsightsHub
                     state={state}
+                    sportFilter={sportFilter}
                     schedule={schedule}
                     onChange={(next) => update(() => next)}
                   />
-                  <Progress
+                  </details>
+                    </>}
                     state={analysisState}
                     sport={sportFilter}
                     onRecovery={() => navigate("recovery")}
@@ -1201,6 +1215,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                       }
                     }}
                   />
+
                 </>
               ) : null}
               {page === "data" ? (
@@ -1208,15 +1223,20 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                   <div className="page-heading">
                     <div>
                       <p className="eyebrow">YOUR RECORDS. YOUR CONTROL.</p>
-                      <h1>A home for your training.</h1>
+                      <h1>Connections & data</h1>
                       <p>
-                        Import a snapshot, keep a backup, and decide what stays.
+                        Manage Apple Health, calendars and your backups.
                       </p>
                     </div>
-                    <span className="privacy-pill">
-                      <ShieldCheck size={16} /> On this device
-                    </span>
+
                   </div>
+                  <ConnectionsHub
+                    state={state}
+                    onChange={(next) => update(() => next)}
+                    disabled={!!demo}
+                  />
+                  <details className="advanced-section">
+                    <summary>File imports, plain backups & device data</summary>
                   <div className="data-grid">
                     <section className="panel import-panel">
                       <span className="data-icon">
@@ -1465,18 +1485,15 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                       </section>
                     </div>
                   </div>
-                  <ConnectionsHub
-                    state={state}
-                    onChange={(next) => update(() => next)}
-                    disabled={!!demo}
-                  />
+                  </details>
+
                 </>
               ) : null}
             </>
           )}
         </main>
         <nav className="bottom-nav" aria-label="Mobile navigation">
-          {navItems.map((n) => (
+          {navItems.filter(n => n.id !== "library" && n.id !== "data").map((n) => (
             <button
               key={n.id}
               className={page === n.id ? "active" : ""}
@@ -1484,13 +1501,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
               onClick={() => navigate(n.id)}
             >
               <n.icon size={21} />
-              <span>
-                {n.id === "library"
-                  ? "Library"
-                  : n.id === "data"
-                    ? "Data"
-                    : n.label}
-              </span>
+              <span>{n.label}</span>
             </button>
           ))}
         </nav>
@@ -1503,17 +1514,18 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
       ) : null}
       {dialog?.kind === "log" ? (
         <Modal
-          title="A little work, worth recording."
+          key="log"
+          title="Log activity"
           subtitle="Record what actually happened. Optional fields can stay empty."
           onClose={() => setDialog(null)}
         >
           <LogForm
             sport={dialog.sport}
-            onSave={(w) => {
-              update((s) => ({
-                ...s,
-                workouts: mergeWorkouts(s.workouts, [w]),
-              }));
+            session={dialog.session}
+            onSave={(w, outcome) => {
+              update((s) => dialog.session
+                ? recordSessionActivity(s, dialog.session, w, outcome ?? "full")
+                : ({ ...s, workouts: mergeWorkouts(s.workouts, [w]) }));
               setDialog(null);
               setNotice("Activity recorded. That counts.");
             }}
@@ -1542,7 +1554,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
       ) : null}
       {dialog?.kind === "enroll" ? (
         <Modal
-          title="Make it part of your week."
+          title="Set up your plan"
           subtitle={dialog.plan.title}
           onClose={() => setDialog(null)}
         >
@@ -1579,7 +1591,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
         </Modal>
       ) : null}
       {dialog?.kind === "continue" ? (
-        <Modal title="Pick up where you are." subtitle={dialog.plan.title} onClose={() => setDialog(null)} wide>
+        <Modal title="Continue your plan" subtitle={dialog.plan.title} onClose={() => setDialog(null)} wide>
           <PlanContinuationForm
             plan={dialog.plan}
             state={state}
@@ -1661,9 +1673,11 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
               setDialog(null);
               setNotice("Session updated. Your week, your way.");
             }}
-            onLog={() =>
-              setDialog({ kind: "log", sport: dialog.session.sport })
-            }
+            onLog={() => setDialog({ kind: "log", sport: dialog.session.sport, session: dialog.session })}
+            onFuel={() => {
+              setToolkitSessionId(dialog.session.id); setToolkitSection("fuel"); setPlanWorkspace("athlete");
+              setDialog(null); navigate("plan");
+            }}
             onChoosePlan={() => {
               setDialog(null);
               setLibrarySport(dialog.session.sport);
@@ -1676,10 +1690,16 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
       ) : null}
       {dialog?.kind === "profile" ? (
         <Modal
-          title="Give training some room."
+          title="Profile & settings"
           subtitle="Set a realistic time budget. You can change it whenever life changes."
           onClose={() => setDialog(null)}
         >
+          <div className="settings-links">
+            <button className="button secondary" onClick={() => { setDialog(null); navigate("data"); }}>Connections & data <ArrowRight size={16} /></button>
+            <button className="button secondary" onClick={() => { setDialog(null); navigate("library"); }}>Plan library <ArrowRight size={16} /></button>
+            <p className="tiny muted">Signed in as {accountEmail}</p>
+            <button className="text-button" onClick={onSignOut}><LogOut size={16} /> Sign out</button>
+          </div>
           <ProfileForm
             state={state}
             onSave={(profile) => {
@@ -1809,6 +1829,9 @@ function WeekCalendar({
   onSession: (s: ScheduledSession) => void;
   expanded?: boolean;
 }) {
+  const [selectedDate, setSelectedDate] = useState(today);
+  const activeDate = selectedDate >= week && selectedDate <= addDays(week, 6) ? selectedDate : week;
+  const daySessions = sessions.filter(session => session.date === activeDate);
   return (
     <div className={`week-calendar ${expanded ? "expanded" : ""}`}>
       <div className="calendar-toolbar">
@@ -1841,6 +1864,23 @@ function WeekCalendar({
           >
             <ChevronRight size={17} />
           </button>
+        </div>
+      </div>
+      <div className="mobile-week">
+        <div className="week-day-selector" role="group" aria-label="Choose a day">
+          {Array.from({ length: 7 }, (_, i) => {
+            const date = addDays(week, i);
+            const count = sessions.filter(session => session.date === date).length;
+            return <button key={date} aria-pressed={activeDate === date} aria-label={`${prettyDate(date, { weekday: "long", month: "short", day: "numeric" })}, ${count} ${count === 1 ? "session" : "sessions"}`} onClick={() => setSelectedDate(date)}>
+              <span>{dayNames[new Date(`${date}T12:00:00`).getDay()]}</span><strong>{Number(date.slice(-2))}</strong><span aria-hidden="true">{count ? "•" : "·"}</span>
+            </button>;
+          })}
+        </div>
+        <div className="day-agenda">
+          <h3>{prettyDate(activeDate, { weekday: "long", month: "short", day: "numeric" })}</h3>
+          {daySessions.length ? daySessions.map(session => <button className={`agenda-session ${session.sport}`} key={session.id} onClick={() => onSession(session)}>
+            <SportIcon sport={session.sport} /><span><strong>{session.title}</strong><small>{session.durationMin !== undefined ? minutes(session.durationMin) : "Duration not specified"} · {session.beforeContinuation && session.status === "planned" ? "Unconfirmed history" : session.status === "done" ? "Completed" : session.status === "skipped" ? "Skipped" : "Planned"}</small></span><ChevronRight size={18} />
+          </button>) : <p className="muted">No sessions scheduled for this day.</p>}
         </div>
       </div>
       <div className="calendar-grid">
@@ -2028,18 +2068,18 @@ function SportFilters({
       {(["all", "run", "bike", "swim"] as const)
         .filter((s) => includeAll || s !== "all")
         .map((s) => (
-          <button
+          <button type="button"
             key={s}
             className={value === s && !multi ? "active" : ""}
             onClick={() => onChange(s)}
             aria-pressed={value === s && !multi}
           >
             {s !== "all" ? <SportIcon sport={s} size={17} /> : null}
-            {s === "all" ? "All training" : sportNames[s]}
+            {s === "all" ? "All" : sportNames[s]}
           </button>
         ))}
       {onMulti ? (
-        <button
+        <button type="button"
           className={multi ? "active" : ""}
           aria-pressed={multi}
           onClick={onMulti}
@@ -2056,7 +2096,9 @@ function Progress({
   onEdit,
   onDelete,
   onRecovery,
+  activityTools,
 }: {
+  activityTools: ReactNode;
   state: AppState;
   sport: Sport | "all";
   onEdit: (w: Workout) => void;
@@ -2143,6 +2185,7 @@ function Progress({
           </p>
         ) : null}
       </section>
+      {activityTools}
       <ActivityTrend workouts={filtered} sport={sport} />
       <div className="progress-columns">
         <section className="panel">
@@ -2302,9 +2345,11 @@ function LogForm({
   sport: initial,
   onSave,
   existing,
+  session,
 }: {
   sport?: Sport;
-  onSave: (w: Workout) => void;
+  session?: ScheduledSession;
+  onSave: (w: Workout, outcome?: "full" | "partial") => void;
   existing?: Workout;
 }) {
   const [sport, setSport] = useState<Sport>(initial ?? "run");
@@ -2314,6 +2359,7 @@ function LogForm({
     const distance = String(f.get("distance") ?? "");
     const rpe = String(f.get("rpe") ?? "");
     onSave({
+      ...existing,
       id: existing?.id ?? crypto.randomUUID(),
       sport,
       date: String(f.get("date")),
@@ -2327,12 +2373,13 @@ function LogForm({
       sourceName: existing?.sourceName ?? "Manual log",
       startDate: existing?.startDate,
       avgHeartRate: existing?.avgHeartRate,
-      benchmark: String(f.get("benchmark")).trim() || undefined,
-      notes: String(f.get("notes")).trim() || undefined,
-    });
+      benchmark: String(f.get("benchmark") ?? "").trim() || undefined,
+      notes: String(f.get("notes") ?? "").trim() || undefined,
+    }, f.get("completion") === "partial" ? "partial" : "full");
   }
   return (
     <form onSubmit={submit} className="form">
+      {session && <p className="info-strip">For {session.title}. Saving links your actual activity to this session.</p>}
       <SportFilters
         includeAll={false}
         value={sport}
@@ -2346,7 +2393,7 @@ function LogForm({
           <input
             name="date"
             type="date"
-            defaultValue={existing?.date ?? today}
+            defaultValue={existing?.date ?? (session && session.date <= today ? session.date : today)}
             required
             max={today}
           />
@@ -2364,6 +2411,9 @@ function LogForm({
             required
           />
         </label>
+      </div>
+      {session && <label>Completion<select name="completion"><option value="full">Completed the full workout</option><option value="partial">Completed part of the workout</option></select></label>}
+      <details className="advanced-section"><summary>More details</summary>
         <label>
           Distance · {sport === "swim" ? "metres" : "kilometres"}{" "}
           <span className="optional">optional</span>
@@ -2394,7 +2444,7 @@ function LogForm({
             placeholder="0 = rest, 10 = maximal"
           />
         </label>
-      </div>
+
       <label>
         Intended effort
         <select name="intent" defaultValue={existing?.intent ?? "unspecified"}>
@@ -2439,6 +2489,7 @@ function LogForm({
           }
         />
       </label>
+      </details>
       <div className="form-actions">
         <button className="button primary" type="submit">
           Save activity <Check size={17} />
@@ -2548,7 +2599,8 @@ function EnrollmentForm({
         <SportBadge sport={plan.sport} />
       )}
       <p className="muted">{plan.summary}</p>
-      <PlanFit state={state} plan={plan} />
+      <p className="info-strip">{plan.prerequisite}</p>
+      <details className="advanced-section"><summary>Compare with my recent training</summary><PlanFit state={state} plan={plan} /></details>
       {skills ? <SwimLessonContext /> : null}
       <details className="plan-workout-preview">
         <summary>
@@ -2726,12 +2778,14 @@ function SessionForm({
   plan,
   onSave,
   onLog,
+  onFuel,
   onChoosePlan,
 }: {
   session: ScheduledSession;
   plan?: PlanDefinition;
   onSave: (value: AppState["overrides"][string]) => void;
   onLog: () => void;
+  onFuel: () => void;
   onChoosePlan: () => void;
 }) {
   const [date, setDate] = useState(s.date);
@@ -2825,6 +2879,9 @@ function SessionForm({
           ) : null}
         </details>
       </div>
+      <button className="button primary" type="button" onClick={onLog}><Plus size={17} /> Record workout</button>
+      <button className="text-button" type="button" onClick={onFuel}>Plan fueling for this session <ArrowRight size={16} /></button>
+      <details className="advanced-section"><summary>Adjust date, time or calendar status</summary>
       <div className="form-grid">
         <label>
           Scheduled date
@@ -2904,16 +2961,11 @@ function SessionForm({
         </p>
       ) : null}
       <div className="form-actions">
-        <button className="button secondary" type="button" onClick={onLog}>
-          <Plus size={16} /> Log actual activity
-        </button>
-        <button className="button primary" type="submit">
-          {skills ? "Save lesson progress" : "Save changes"} <Check size={16} />
-        </button>
+        <button className="button primary" type="submit">{skills ? "Save lesson progress" : "Save calendar changes"} <Check size={16} /></button>
       </div>
+      </details>
       <p className="tiny muted">
-        Calendar completion and recorded activity are separate. Save calendar
-        changes before logging an activity.
+        Logging links your activity to this session. Full workouts also update calendar completion; partial workouts and instructor-reviewed lessons keep their own status.
       </p>
     </form>
   );
@@ -2926,15 +2978,18 @@ function ProfileForm({
   onSave: (p: AppState["profile"]) => void;
 }) {
   const [days, setDays] = useState(state.profile.daysAvailable);
+  const [error, setError] = useState("");
   return (
     <form
       className="form"
       onSubmit={(e) => {
         e.preventDefault();
         const data = new FormData(e.currentTarget);
+        const budget = Number(data.get("budgetHours")) * 60 + Number(data.get("budgetMinutes"));
+        if (budget < 15 || budget > 10080) { setError("Choose a weekly budget between 15 minutes and 168 hours."); return; }
         onSave({
           name: String(data.get("name")).trim(),
-          weeklyBudgetMin: Number(data.get("budget")),
+          weeklyBudgetMin: budget,
           daysAvailable: days,
           weekStartsOn: Number(data.get("weekStartsOn")) === 0 ? 0 : 1,
         });
@@ -2949,22 +3004,10 @@ function ProfileForm({
           maxLength={50}
         />
       </label>
-      <label>
-        Weekly training budget · minutes
-        <input
-          name="budget"
-          type="number"
-          min="15"
-          max="10080"
-          step="5"
-          defaultValue={state.profile.weeklyBudgetMin}
-          required
-        />
-        <small>
-          Include travel and changing time in your real-life planning. Calendar
-          totals count only session time.
-        </small>
-      </label>
+      <fieldset><legend>Weekly training budget</legend><div className="form-grid">
+        <label>Hours<input name="budgetHours" type="number" min="0" max="168" step="1" defaultValue={Math.floor(state.profile.weeklyBudgetMin / 60)} required /></label>
+        <label>Minutes<input name="budgetMinutes" type="number" min="0" max="59" step="1" defaultValue={state.profile.weeklyBudgetMin % 60} required /></label>
+      </div><small>Your overall weekly limit. Set each day’s time in Plan → Fit my week → Availability.</small></fieldset>
       <label>
         Start of your week
         <select name="weekStartsOn" defaultValue={state.profile.weekStartsOn ?? 1}>
@@ -2981,6 +3024,7 @@ function ProfileForm({
           selected separately when you add it.
         </p>
       </fieldset>
+      {error && <p className="alert error" role="alert">{error}</p>}
       <div className="form-actions">
         <button className="button primary">
           Save preferences <Check size={16} />

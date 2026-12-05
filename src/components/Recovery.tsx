@@ -227,6 +227,7 @@ export default function Recovery({
   const checkins = [...distinctCheckins]
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, 14);
+  const hasMeasurements = metrics.some(metric => recoverySources(state, metric.key).length > 0);
   const todayCheckin = state.checkIns.find((c) => c.date === today);
   return (
     <div className="recovery-page">
@@ -236,10 +237,7 @@ export default function Recovery({
           <h1>Recovery</h1>
           <p>Notice patterns in how you feel and what you record.</p>
         </div>
-        <button className="button primary" onClick={() => onCheckIn(today)}>
-          <Plus size={17} />{" "}
-          {todayCheckin ? "Edit today’s check-in" : "Daily check-in"}
-        </button>
+
       </div>
       <section className="recovery-intro panel">
         <div>
@@ -261,6 +259,11 @@ export default function Recovery({
           {todayCheckin ? "Edit check-in" : "Check in"} <ArrowRight size={16} />
         </button>
       </section>
+      {!hasMeasurements ? <section className="panel recovery-connect">
+        <h2>Your recovery measurements</h2>
+        <p>Connect Apple Health to see your sleep, resting heart rate and HRV. You can also add measurements in a check-in.</p>
+        <button className="button secondary" onClick={onViewData}>Connect Apple Health <ArrowRight size={16} /></button>
+      </section> : <>
       <div className="recovery-section-heading">
         <div>
           <p className="eyebrow">YOUR MEASUREMENTS</p>
@@ -294,6 +297,7 @@ export default function Recovery({
           />
         ))}
       </div>
+      <details className="advanced-section"><summary>How these measurements are compared</summary>
       <p className="recovery-method">
         Imported heart values are daily means per source; HRV is SDNN, not
         RMSSD. Sleep totals combine overlapping asleep records and include naps,
@@ -302,6 +306,8 @@ export default function Recovery({
         median of the 28 days before the latest measurement, with at least 7
         recorded days. This is a product convention, not a clinical signal.
       </p>
+      </details>
+      </>}
       <section className="panel recovery-training">
         <div className="recovery-section-heading">
           <div>
@@ -363,6 +369,7 @@ export default function Recovery({
           Log activity <ArrowRight size={16} />
         </button>
       </section>
+      {!!distinctCheckins.length && <>
       <section className="panel recovery-subjective">
         <div className="recovery-section-heading">
           <div>
@@ -405,6 +412,7 @@ export default function Recovery({
           quality, mood and motivation: 1 poor or low, 5 good or high.
         </p>
       </section>
+      </>}
       <section className="recovery-history">
         <div className="recovery-section-heading">
           <div>

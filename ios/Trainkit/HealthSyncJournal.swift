@@ -1,6 +1,6 @@
 import Foundation
 
-/// Only the four explicitly requested, read-only HealthKit types leave the device.
+/// Read-only HealthKit samples and optional, explicitly enabled workout statistics.
 struct HealthSyncRecord: Codable {
     let id: String
     var type: String
@@ -13,6 +13,11 @@ struct HealthSyncRecord: Codable {
     var durationMin: Double?
     var distanceKm: Double?
     var value: Double?
+    var avgHeartRate: Double?
+    var avgPowerWatts: Double?
+    var elevationM: Double?
+    var swimStrokeCount: Int?
+    var poolLengthM: Double?
 
     var dictionary: [String: Any] {
         // The bridge and native uploader use exactly the same sample representation.
@@ -58,6 +63,12 @@ struct HealthSyncConnection: Codable {
     var lastSyncedAt: Date?
     var uploadedSamples = 0
     var skippedSamples = 0
+    // Optional additions keep journals written by older builds decodable.
+    var scan: HealthSyncScan?
+    var historyImportComplete: Bool?
+    var workoutMetricsEnabled: Bool?
+    var workoutHistoryStart: Date?
+    var needsWorkoutBackfill: Bool?
 
     /// The checkpoint moves only after a matching server acknowledgement. A crash before
     /// this atomic journal write resends the same batch ID/sequence, which is idempotent.
@@ -68,6 +79,16 @@ struct HealthSyncConnection: Codable {
               acknowledgement.sequence == batch.sequence,
               batch.sequence == nextSequence else { throw HealthSyncJournalError.invalidAcknowledgement }
         checkpoints[batch.sampleType] = HealthSyncCheckpoint(anchor: batch.nextAnchor)
+        scan?.acknowledge(type: batch.sampleType, exhausted: batch.rawCount < 200)
+        if needsWorkoutBackfill == true {
+            // Never mutate an already queued payload; finish it before restarting
+            // the workout query with its expanded permission/history scope.
+            checkpoints.removeValue(forKey: "HKWorkoutTypeIdentifier")
+            scan?.reopen(type: "HKWorkoutTypeIdentifier")
+            historyImportComplete = false
+            needsWorkoutBackfill = false
+        }
+        if scan?.isComplete == true { historyImportComplete = true }
         nextSequence += 1
         uploadedSamples += batch.records.count
         skippedSamples += batch.skippedCount
@@ -82,6 +103,8 @@ struct HealthSyncConnection: Codable {
         // Do not retain sample payloads once sharing stops. Unacknowledged anchors remain
         // unchanged, so an explicit future opt-in can safely restart the history import.
         pending = nil
+        scan = nil
+        historyImportComplete = false
     }
 }
 
@@ -92,4 +115,38 @@ struct HealthSyncJournal: Codable {
 
 enum HealthSyncJournalError: Error {
     case invalidAcknowledgement
+}
+
+/// Durable round-robin cursor: a time slice does not restart at the first type.
+/// Exhaustion is committed together with the matching batch acknowledgement.
+struct HealthSyncScan: Codable {
+    let types: [String]
+    private(set) var finished: Set<String> = []
+    private(set) var nextIndex = 0
+    var isComplete: Bool { types.allSatisfy { finished.contains($0) } }
+
+    mutating func nextType() -> String? {
+        guard !types.isEmpty else { return nil }
+        for _ in types {
+            let type = types[nextIndex % types.count]
+            nextIndex = (nextIndex + 1) % types.count
+            if !finished.contains(type) { return type }
+        }
+        return nil
+    }
+    mutating func acknowledge(type: String, exhausted: Bool) {
+        guard types.contains(type) else { return }
+        if exhausted { finished.insert(type) } else { finished.remove(type) }
+    }
+    mutating func reopen(type: String) { finished.remove(type) }
+}
+
+/// iOS time limits apply after leaving the foreground, not to an open import.
+struct HealthSyncBudget {
+    private var backgroundSince: Date?
+    mutating func shouldCancel(isForeground: Bool, at date: Date) -> Bool {
+        if isForeground { backgroundSince = nil; return false }
+        backgroundSince = backgroundSince ?? date
+        return date.timeIntervalSince(backgroundSince!) >= 20
+    }
 }

@@ -33,6 +33,8 @@ export interface PlanningHubProps {
   schedule: ScheduledSession[];
   onChange: (next: AppState) => void;
   onOpenSession?: (session: ScheduledSession) => void;
+  initialView?: string;
+  onViewChange?: (view: string) => void;
 }
 const label = (d: string) =>
   new Date(`${d}T12:00:00`).toLocaleDateString(undefined, {
@@ -57,10 +59,13 @@ export default function PlanningHub({
   schedule,
   onChange,
   onOpenSession,
+  initialView = "week",
+  onViewChange,
 }: PlanningHubProps) {
   const today = dateKey(new Date()),
     p = planningFor(state);
   const weekStartsOn = state.profile.weekStartsOn ?? 1;
+  const [view, setView] = useState(initialView);
   const [selectedWeek, setWeek] = useState(today),
     [action, setAction] = useState<AdaptationAction>("cap"),
     [cap, setCap] = useState(state.profile.weeklyBudgetMin),
@@ -176,13 +181,17 @@ export default function PlanningHub({
       <div className="planning-heading">
         <div>
           <p className="eyebrow">Plan around your life</p>
-          <h1>Availability & weekly review</h1>
+          <h1>Fit my week</h1>
           <p>
             Combine your sports, protect your time, and review each proposed
             change.
           </p>
         </div>
       </div>
+      <div className="section-switcher" role="group" aria-label="Weekly planning sections">
+        {[["week", "This week"], ["availability", "Availability"], ["adjust", "Adjust week"], ["calendar", "Calendar"]].map(([id, label]) => <button key={id} aria-pressed={view === id} onClick={() => { setView(id); onViewChange?.(id); }}>{label}</button>)}
+      </div>
+      {view === "availability" && <><p className="muted">Changes save automatically. Daily time includes training, setup and travel; your weekly budget remains the overall limit.</p>
       <section className="panel planning-section">
         <h2>Goal & supporting sports</h2>
         <div className="planning-fields">
@@ -431,14 +440,14 @@ export default function PlanningHub({
           ))}
         </ul>
       </section>
+      </>}
+      {view === "week" && <>
       <section className="panel planning-section" id="planning-weekly-review">
         <div className="planning-heading">
           <div>
             <h2>Combined weekly review</h2>
             <p>
-              Known time includes workout, setup and travel. Half of round-trip
-              travel is reserved before the workout and half afterward. Unknown
-              time is never estimated.
+              Workout, setup and travel time against your availability. Missing durations stay unknown.
             </p>
           </div>
           <label>
@@ -591,6 +600,8 @@ export default function PlanningHub({
           ))}
         </div>
       </section>
+      </>}
+      {view === "adjust" && <>
       <section className="panel planning-section">
         <h2>Busy week & return decisions</h2>
         <p>
@@ -951,6 +962,8 @@ export default function PlanningHub({
           Review this week with recovery context
         </button>
       </section>
+      </>}
+      {view === "calendar" && <>
       <section className="panel planning-section">
         <h2>Apple & Google calendar</h2>
         <p>
@@ -1059,6 +1072,8 @@ export default function PlanningHub({
           </button>
         )}
       </section>
+      </>}
+      {view === "adjust" && <>
       <section className="panel planning-section">
         <h2>Decision history</h2>
         {!p.history.length ? (
@@ -1115,6 +1130,7 @@ export default function PlanningHub({
           </ul>
         )}
       </section>
+      </>}
       <p className="planning-status" role="status">
         {message}
       </p>

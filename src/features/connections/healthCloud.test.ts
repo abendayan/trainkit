@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initialState, parseBackup } from "../../lib/storage";
 import { setRequestSession } from "../auth/session";
-import { deleteHealthCloud, invalidateHealthCloudReads, mergeHealthCloud, readHealthCloud } from "./healthCloud";
+import { deleteHealthCloud, invalidateHealthCloudReads, isHealthSnapshotChanged, mergeHealthCloud, readHealthCloud } from "./healthCloud";
 import type { NativeSample } from "./model";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -33,11 +33,39 @@ describe("account Health feed", () => {
     vi.stubGlobal("fetch", fetcher);
     expect((await readHealthCloud()).records.map(sample => sample.id)).toEqual([id(3)]);
   });
+  it("exposes a descriptive retryable error when all snapshot attempts change", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response({}, 409)));
+    try { await readHealthCloud(); throw new Error("Expected snapshot conflict"); }
+    catch (error) {
+      expect(isHealthSnapshotChanged(error)).toBe(true);
+      expect((error as Error).message).toContain("Health records changed during sync");
+    }
+    expect(isHealthSnapshotChanged(new Error("offline"))).toBe(false);
+  });
   it("rejects an incomplete or malformed page instead of removing existing records", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response(page([record()], { recordCount: 2 }))));
     await expect(readHealthCloud()).rejects.toThrow("incomplete");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response(page([{ ...record(), durationMin: -1 }]))));
     await expect(readHealthCloud()).rejects.toThrow("invalid snapshot");
+  });
+  it("validates optional workout measurements before applying the complete cloud snapshot", async () => {
+    const run = {...record(),avgHeartRate:145,avgPowerWatts:230,elevationM:0};
+    const swim: NativeSample = {...record(2),sport:"swim",swimStrokeCount:1000,poolLengthM:25};
+    vi.stubGlobal("fetch",vi.fn().mockResolvedValue(response(page([run,swim]))));
+    const snapshot = await readHealthCloud();
+    const first = mergeHealthCloud(initialState(),snapshot);
+    expect(first.workouts[0]).toMatchObject({avgHeartRate:145,avgPowerWatts:230,elevationM:0});
+    expect(first.workouts[1]).toMatchObject({swimStrokeCount:1000,poolLengthM:25});
+    const enriched = mergeHealthCloud(first,{records:[{...record(),avgHeartRate:150},swim],lastSyncedAt:null});
+    expect(enriched.workouts[0]).toMatchObject({avgHeartRate:150,avgPowerWatts:230,elevationM:0});
+    for (const invalid of [
+      {...record(),avgHeartRate:"145"}, {...record(),avgPowerWatts:3001},
+      {...record(),swimStrokeCount:100}, {...swim,swimStrokeCount:1.5},
+      {...swim,elevationM:0}, {...record(),type:"hrv",value:50,avgHeartRate:50},
+    ]) {
+      vi.stubGlobal("fetch",vi.fn().mockResolvedValue(response(page([invalid as NativeSample]))));
+      await expect(readHealthCloud()).rejects.toThrow("invalid snapshot");
+    }
   });
   it("fences a same-account download when deletion or restore starts", async () => {
     let finish!: (value: Response) => void;
@@ -93,5 +121,16 @@ describe("account Health feed", () => {
     const merged = mergeHealthCloud(state, { records: [sample], lastSyncedAt: null });
     expect(merged.workouts).toHaveLength(1);
     expect(merged.workouts[0]).toMatchObject({ id: `healthkit-${sample.id}`, notes: "Old native annotation", intent: "easy" });
+  });
+  it("enriches legacy projections with incomplete cloud ownership while retaining metrics and annotations", () => {
+    const sample = {...record(),id:"abcdefab-1234-4000-8000-abcdefabcdef"};
+    const state = initialState();
+    state.workouts = [{id:`healthkit-${sample.id.toUpperCase()}`,sport:"run",date:sample.day,durationMin:30,distanceKm:5,avgPowerWatts:210,elevationM:0,source:"apple-health",sourceName:"Watch",intent:"easy",rpe:3,notes:"Legacy annotation",benchmark:"5K"}];
+    state.connections = {healthEnabled:true,healthStatus:"ready",healthCloud:{workoutIds:[],dailyKeys:[],recoveryKeys:[]}};
+    const merged = mergeHealthCloud(state,{records:[{...sample,avgHeartRate:145}],lastSyncedAt:null});
+    expect(merged.workouts).toHaveLength(1);
+    expect(merged.workouts[0]).toMatchObject({id:`healthkit-${sample.id}`,distanceKm:5,avgHeartRate:145,avgPowerWatts:210,elevationM:0,intent:"easy",rpe:3,notes:"Legacy annotation",benchmark:"5K"});
+    expect(merged.connections?.healthCloud?.workoutIds).toEqual([`healthkit-${sample.id}`]);
+    expect(parseBackup(JSON.stringify(merged))).toEqual(merged);
   });
 });

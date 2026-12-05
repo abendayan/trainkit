@@ -6,10 +6,14 @@ final class HealthReader {
     static var sampleTypes: [HKSampleType] {
         [HKObjectType.workoutType(), HKObjectType.categoryType(forIdentifier: .sleepAnalysis)!, HKObjectType.quantityType(forIdentifier: .restingHeartRate)!, HKObjectType.quantityType(forIdentifier: .heartRateVariabilitySDNN)!]
     }
+    static var workoutQuantityTypes: [HKQuantityType] {
+        [.heartRate, .runningPower, .cyclingPower, .distanceWalkingRunning,
+         .distanceCycling, .distanceSwimming, .swimmingStrokeCount].compactMap { HKObjectType.quantityType(forIdentifier: $0) }
+    }
     func authorize(completion: @escaping (Error?) -> Void) {
         guard HKHealthStore.isHealthDataAvailable() else { completion(CompanionError.message("HealthKit is unavailable on this device.")); return }
         // The success flag means the request finished; it does not reveal read grants.
-        store.requestAuthorization(toShare: [], read: Set(Self.sampleTypes)) { success, error in
+        store.requestAuthorization(toShare: [], read: Set(Self.sampleTypes + Self.workoutQuantityTypes)) { success, error in
             completion(error ?? (success ? nil : CompanionError.message("The Health permission request did not complete. Review access in Apple Health.")))
         }
     }
@@ -26,7 +30,7 @@ final class HealthReader {
                 if let error { firstError = firstError ?? error; return }
                 if results?.count == 50000 { warnings.append("The latest 50,000 samples per type were read; older samples may be omitted.") }
                 for sample in results ?? [] {
-                    if let record = Self.record(for: sample) { samples.append(record.dictionary) }
+                    if let record = Self.record(for: sample, includeWorkoutMetrics: true) { samples.append(record.dictionary) }
                 }
             }
             store.execute(query)
@@ -37,7 +41,7 @@ final class HealthReader {
         }
     }
 
-    static func record(for sample: HKSample) -> HealthSyncRecord? {
+    static func record(for sample: HKSample, includeWorkoutMetrics: Bool = false) -> HealthSyncRecord? {
         let interval = sample.endDate.timeIntervalSince(sample.startDate)
         guard sample.startDate.timeIntervalSince1970 >= 0, interval >= 0, interval <= 7 * 86400,
               sample.endDate <= Date().addingTimeInterval(86400) else { return nil }
@@ -71,6 +75,33 @@ final class HealthReader {
             if let distance = workout.totalDistance {
                 let value = distance.doubleValue(for: .meterUnit(with: .kilo))
                 if value.isFinite, value > 0, value <= 10000 { record.distanceKm = value }
+            }
+            if includeWorkoutMetrics {
+                func statistic(_ identifier: HKQuantityTypeIdentifier, unit: HKUnit, sum: Bool = false) -> Double? {
+                    guard let type = HKObjectType.quantityType(forIdentifier: identifier),
+                          let stats = workout.statistics(for: type),
+                          let quantity = sum ? stats.sumQuantity() : stats.averageQuantity() else { return nil }
+                    let value = quantity.doubleValue(for: unit)
+                    return value.isFinite ? value : nil
+                }
+                if let value = statistic(.heartRate, unit: .count().unitDivided(by: .minute())), (20...250).contains(value) { record.avgHeartRate = value }
+                if sport != "swim" {
+                    if let value = statistic(sport == "bike" ? .cyclingPower : .runningPower, unit: .watt()), value > 0, value <= 3000 { record.avgPowerWatts = value }
+                    if let elevation = workout.metadata?[HKMetadataKeyElevationAscended] as? HKQuantity {
+                        let value = elevation.doubleValue(for: .meter())
+                        if value.isFinite, (0...100000).contains(value) { record.elevationM = value }
+                    }
+                } else {
+                    if let value = statistic(.swimmingStrokeCount, unit: .count(), sum: true), value >= 1, value <= 1000000, value.rounded() == value { record.swimStrokeCount = Int(value) }
+                    if let length = workout.metadata?[HKMetadataKeyLapLength] as? HKQuantity {
+                        let value = length.doubleValue(for: .meter())
+                        if value.isFinite, value > 0, value <= 1000 { record.poolLengthM = value }
+                    }
+                }
+                if record.distanceKm == nil {
+                    let identifier: HKQuantityTypeIdentifier = sport == "swim" ? .distanceSwimming : sport == "bike" ? .distanceCycling : .distanceWalkingRunning
+                    if let value = statistic(identifier, unit: .meterUnit(with: .kilo), sum: true), value > 0, value <= 10000 { record.distanceKm = value }
+                }
             }
         } else if let sleep = sample as? HKCategorySample {
             guard [1, 3, 4, 5].contains(sleep.value), interval > 0, interval <= 86400 else { return nil }

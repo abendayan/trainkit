@@ -72,6 +72,7 @@ export function comparableRuns(
       continue;
     // Pace is rounded to 0.1 min/km, so comparable work stays close to the same recorded pace.
     const pace = (w.durationMin / w.distanceKm).toFixed(1);
+    const elevationM = d.elevationM ?? w.elevationM;
     const key = JSON.stringify([
       w.distanceKm,
       w.intent,
@@ -80,10 +81,10 @@ export function comparableRuns(
       normalize(d.environment),
       normalize(d.conditions),
       normalize(d.equipment),
-      d.elevationM ?? null,
+      elevationM ?? null,
     ]);
     const group = groups.get(key) ?? {
-      context: `${d.route} · ${d.environment} · ${d.conditions} · ${d.equipment} · ${w.distanceKm} km · ${w.intent} · ≈${pace} min/km · elevation ${d.elevationM == null ? "missing" : `${d.elevationM} m`}`,
+      context: `${d.route} · ${d.environment} · ${d.conditions} · ${d.equipment} · ${w.distanceKm} km · ${w.intent} · ≈${pace} min/km · elevation ${elevationM == null ? "missing" : `${elevationM} m`}`,
       workouts: [],
     };
     group.workouts.push(w);
@@ -105,7 +106,7 @@ export function sportSummary(
     (w) => w.sport === sport,
   );
   const elevation = selected
-    .map((w) => insights.perWorkout[w.id]?.elevationM)
+    .map((w) => insights.perWorkout[w.id]?.elevationM ?? w.elevationM)
     .filter((v): v is number => v != null);
   return {
     workouts: selected,

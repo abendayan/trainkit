@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Bike, Waves, Footprints, X, ArrowUpRight } from "lucide-react";
 import type { Sport } from "../types";
@@ -65,6 +65,9 @@ export function Modal({
   wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const dirty = useRef(false);
+  const [discarding, setDiscarding] = useState(false);
+  const requestClose = () => dirty.current ? setDiscarding(true) : onClose();
   useEffect(() => {
     const d = ref.current;
     const before = document.activeElement as HTMLElement | null;
@@ -79,9 +82,14 @@ export function Modal({
       ref={ref}
       className={`modal ${wide ? "wide" : ""}`}
       aria-labelledby="dialog-title"
-      onCancel={onClose}
+      onCancel={(event) => { event.preventDefault(); requestClose(); }}
+      onInputCapture={() => { dirty.current = true; }}
+      onChangeCapture={() => { dirty.current = true; }}
+      onClickCapture={event => {
+        if (event.target instanceof Element && event.target.closest('form button[aria-pressed]')) dirty.current = true;
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) requestClose();
       }}
     >
       <div className="modal-header">
@@ -92,12 +100,20 @@ export function Modal({
         <button
           className="icon-button"
           aria-label="Close dialog"
-          onClick={onClose}
+          onClick={requestClose}
         >
           <X size={21} />
         </button>
       </div>
       <div className="modal-body">{children}</div>
+      {discarding && <div className="discard-prompt" role="alert">
+        <strong>Discard your changes?</strong>
+        <p>Your entry hasn’t been saved.</p>
+        <div className="button-row">
+          <button className="button primary" autoFocus onClick={() => setDiscarding(false)}>Keep editing</button>
+          <button className="button secondary" onClick={onClose}>Discard changes</button>
+        </div>
+      </div>}
     </dialog>
   );
 }
