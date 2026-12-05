@@ -66,8 +66,38 @@ describe('authenticated private HealthKit sync', () => {
     await request('DELETE'); expect((await request()).data.records).toEqual([]);
     expect((await request('GET',undefined,{token:'b'})).data.recordCount).toBe(1);
     expect([...entries.keys()].sort()).toEqual([`health/accounts/${healthScope('a')}/state-v1.json`,`health/accounts/${healthScope('b')}/state-v1.json`].sort());
-    expect(store.get.mock.calls.every(([,options]) => JSON.stringify(options) === JSON.stringify({ access:'private',useCache:false }))).toBe(true);
+    expect(store.get.mock.calls.every(([,options]) => JSON.stringify(options) === JSON.stringify({ access:'private',useCache:false,headers:{'Accept-Encoding':'identity'} }))).toBe(true);
     expect(store.put.mock.calls.every(([, ,options]) => (options as any).access === 'private' && (options as any).addRandomSuffix === false)).toBe(true);
+  });
+  it('uses identity reads so compression cannot replace the strong write ETag after the first batch', async () => {
+    const { request, consent, store } = fixture();
+    const read = store.get.getMockImplementation()!;
+    store.get.mockImplementation(async (path, options) => {
+      const result = await read(path, options);
+      if (!result) return result;
+      const bytes = JSON.parse([...store.put.mock.calls].reverse().find(([key]) => key === path)?.[1] ?? '{}');
+      const identity = (options as {headers?:Record<string,string>}).headers?.['Accept-Encoding'] === 'identity';
+      if (Object.keys(bytes.records ?? {}).length && !identity) {
+        return { ...result, blob: { ...result.blob, etag: `W/${result.blob.etag}` } };
+      }
+      return result;
+    });
+    const { sync } = await consent();
+    expect((await request('POST',sync())).status).toBe(200);
+    expect((await request('POST',sync([record(2)],[],2))).status).toBe(200);
+    expect((await request()).data.recordCount).toBe(2);
+    expect(store.put.mock.calls.filter(([, ,options]) => options.ifMatch).every(([, ,options]) => !options.ifMatch!.startsWith('W/'))).toBe(true);
+  });
+  it('logs rejection metadata without an upstream error message, token, account or sample', async () => {
+    const { request, store } = fixture();
+    const warning = vi.spyOn(console,'warn').mockImplementation(() => {});
+    try {
+      store.get.mockRejectedValueOnce(new Error('private upstream body: token=secret sample=private'));
+      expect((await request()).status).toBe(502);
+      expect(warning).toHaveBeenCalledWith('health_request_rejected',{status:502,category:'Error'});
+      const logs = JSON.stringify(warning.mock.calls);
+      for (const forbidden of ['secret','private','athlete@example','Bearer','userId','sourceName']) expect(logs).not.toContain(forbidden);
+    } finally { warning.mockRestore(); }
   });
   it('makes retrying a batch idempotent across object key order and rejects conflicting content or old sequence', async () => {
     const { request, consent, store } = fixture(); const { sync } = await consent(); const batch = sync();

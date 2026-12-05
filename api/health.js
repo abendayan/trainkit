@@ -41,7 +41,9 @@ async function readBody(req) {
 export function createHealthHandler(store, authenticate = verifyAppSession) {
   /** @param {string} path @returns {Promise<{state:import('../server/health-state.js').HealthState,etag:string|null}>} */
   async function load(path) {
-    const result = await store.get(path, { access: 'private', useCache: false });
+    // A compressed GET may expose a weak representation ETag, which cannot be
+    // used for If-Match. Read identity bytes so CAS uses the origin's strong tag.
+    const result = await store.get(path, { access: 'private', useCache: false, headers: { 'Accept-Encoding': 'identity' } });
     if (!result) return { state: newHealthState(), etag: null };
     if (result.statusCode !== 200) throw new Error('Health origin read failed');
     if (result.blob.size > MAX_STATE_BYTES) { await result.stream.cancel().catch(() => {}); throw new Error('Health snapshot size'); }
@@ -117,7 +119,13 @@ export function createHealthHandler(store, authenticate = verifyAppSession) {
           state.revision = randomUUID(); response = result.response;
         }
         try { await save(path,state,loaded.etag); return json(200,response); }
-        catch (error) { if (conflict(error)) continue; throw error; }
+        catch (error) {
+          if (conflict(error)) {
+            console.warn('health_storage_conflict', { attempt: attempt + 1, etagKind: loaded.etag ? loaded.etag.startsWith('W/') ? 'weak' : 'strong' : 'absent' });
+            continue;
+          }
+          throw error;
+        }
       }
       throw new HealthError(503,'Health sync is busy. Retry the same saved batch.');
     } catch (error) {
