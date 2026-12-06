@@ -1,4 +1,5 @@
 import type { CoachingJournal } from "./coaching/journal";
+import type { CoachingSyncLocal } from "./features/connections/coachingState";
 import type { WorkoutFeedback } from "./coaching/feedback";
 import type { PlanningState } from "./features/planning";
 import type { WorkoutPrescription } from "./coaching/prescriptions";
@@ -146,6 +147,8 @@ export interface AppState {
   connections?: ConnectionsState;
   athlete?: AthleteState;
   coaching?: CoachingJournal;
+  /** Device-local consent and merge baseline; omitted from portable backups. */
+  coachingSync?: CoachingSyncLocal;
   version: 1;
   profile: Profile;
   enrollments: Enrollment[];

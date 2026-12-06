@@ -76,6 +76,7 @@ import {
   loadState,
   createStateSaver,
   parseBackup,
+  withoutCoachingSync,
   mergeWorkouts,
 } from "./lib/storage";
 import { importHealthFile } from "./lib/health";
@@ -106,6 +107,7 @@ import ConnectionsHub, {
   recordSnapshot,
 } from "./features/connections";
 import { clearSyncPairing } from "./features/connections/cloud";
+import {useCoachingSync} from "./features/connections/useCoachingSync";
 import { pauseHealthCloud } from "./features/connections/healthCloud";
 import { defaultConnections } from "./features/connections/model";
 import AthleteHub from "./features/athlete";
@@ -217,6 +219,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
     previousWeek.current = { today, weekStartsOn };
     setWeek(value => getWeekStart(value === getWeekStart(previous.today, previous.weekStartsOn) ? today : addDays(value, 3), weekStartsOn));
   }, [weekStartsOn, today]);
+  const coachingSync=useCoachingSync(real,setReal,!loaded||!persistenceReady||!!demo,!!dialog||pageDraftDirty.current);
   useConnections(
     real,
     setReal,
@@ -447,6 +450,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
       if (!accountIsCurrent()) return;
       await recordSnapshot(real, new Date(), true);
       if (!accountIsCurrent()) return;
+      coachingSync.stop();
       await pauseHealthCloud();
       if (!accountIsCurrent()) return;
       setReal({
@@ -1352,6 +1356,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                     state={state}
                     onChange={(next) => update(() => next)}
                     disabled={!!demo}
+                    coachingSync={coachingSync}
                   />
                   <details className="advanced-section">
                     <summary>Import files, download backups & delete data</summary>
@@ -1508,7 +1513,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                           className="button secondary full"
                           onClick={() =>
                             download(
-                              JSON.stringify(compactCloudTracks(state), null, 2),
+                              JSON.stringify(withoutCoachingSync(compactCloudTracks(state)), null, 2),
                               `trainkit-${demo ? "demo-" : ""}${today}.json`,
                             )
                           }
@@ -1906,7 +1911,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
       {dialog?.kind === "delete" ? (
         <Modal
           title="Delete your personal training data?"
-          subtitle="This removes your records, local recovery points and saved pairing code from this device. Delete cloud Health records and encrypted cloud versions separately in Your data if you also want to remove remote copies."
+          subtitle="This removes your records, local recovery points and saved pairing code from this device. Coaching sync is paused. Delete cloud coaching, Health records and encrypted cloud versions separately in Your data if you also want to remove remote copies."
           onClose={() => setDialog(null)}
         >
           <p>Download a JSON backup first if you would like to keep a copy.</p>
@@ -1921,6 +1926,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
               className="button danger-button"
               onClick={async () => {
                 try {
+                coachingSync.stop();
                 await pauseHealthCloud();
                 if (!accountIsCurrent()) return;
                 stopNativeDetails();

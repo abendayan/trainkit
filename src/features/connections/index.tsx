@@ -5,6 +5,8 @@ import type { AppState } from "../../types";
 import { defaultConnections } from "./model";
 import { nativeCall, nativeHealthAvailable } from "./bridge";
 import HealthCloudConnection from "./HealthCloudConnection";
+import CoachingSyncPanel from "./CoachingSyncPanel";
+import type {CoachingSyncController} from "./useCoachingSync";
 import { mergeHealthCloud, pauseHealthCloud, readHealthCloud, currentHealthReadEpoch } from "./healthCloud";
 import { createHealthRefresh, parseNativeHealthStatus, registerHealthRefresh } from "./healthRefresh";
 import { captureRequestSession } from "../auth/session";
@@ -142,10 +144,12 @@ export function ConnectionsHub({
   state,
   onChange,
   disabled = false,
+  coachingSync,
 }: {
   state: AppState;
   onChange: (next: AppState) => void;
   disabled?: boolean;
+  coachingSync?: CoachingSyncController;
 }) {
   const [section, setSection] = useState("health");
   const [busy, setBusy] = useState(false),
@@ -206,9 +210,10 @@ export function ConnectionsHub({
   return (
     <div className="connections-hub">
       <div className="section-switcher" role="group" aria-label="Connection settings">
-        {[["health", "Apple Health"], ["calendar", "Calendar"], ["backup", "Backups"], ["transfer", "Device transfer"]].map(([id, label]) => <button key={id} aria-pressed={section === id} onClick={() => setSection(id)}>{label}</button>)}
+        {[["health", "Apple Health"], ["coaching", "Coaching sync"], ["calendar", "Calendar"], ["backup", "Backups"], ["transfer", "Device transfer"]].map(([id, label]) => <button key={id} aria-pressed={section === id} onClick={() => setSection(id)}>{label}</button>)}
       </div>
       {section === "health" && <HealthCloudConnection state={state} onChange={onChange} disabled={disabled || busy} />}
+      {section === "coaching" && coachingSync && <CoachingSyncPanel state={state} controller={coachingSync} disabled={disabled || busy}/>}
       {section === "backup" && <section className="panel form">
         <h2>Backups & recovery</h2>
         <p>
@@ -321,8 +326,8 @@ export function ConnectionsHub({
               This backup has {restoreCandidate.workouts.length} {restoreCandidate.workouts.length === 1 ? "workout" : "workouts"},{" "}
               {restoreCandidate.enrollments.length} {restoreCandidate.enrollments.length === 1 ? "plan" : "plans"} and{" "}
               {restoreCandidate.checkIns.length} {restoreCandidate.checkIns.length === 1 ? "check-in" : "check-ins"}. Current device data
-              will be replaced. Automatic Health refresh will be stopped until
-              you enable it again.
+              will be replaced. Automatic Health refresh and coaching sync will be stopped until
+              you enable them again.
             </p>
             <button
               className="button primary"
@@ -332,6 +337,7 @@ export function ConnectionsHub({
                   const account = captureRequestSession();
                   await recordSnapshot(latest.current, new Date(), true);
                   account.assertCurrent();
+                  coachingSync?.stop();
                   await pauseHealthCloud();
                   account.assertCurrent();
                   onChange({

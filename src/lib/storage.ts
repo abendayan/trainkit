@@ -1,4 +1,5 @@
 import { validateCoachingJournal } from "../coaching/journal";
+import { validCoachingLocal } from "../../server/coaching-state.js";
 import { validateWorkoutFeedback } from "../coaching/feedback";
 import { validateSegmentReview } from "../coaching/segmentation";
 import { validWorkoutTrack, checkTrackBudget, validCloudTrackPointer, compactCloudTracks } from "../coaching/tracks";
@@ -90,14 +91,15 @@ const workout = (v: unknown): v is Workout =>
   optional(v.nativeDetailsDisabled, (x) => typeof x === "boolean") &&
   optional(v.segmentReview, validateSegmentReview) &&
   optional(v.feedback, validateWorkoutFeedback);
-function validate(v: unknown): v is AppState {
+export function validateTrainingState(v: unknown): v is AppState {
   if (
     !obj(v) ||
     !optional(v.planning, validatePlanning) ||
     !optional(v.insights, validateInsights) ||
     !optional(v.connections, validateConnections) ||
     !optional(v.athlete, validateAthlete) ||
-    !optional(v.coaching, validateCoachingJournal)
+    !optional(v.coaching, validateCoachingJournal) ||
+    !optional(v.coachingSync, validCoachingLocal)
   )
     return false;
   if (
@@ -306,15 +308,20 @@ export function parseBackup(text: string): AppState {
   } catch {
     throw new Error("Backup is not valid JSON.");
   }
-  if (!validate(data))
+  if (!validateTrainingState(data))
     throw new Error("Backup has an unsupported version or invalid data.");
-  return data;
+  return withoutCoachingSync(data);
+}
+/** Portable backups cannot grant device-specific cloud consent. */
+export function withoutCoachingSync(state:AppState):AppState {
+  const {coachingSync: _local,...portable}=state;
+  return portable;
 }
 export async function loadState(): Promise<AppState> {
   const storageKey = accountStorageKey(KEY);
   const value: unknown = await get(storageKey);
   if (value === undefined) return initialState();
-  if (!validate(value))
+  if (!validateTrainingState(value))
     throw new Error("Saved data is invalid. Restore a backup to continue.");
   return value;
 }
@@ -326,7 +333,7 @@ export function createStateSaver(): (state: AppState) => Promise<void> {
   const storageKey = accountStorageKey(KEY);
   return async (state) => {
     const compact=compactCloudTracks(state);
-    if (!validate(compact)) throw new Error("Cannot save invalid training data.");
+    if (!validateTrainingState(compact)) throw new Error("Cannot save invalid training data.");
     await set(storageKey, compact);
   };
 }
