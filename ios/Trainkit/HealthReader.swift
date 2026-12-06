@@ -362,6 +362,9 @@ extension HealthReader {
                 try verify()
                 guard entry.dateInterval.start >= workout.startDate, entry.dateInterval.end <= workout.endDate,
                       let owner = entry.sample else { continue }
+                // A single quantity covering practically the entire workout is
+                // an aggregate, not an interval series. Keep it in the summary only.
+                if owner.count <= 1, entry.dateInterval.duration >= max(1, workout.endDate.timeIntervalSince(workout.startDate) * 0.9) { continue }
                 let source = owner.sourceRevision.source.bundleIdentifier
                 guard !source.isEmpty, source.utf8.count <= 140 else { continue }
                 if let previous = result.source, previous != source { return RawSeries(ambiguous: true) }
@@ -383,8 +386,66 @@ extension HealthReader {
         return result
     }
 
+    /// Preserve HealthKit's recorded time intervals. Modern laps/segments
+    /// are ranges; older lap endpoints and point markers are kept verbatim.
+    /// Workout activities have their own source statistics, not workout totals.
+    private static func recordedEvents(_ workout: HKWorkout, sport: String) throws -> [[String: Any]] {
+        var result: [[String: Any]] = []
+        for event in workout.workoutEvents ?? [] {
+            let interval = event.dateInterval
+            guard interval.start >= workout.startDate, interval.end <= workout.endDate else { continue }
+            let kind: String
+            switch event.type {
+            case .lap: kind = "lap"
+            case .segment: kind = "segment"
+            case .marker: kind = "marker"
+            case .pause: kind = "pause"
+            case .resume: kind = "resume"
+            case .motionPaused: kind = "motion-paused"
+            case .motionResumed: kind = "motion-resumed"
+            case .pauseOrResumeRequest: kind = "pause-resume-request"
+            @unknown default: continue
+            }
+            var item: [String: Any] = ["kind": kind, "startMs": milliseconds(interval.start), "endMs": milliseconds(interval.end)]
+            if kind == "lap", let length = event.metadata?[HKMetadataKeyLapLength] as? HKQuantity {
+                let metres = length.doubleValue(for: .meter())
+                if metres.isFinite, (0...10_000_000).contains(metres) { item["distanceM"] = metres }
+            }
+            result.append(item)
+        }
+        let activities = workout.workoutActivities
+        for activity in activities {
+            guard let end = activity.endDate, activity.startDate >= workout.startDate, end <= workout.endDate, end > activity.startDate,
+                  activity.workoutConfiguration.activityType == workout.workoutActivityType,
+                  activities.count > 1 || activity.startDate > workout.startDate || end < workout.endDate else { continue }
+            var item: [String: Any] = ["kind": "activity", "startMs": milliseconds(activity.startDate), "endMs": milliseconds(end)]
+            let duration = activity.duration
+            if duration.isFinite, duration > 0, duration <= end.timeIntervalSince(activity.startDate) + 1 { item["durationSec"] = duration }
+            let distanceID: HKQuantityTypeIdentifier = sport == "run" ? .distanceWalkingRunning : sport == "bike" ? .distanceCycling : .distanceSwimming
+            if let type = HKObjectType.quantityType(forIdentifier: distanceID), let quantity = activity.statistics(for: type)?.sumQuantity() {
+                let value = quantity.doubleValue(for: .meter())
+                if value.isFinite, (0...10_000_000).contains(value) { item["distanceM"] = value }
+            }
+            if let type = HKObjectType.quantityType(forIdentifier: .heartRate), let quantity = activity.statistics(for: type)?.averageQuantity() {
+                let value = quantity.doubleValue(for: HKUnit.count().unitDivided(by: .minute()))
+                if value.isFinite, (20...250).contains(value) { item["avgHeartRate"] = value }
+            }
+            if sport != "swim", let type = HKObjectType.quantityType(forIdentifier: sport == "run" ? .runningPower : .cyclingPower), let quantity = activity.statistics(for: type)?.averageQuantity() {
+                let value = quantity.doubleValue(for: .watt())
+                if value.isFinite, (0...5000).contains(value) { item["avgPowerWatts"] = value }
+            }
+            result.append(item)
+        }
+        guard result.count <= 4000 else { throw CompanionError.message("This workout has too many recorded events to import without loss.") }
+        return result.sorted {
+            let a = $0["startMs"] as! Int64, b = $1["startMs"] as! Int64
+            if a != b { return a < b }
+            return ($0["endMs"] as! Int64) < ($1["endMs"] as! Int64)
+        }
+    }
+
     @MainActor
-    func readWorkoutTrack(id: UUID, includeRoute: Bool, verify: () throws -> Void) async throws -> [String: Any] {
+    func authorizeWorkoutDetails(includeRoute: Bool, verify: () throws -> Void) async throws {
         try verify()
         guard HKHealthStore.isHealthDataAvailable() else { throw CompanionError.message("Apple Health is not available on this device.") }
         var types = Set<HKObjectType>(Self.workoutQuantityTypes.map { $0 as HKObjectType })
@@ -397,6 +458,14 @@ extension HealthReader {
                 else { continuation.resume(throwing: CompanionError.message("The Health read request did not complete.")) }
             }
         }
+        try verify()
+    }
+
+    @MainActor
+    func readWorkoutTrack(id: UUID, includeRoute: Bool, requestAccess: Bool = true, verify: () throws -> Void) async throws -> [String: Any] {
+        try verify()
+        guard HKHealthStore.isHealthDataAvailable() else { throw CompanionError.message("Apple Health is not available on this device.") }
+        if requestAccess { try await authorizeWorkoutDetails(includeRoute: includeRoute, verify: verify) }
         try verify()
         let descriptor = HKSampleQueryDescriptor(predicates: [.workout(HKQuery.predicateForObject(with: id))], sortDescriptors: [], limit: 2)
         let matches = try await descriptor.result(for: store)
@@ -428,9 +497,26 @@ extension HealthReader {
             try verify()
             var series = try await rawSeries(spec: spec, predicate: associated, workout: workout, verify: verify)
             var provenance = "associated"
-            if !series.ambiguous, series.points.isEmpty, sourceIsolated, !spec.cumulative {
+            if !series.ambiguous, series.points.isEmpty, sourceIsolated, (!spec.cumulative || spec.key == "distanceDeltaM") {
                 series = try await rawSeries(spec: spec, predicate: NSCompoundPredicate(andPredicateWithSubpredicates: [window, source]), workout: workout, verify: verify)
                 provenance = "source-window"
+                if spec.key == "distanceDeltaM", !series.points.isEmpty {
+                    // Standalone cumulative quantities must be isolated and
+                    // agree with recorded workout distance before attribution.
+                    let ordered = series.points.sorted { ($0["timeMs"] as! Int64) < ($1["timeMs"] as! Int64) }
+                    let total = ordered.reduce(0.0) { $0 + ($1["distanceDeltaM"] as! Double) }
+                    let expected = summary.distanceKm.map { $0 * 1000 }
+                    var previousEnd = Self.milliseconds(workout.startDate)
+                    var nonoverlap = true
+                    for point in ordered {
+                        let start = point["timeMs"] as! Int64, end = point["sampleEndMs"] as! Int64
+                        if start < previousEnd || end <= start { nonoverlap = false; break }
+                        previousEnd = end
+                    }
+                    if !nonoverlap || expected == nil || abs(total - expected!) > max(100, expected! * 0.05) {
+                        series = RawSeries(ambiguous: true)
+                    }
+                }
             }
             if !series.ambiguous, series.points.isEmpty, !spec.cumulative, let deviceIdentity {
                 series = try await rawSeries(spec: spec, predicate: NSCompoundPredicate(andPredicateWithSubpredicates: [window, deviceIdentity]), workout: workout, verify: verify)
@@ -484,19 +570,39 @@ extension HealthReader {
             }
         }
         try verify()
-        guard !points.isEmpty else { throw CompanionError.message("No raw samples are readable for this workout. Review Health permissions or import the original recording file.") }
-        let resumes = (workout.workoutEvents ?? []).filter { $0.type == .resume || $0.type == .motionResumed }
-            .map { Self.milliseconds($0.dateInterval.start) }.sorted()
-        points.sort { ($0["timeMs"] as! Int64) < ($1["timeMs"] as! Int64) }
+        let events = try Self.recordedEvents(workout, sport: sport)
+        guard !points.isEmpty || !events.isEmpty else { throw CompanionError.message("No raw samples or workout events are readable. Review Health access or import the original recording file.") }
+        if points.isEmpty { warnings.append("Workout events were readable, but no raw sensor series were available.") }
+        if events.isEmpty { warnings.append("No recorded HealthKit workout events were available.") }
+        let boundaries = Array(Set((workout.workoutEvents ?? []).filter {
+            $0.type == .pause || $0.type == .resume || $0.type == .motionPaused || $0.type == .motionResumed
+        }.map { Self.milliseconds($0.dateInterval.start) })).sorted()
+        // Combine only disjoint fields at the same exact interval. Do not
+        // average, downsample, or lose conflicting readings.
+        points.sort {
+            let a = $0["timeMs"] as! Int64, b = $1["timeMs"] as! Int64
+            if a != b { return a < b }
+            return ($0["sampleEndMs"] as? Int64 ?? a) < ($1["sampleEndMs"] as? Int64 ?? b)
+        }
+        var compact: [[String: Any]] = []
         var segment = 0
-        for index in points.indices {
-            let time = points[index]["timeMs"] as! Int64
-            while segment < resumes.count && resumes[segment] <= time { segment += 1 }
-            points[index]["segment"] = segment
+        for var point in points {
+            let time = point["timeMs"] as! Int64
+            while segment < boundaries.count && boundaries[segment] <= time { segment += 1 }
+            point["segment"] = segment
+            if var previous = compact.last,
+               previous["timeMs"] as? Int64 == time,
+               previous["sampleEndMs"] as? Int64 == point["sampleEndMs"] as? Int64,
+               point.keys.filter({ !["timeMs","sampleEndMs","segment"].contains($0) }).allSatisfy({ previous[$0] == nil }) {
+                for (key,value) in point { previous[key] = value }
+                compact[compact.count-1] = previous
+            } else { compact.append(point) }
         }
         let track: [String: Any] = [
             "version": 1, "format": "healthkit", "startMs": Self.milliseconds(workout.startDate),
-            "points": points, "laps": [], "seriesSources": sources
+            "workoutEndMs": Self.milliseconds(workout.endDate), "events": events,
+            "points": compact, "laps": [], "seriesSources": sources,
+            "nativeRead": ["version": 2, "routeRequested": includeRoute, "warnings": warnings]
         ]
         let result: [String: Any] = ["workoutId": "healthkit-\(id.uuidString.lowercased())", "sport": sport, "track": track, "warnings": warnings]
         guard try JSONSerialization.data(withJSONObject: result).count <= 12 * 1024 * 1024 else {

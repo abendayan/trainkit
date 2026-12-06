@@ -42,12 +42,12 @@ export default function NativeWorkoutTrackImport({ state, workout, onChange, dis
   const coverage = result ? trackCoverage(result.track) : undefined;
   return <section className="panel form">
     <h3>Read original Apple Health samples</h3>
-    <p>Import the recorded sensor series for this activity directly from the iPhone. This is separate from automatic Health summary sync.</p>
+    <p>Import recorded sensor series, lap/segment events, and activity-part summaries for this activity directly from the iPhone. This is separate from automatic Health summary sync.</p>
     <label className="checkbox-label"><input type="checkbox" checked={route} disabled={busy}
       onChange={e => {setRoute(e.target.checked); setResult(undefined);}} /> Include precise GPS route, if available</label>
     <button type="button" className="button secondary" onClick={() => void read()} disabled={busy}>{busy ? "Reading Apple Health…" : "Read workout measurements"}</button>
     {result && coverage && <div className="form">
-      <strong>{coverage.points.toLocaleString()} recorded samples</strong>
+      <strong>{coverage.points.toLocaleString()} sample entries · {coverage.events} recorded workout events</strong>
       <p>{coverage.heartRate.toLocaleString()} HR · {coverage.distance.toLocaleString()} distance · {coverage.speed.toLocaleString()} speed · {coverage.gps.toLocaleString()} GPS · {coverage.power.toLocaleString()} power · {coverage.steps.toLocaleString()} step samples · {coverage.runningForm.toLocaleString()} form samples.</p>
       {result.warnings.length > 0 && <ul>{result.warnings.map(w => <li key={w}>{w}</li>)}</ul>}
       <button type="button" className="button primary" onClick={save}>Save reviewed measurements locally</button>

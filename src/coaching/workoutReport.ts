@@ -5,7 +5,7 @@ import { analyzeTrackQuality, TRACK_QUALITY_POLICY } from "./trackQuality";
 import type { TrackQualityReport } from "./trackQuality";
 import { trackCoverage, validWorkoutTrack } from "./tracks";
 import type { TrackPoint, WorkoutTrack } from "./tracks";
-import { distanceSpans, trackEnd, reviewedWindows, proposeSegments } from "./segmentation";
+import { distanceSpans, trackEnd, reviewedWindows, proposeSegments, recordedHealthWindows } from "./segmentation";
 import type { DistanceSpan } from "./segmentation";
 import { terrainAnalysis, summarizeTerrain, TERRAIN_POLICY } from "./terrain";
 import { compareHistoricalRoutes, similarWorkouts, ROUTE_POLICY } from "./routeComparison";
@@ -229,7 +229,9 @@ function qualitySection(w:Workout,track:WorkoutTrack|undefined,q:TrackQualityRep
   if(!track||!q){facts.push(fact("summary-only","limitation","Only aggregate workout data is available. Splits, sensor artefacts, measured time in targets and terrain cannot be established from averages."));}
   else{
     const c=trackCoverage(track);
-    facts.push(fact("raw-samples","recorded",c.points.toLocaleString("en-US")+" original "+track.format.toUpperCase()+" sample entries, spanning "+reportClock((trackEnd(track)-track.startMs)/1000)+" elapsed."));
+    facts.push(fact("raw-samples","recorded",c.points.toLocaleString("en-US")+" "+track.format.toUpperCase()+" sample entries and "+c.events+" recorded workout events, spanning "+reportClock((trackEnd(track)-track.startMs)/1000)+" elapsed."));
+    if(!c.points)facts.push(fact("events-only","limitation","Recorded event boundaries are available, but no readable raw sensor measurements were returned."));
+    for(const [i,warning] of (track.nativeRead?.warnings??[]).entries())facts.push(fact("native-warning-"+i,"limitation",warning));
     for(const key of ["heartRate","gps","distance","power","speed"] as const){
       const m=q.metrics[key];rows.push({label:{heartRate:"Heart rate",gps:"GPS",distance:"Distance",power:"Power",speed:"Speed"}[key],value:m.samples?m.samples+" samples":"Not recorded",note:m.samples?m.invalidSamples+" invalid, "+m.suspectSamples+" suspect, "+m.gapCount+" gaps":undefined});
     }
@@ -365,7 +367,7 @@ function trackSection(w:Workout,track:WorkoutTrack,q:TrackQualityReport,spans:Di
   const spanSeconds=spans.reduce((sum,s)=>sum+(s.endMs-s.startMs)/1000,0);
   const measured=spans.reduce((sum,s)=>sum+s.distanceM,0);
   const elapsed=(end-track.startMs)/1000;
-  rows.push({label:"Raw elapsed interval",value:reportClock(elapsed),note:"From recording start to final sample/interval end, not inferred moving time"});
+  rows.push({label:"Raw elapsed interval",value:reportClock(elapsed),note:track.workoutEndMs!==undefined?"Recorded HealthKit workout start/end, not inferred moving time":"From recording start to final sample/interval end, not inferred moving time"});
   rows.push({label:"Usable recorded-distance time",value:pct(Math.min(1,spanSeconds/elapsed)),note:spanSeconds>0?distance(measured,w.sport)+" measured over "+reportClock(spanSeconds):"No usable continuous recorded-distance intervals"});
   if(w.distanceKm!==undefined&&spanSeconds/elapsed>=.99&&Math.abs(measured-w.distanceKm*1000)>Math.max(P.distanceToleranceM,w.distanceKm*1000*P.volumeToleranceFraction))
     facts.push(fact("distance-disagreement","derived","Raw recorded-distance intervals and the saved workout total disagree beyond the report's volume tolerance. Neither total is overwritten.","review"));
@@ -394,6 +396,16 @@ function trackSection(w:Workout,track:WorkoutTrack,q:TrackQualityReport,spans:Di
       facts.push(fact("split-progression","derived","First "+n+" full splits: "+pace(a,n*split.stepM,w.sport)+". Last "+n+": "+pace(b,n*split.stepM,w.sport)+". Different terrain, planned intensity and interruptions may explain the difference; this is not a fatigue or aerobic-decoupling test."));
     }
   }else facts.push(fact("splits-unavailable","limitation","There is not enough uninterrupted recorded distance for a full standard distance split."));
+  const healthWindows=recordedHealthWindows(track);
+  if(healthWindows.length){
+    tables.push({title:"Apple Health recorded laps and segments",columns:["Event","Elapsed boundaries","Measured distance","Elapsed","Covered pace / speed","Screened HR (samples; support)","Screened power (samples; support)","Source interval summary"],rows:healthWindows.slice(0,P.maxLapRows).map((e,i)=>[
+      (e.legacy?"Legacy lap":e.kind==="activity"?"Activity part":e.kind==="lap"?"Lap":"Segment")+" "+(i+1),
+      ...intervalRow(track,w,e.startMs,e.endMs,hr,power,spans,f),
+      [e.distanceM===undefined?"":distance(e.distanceM,w.sport),e.durationSec===undefined?"":reportClock(e.durationSec)+" recorded timer",e.avgHeartRate===undefined?"":f?.hrSensor==="suspect"?"HR withheld":Math.round(e.avgHeartRate)+" bpm recorded HR",e.avgPowerWatts===undefined?"":f?.powerSensor==="suspect"?"Power withheld":Math.round(e.avgPowerWatts)+" W recorded power"].filter(Boolean).join(" · ")||"—"
+    ]),note:"Original HealthKit event intervals (legacy lap endpoints interpreted separately). Segments may overlap; they are not automatically labeled as warm-up or threshold. Elapsed and source activity timer are separate. Showing "+Math.min(healthWindows.length,P.maxLapRows)+" of "+healthWindows.length+" intervals."});
+  }
+  const markers=(track.events??[]).filter(e=>e.endMs===e.startMs&&e.kind!=="lap");
+  if(markers.length)tables.push({title:"Apple Health event markers",columns:["Event","Elapsed time"],rows:markers.slice(0,P.maxLapRows).map(e=>[text(e.kind),intervalTime(track,e.startMs)]),note:"Recorded markers are not inferred stops or interval durations. Showing "+Math.min(markers.length,P.maxLapRows)+" of "+markers.length+" markers."});
   if(track.laps.length){
     tables.push({title:"Device-recorded laps",columns:["Lap","Start elapsed","Recorded timer","Recorded distance","Recorded pace / speed"],rows:track.laps.slice(0,P.maxLapRows).map((l,i)=>[
       String(i+1),intervalTime(track,l.startMs),l.durationSec===undefined?"—":reportClock(l.durationSec),l.distanceM===undefined?"—":distance(l.distanceM,w.sport),

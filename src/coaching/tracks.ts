@@ -33,12 +33,35 @@ export interface TrackLap {
   durationSec?: number;
   distanceM?: number;
 }
+export const workoutEventKinds = ["lap","segment","marker","pause","resume","motion-paused","motion-resumed","pause-resume-request","activity"] as const;
+export type WorkoutEventKind = typeof workoutEventKinds[number];
+/** HealthKit events retain their original date intervals. Activity summaries
+ * are only present when HKWorkoutActivity supplies them, never apportioned
+ * from a whole-workout statistic. Events may overlap; they are not block labels. */
+export interface RecordedWorkoutEvent {
+  kind: WorkoutEventKind;
+  startMs: number;
+  endMs: number;
+  distanceM?: number;
+  durationSec?: number;
+  avgHeartRate?: number;
+  avgPowerWatts?: number;
+}
+export interface NativeTrackRead {
+  version: 2;
+  routeRequested: boolean;
+  warnings?: string[];
+}
 export interface WorkoutTrack {
   version: 1;
   format: "tcx" | "fit" | "healthkit";
   startMs: number;
   points: TrackPoint[];
   laps: TrackLap[];
+  /** Actual HealthKit workout end, even when the last sensor sample is earlier. */
+  workoutEndMs?: number;
+  events?: RecordedWorkoutEvent[];
+  nativeRead?: NativeTrackRead;
   /** Per-series source and association evidence for native samples. */
   seriesSources?: Record<string, string>;
 }
@@ -63,17 +86,37 @@ export const pointRanges = {
 } as const;
 export function validWorkoutTrack(value: unknown): value is WorkoutTrack {
   if (!obj(value) || value.version !== 1 || !["tcx", "fit", "healthkit"].includes(String(value.format)) ||
-      !stamp(value.startMs) || !Array.isArray(value.points) || !value.points.length ||
+      !stamp(value.startMs) || !Array.isArray(value.points) || (!value.points.length && !(value.format==="healthkit"&&Array.isArray(value.events)&&value.events.length>0)) ||
       value.points.length > MAX_TRACK_POINTS || !Array.isArray(value.laps) || value.laps.length > 2000) return false;
   if (value.seriesSources !== undefined && (!obj(value.seriesSources) ||
       Object.entries(value.seriesSources).some(([k,v]) => (!Object.hasOwn(pointRanges,k) && k !== "gps") ||
         typeof v !== "string" || !v.length || v.length > 200))) return false;
   const start = value.startMs;
+  if(value.workoutEndMs!==undefined&&(!stamp(value.workoutEndMs)||value.workoutEndMs<=start||value.workoutEndMs>start+MAX_TRACK_DURATION_MS))return false;
+  const end=value.workoutEndMs as number|undefined;
+  if(value.events!==undefined){
+    if(value.format!=="healthkit"||!Array.isArray(value.events)||value.events.length>4000)return false;
+    let previous=start;
+    for(const e of value.events){
+      if(!obj(e)||!workoutEventKinds.includes(e.kind as WorkoutEventKind)||
+        !stamp(e.startMs)||!stamp(e.endMs)||e.startMs<previous||e.endMs<e.startMs||e.endMs>(end??start+MAX_TRACK_DURATION_MS)||
+        Object.keys(e).some(k=>!["kind","startMs","endMs","distanceM","durationSec","avgHeartRate","avgPowerWatts"].includes(k))||
+        !optional(e.distanceM,0,10_000_000)||!optional(e.durationSec,0.001,604800)||
+        !optional(e.avgHeartRate,20,250)||!optional(e.avgPowerWatts,0,5000)||
+        (e.durationSec!==undefined&&(e.kind!=="activity"||e.durationSec as number>(e.endMs-e.startMs)/1000+1))||
+        ((e.avgHeartRate!==undefined||e.avgPowerWatts!==undefined)&&e.kind!=="activity"))return false;
+      previous=e.startMs;
+    }
+  }
+  if(value.nativeRead!==undefined&&(!obj(value.nativeRead)||value.format!=="healthkit"||value.nativeRead.version!==2||
+      typeof value.nativeRead.routeRequested!=="boolean"||!Array.isArray(value.events)||end===undefined||
+      (value.nativeRead.warnings!==undefined&&(!Array.isArray(value.nativeRead.warnings)||value.nativeRead.warnings.length>30||
+        value.nativeRead.warnings.some(w=>typeof w!=="string"||w.length>300)))))return false;
   let last = start, segment = -1;
   for (const p of value.points) {
-    if (!obj(p) || !stamp(p.timeMs) || p.timeMs < last || p.timeMs > start + MAX_TRACK_DURATION_MS ||
+    if (!obj(p) || !stamp(p.timeMs) || p.timeMs < last || p.timeMs > (end??start + MAX_TRACK_DURATION_MS) ||
         !n(p.segment, 0, MAX_TRACK_POINTS) || !Number.isInteger(p.segment) || p.segment < segment ||
-        (p.sampleEndMs !== undefined && (!stamp(p.sampleEndMs) || p.sampleEndMs < p.timeMs || p.sampleEndMs > start + MAX_TRACK_DURATION_MS)) ||
+        (p.sampleEndMs !== undefined && (!stamp(p.sampleEndMs) || p.sampleEndMs < p.timeMs || p.sampleEndMs > (end??start + MAX_TRACK_DURATION_MS))) ||
         Object.keys(p).some(k => k !== "timeMs" && k !== "segment" && k !== "sampleEndMs" && !Object.hasOwn(pointRanges, k)) ||
         (p.latitude === undefined) !== (p.longitude === undefined) ||
         !Object.entries(pointRanges).every(([key, [lo, hi]]) => optional(p[key], lo, hi))) return false;
@@ -90,6 +133,8 @@ export function validWorkoutTrack(value: unknown): value is WorkoutTrack {
 }
 export const trackCoverage = (track: WorkoutTrack) => ({
   points: track.points.length,
+  events: track.events?.length??0,
+  intervals: track.events?.filter(e=>["lap","segment","activity"].includes(e.kind)&&e.endMs>e.startMs).length??0,
   heartRate: track.points.filter(p => p.heartRate !== undefined).length,
   gps: track.points.filter(p => p.latitude !== undefined && p.longitude !== undefined).length,
   elevation: track.points.filter(p => p.altitudeM !== undefined).length,

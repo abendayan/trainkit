@@ -49,7 +49,7 @@ export function trackSignature(track: WorkoutTrack): string {
   return (hash>>>0).toString(16).padStart(8,"0")+"-"+raw.length;
 }
 export function trackEnd(track: WorkoutTrack): number {
-  return track.points.reduce((end,p)=>Math.max(end,p.sampleEndMs??p.timeMs),track.startMs);
+  return track.points.reduce((end,p)=>Math.max(end,p.sampleEndMs??p.timeMs),track.workoutEndMs??track.events?.reduce((end,e)=>Math.max(end,e.endMs),track.startMs)??track.startMs);
 }
 export function reviewedWindows(workout: Workout): SegmentWindow[] {
   if (!workout.track || !validateSegmentReview(workout.segmentReview) ||
@@ -99,7 +99,8 @@ export function distanceSpans(track: WorkoutTrack,sport:Sport,quality=analyzeTra
     let previousEnd=-1;
     for(const {p,i} of deltas){
       const end=p.sampleEndMs??p.timeMs;
-      if(!rejected.has(i)&&p.timeMs>=previousEnd) add(p.timeMs,end,p.distanceDeltaM!,p.segment);
+      // Coarse whole-workout distance totals do not establish a distance series.
+      if(!rejected.has(i)&&p.timeMs>=previousEnd&&end-p.timeMs<=30000) add(p.timeMs,end,p.distanceDeltaM!,p.segment);
       previousEnd=Math.max(previousEnd,end);
     }
   }
@@ -158,6 +159,25 @@ export function summarizeSegment(track:WorkoutTrack,sport:Sport,window:Pick<Segm
     ...(hr.mean===undefined?{}:{avgHeartRate:hr.mean}),heartRateSamples:hr.count,excludedHrSamples:hr.rejected,
     ...(power.mean===undefined?{}:{avgPowerWatts:power.mean}),powerSamples:power.count};
 }
+/** Modern HealthKit lap/segment events are explicit intervals. Older lap
+ * markers define lap ends (Apple's documented legacy representation); only
+ * an entirely zero-duration lap sequence may be interpreted this way.
+ * Point markers and overlapping segments are never forced into a partition. */
+export function recordedHealthWindows(track:WorkoutTrack){
+  const events=track.events??[];
+  const laps=events.filter(e=>e.kind==="lap");
+  const legacy=laps.length>0&&laps.every(e=>e.startMs===e.endMs);
+  const windows:({kind:"lap"|"segment"|"activity";startMs:number;endMs:number;distanceM?:number;durationSec?:number;avgHeartRate?:number;avgPowerWatts?:number;legacy?:boolean})[]=[];
+  let previous=track.startMs;
+  for(const e of events){
+    if(e.kind!=="lap"&&e.kind!=="segment"&&e.kind!=="activity")continue;
+    if(e.kind==="lap"&&legacy){
+      if(e.startMs>previous)windows.push({kind:"lap",startMs:previous,endMs:e.startMs,...(e.distanceM===undefined?{}:{distanceM:e.distanceM}),legacy:true});
+      previous=Math.max(previous,e.startMs);
+    }else if(e.endMs>e.startMs)windows.push({...e,kind:e.kind});
+  }
+  return windows.sort((a,b)=>a.startMs-b.startMs||a.endMs-b.endMs||a.kind.localeCompare(b.kind));
+}
 export function recordedLapWindows(track:WorkoutTrack){
   const end=trackEnd(track);
   return track.laps.flatMap((lap,i)=>{
@@ -188,7 +208,7 @@ function orderedCandidates(workout:Workout,p:WorkoutPrescription,spans:DistanceS
   // the recording has no segment break, and the source time covers the whole run.
   const elapsed=(end-track.startMs)/1000;
   const totalTime=blocks.reduce((s,b)=>s+(b.durationSec??0),0);
-  if(blocks.every(b=>b.durationSec!==undefined)&&track.points.every(x=>x.segment===track.points[0].segment)&&
+  if(track.points.length&&blocks.every(b=>b.durationSec!==undefined)&&track.points.every(x=>x.segment===track.points[0].segment)&&
       Math.abs(elapsed-workout.durationMin*60)<=2&&Math.abs(totalTime-elapsed)<=2){
     let cursor=track.startMs;
     return blocks.map((b,i)=>{

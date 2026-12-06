@@ -123,3 +123,9 @@ Apple references: [observer lifecycle and device-only background verification](h
 [completion handler requirements](https://developer.apple.com/documentation/healthkit/hkobserverquerycompletionhandler),
 [background-delivery entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.healthkit.background-delivery),
 and [locked Health data](https://developer.apple.com/documentation/healthkit/protecting-user-privacy).
+
+## Native detail reader v2
+
+The native raw-track reader preserves actual HealthKit workout start/end, lap and segment intervals, legacy lap endpoints, markers, pause/resume events, and same-sport activity-part intervals with source statistics when available. Event-only recordings are supported. Reports and the block editor display these intervals separately from inferred/athlete-confirmed training blocks. The original event times are never apportioned from workout averages. The reader excludes single samples spanning practically the whole workout, combines compatible fields with identical time bounds without downsampling, and accepts standalone cumulative distance only in an isolated source window with nonoverlapping intervals and a total consistent with the workout. Device-window fallback remains discrete only. Recorded distance spans longer than 30 seconds are not used to reconstruct distance splits.
+
+Native bridge authorization for detailed reads is separate from the cloud uploader. `authorizeWorkoutDetails` requests access for explicit permission setup; `readWorkoutTrack` supports a read without repeating the permission prompt. Read success does not prove every permission was granted.

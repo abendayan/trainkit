@@ -274,6 +274,21 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
                     } catch { respond(nil, error) }
                 }
             } catch { respond(nil, error) }
+        case "authorizeWorkoutDetails":
+            do {
+                let identity = try NativeAccount.shared.requireIdentity(body["payload"])
+                guard let payload = body["payload"] as? [String: Any], let includeRoute = payload["includeRoute"] as? Bool else {
+                    throw CompanionError.message("Choose the workout detail permissions first.")
+                }
+                Task {
+                    do {
+                        try await health.authorizeWorkoutDetails(includeRoute: includeRoute) {
+                            try NativeAccount.shared.requireCurrent(identity)
+                        }
+                        respond(AccountTrackReply(identity: identity, payload: ["requested": true]), nil)
+                    } catch { respond(nil, error) }
+                }
+            } catch { respond(nil, error) }
         case "readWorkoutTrack":
             do {
                 let identity = try NativeAccount.shared.requireIdentity(body["payload"])
@@ -285,7 +300,7 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
                 }
                 Task {
                     do {
-                        let track = try await health.readWorkoutTrack(id: uuid, includeRoute: includeRoute) {
+                        let track = try await health.readWorkoutTrack(id: uuid, includeRoute: includeRoute, requestAccess: (payload["requestAccess"] as? Bool) ?? true) {
                             try NativeAccount.shared.requireCurrent(identity)
                         }
                         try NativeAccount.shared.requireCurrent(identity)

@@ -1,7 +1,7 @@
 import { useMemo,useState } from "react";
 import type { AppState,ScheduledSession,Workout } from "../../types";
 import type { SegmentRole,SegmentReview,SegmentWindow } from "../../coaching/segmentation";
-import { segmentRoles,proposeSegments,reviewSegments,reviewedWindows,summarizeSegment,recordedLapWindows,trackEnd,distanceSpans } from "../../coaching/segmentation";
+import { segmentRoles,proposeSegments,reviewSegments,reviewedWindows,summarizeSegment,recordedLapWindows,recordedHealthWindows,trackEnd,distanceSpans } from "../../coaching/segmentation";
 import { analyzeTrackQuality } from "../../coaching/trackQuality";
 import { effectivePrescription } from "./model";
 const titles:Record<SegmentRole,string>={warmup:"Warm-up",main:"Main / aerobic",quality:"Quality / intervals",recovery:"Recovery",cooldown:"Cool-down"};
@@ -25,6 +25,7 @@ export default function SegmentPanel({state,schedule,workout,onSave}:{
   const proposed=useMemo(()=>proposeSegments(workout,prescription),[workout,prescription]);
   const reviewed=useMemo(()=>reviewedWindows(workout),[workout]);
   const laps=useMemo(()=>recordedLapWindows(track),[track]);
+  const healthWindows=useMemo(()=>recordedHealthWindows(track),[track]);
   const last=trackEnd(track);
   const length=(last-track.startMs)/1000;
   const add=(windows:SegmentWindow[])=>{
@@ -32,7 +33,7 @@ export default function SegmentPanel({state,schedule,workout,onSave}:{
     catch(e){setError(e instanceof Error?e.message:"Could not save the reviewed blocks.");}
   };
   const time=(ms:number)=>clock((ms-track.startMs)/1000);
-  const measurements=(w:SegmentWindow)=>{
+  const measurements=(w:Pick<SegmentWindow,"startMs"|"endMs">)=>{
     const s=summarizeSegment(track,workout.sport,w,quality,spans);
     const parts=[clock(s.elapsedSec)+" elapsed"];
     if(s.measuredDistanceM!==undefined)parts.push((s.measuredDistanceM/1000).toFixed(2)+" km measured ("+Math.round(s.distanceCoverage*100)+"% time covered)");
@@ -55,6 +56,17 @@ export default function SegmentPanel({state,schedule,workout,onSave}:{
       <ol>{proposed.slice(0,100).map((w,i)=><li key={i}><strong>{titles[w.role]} · {time(w.startMs)}–{time(w.endMs)}</strong><p>{w.reason}</p><p>{measurements(w)}</p><button type="button" className="text-button" disabled={reviewed.some(r=>r.startMs<w.endMs&&r.endMs>w.startMs)} onClick={()=>add([...reviewed,{startMs:w.startMs,endMs:w.endMs,role:w.role}])}>Confirm this block</button></li>)}</ol>
       {proposed.length>100&&<p className="tiny muted">Showing the first 100 candidates.</p>}
     </details>:<p>No reliable automatic block candidate from the available prescription and recording. Mark the actual boundaries below.</p>}
+    {healthWindows.length>0&&<details open>
+      <summary>Recorded Apple Health laps and segments ({healthWindows.length})</summary>
+      <p className="tiny muted">These are source-recorded time intervals, not inferred workout roles. Segments can overlap. Confirm a label only when you know which block it represents.</p>
+      <ol>{healthWindows.slice(0,100).map((e,i)=><li key={i}>
+        <strong>{e.legacy?"Legacy lap":e.kind==="activity"?"Activity part":e.kind==="lap"?"Lap":"Segment"} {i+1} · {time(e.startMs)}–{time(e.endMs)}</strong>
+        <p>{measurements(e)}</p>
+        {e.distanceM!==undefined&&<p>Source recorded distance: {(e.distanceM/1000).toFixed(2)} km</p>}
+        <button type="button" className="text-button" onClick={()=>{setFrom(String((e.startMs-track.startMs)/1000));setTo(String((e.endMs-track.startMs)/1000));}}>Use boundaries</button>
+      </li>)}</ol>
+      {healthWindows.length>100&&<p className="tiny muted">Showing the first 100 intervals.</p>}
+    </details>}
     {laps.length>0&&<details><summary>Recorded laps ({laps.length})</summary><ol>{laps.slice(0,100).map(l=><li key={l.index}><strong>Lap {l.index+1} · {time(l.startMs)}–{time(l.endMs)}</strong> {l.distanceM===undefined?"":(l.distanceM/1000).toFixed(2)+" km"} {l.durationSec===undefined?"":clock(l.durationSec)+" recorded timer"} <button type="button" className="text-button" onClick={()=>{setFrom(String((l.startMs-track.startMs)/1000));setTo(String((l.endMs-track.startMs)/1000));}}>Use boundaries</button></li>)}</ol>{laps.length>100&&<p className="tiny muted">Showing first 100 laps.</p>}</details>}
     <div className="form">
       <h4>Label an actual block</h4>
