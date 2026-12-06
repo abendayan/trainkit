@@ -39,3 +39,7 @@ The app must be downloaded from its host, and ordinary hosting/network metadata 
 ## Limits
 
 Trainkit is not a medical device and does not diagnose, assess recovery, predict race performance or provide individualized medical advice. It displays recorded observations and scheduling proposals; it does not establish fitness, health outcomes, equivalence of workouts, or causation. Calendar `.ics` exchange is a file import/export flow, not live calendar access. Device transfer is explicit and encrypted, not automatic synchronization.
+
+### Optional local automatic workout details
+
+The native iPhone app offers a separate, device/account-scoped opt-in for automatic foreground reading of original workout quantity series and recorded lap, segment, marker and activity-part events. Precise GPS routes require an additional selection. The app prioritizes the report being viewed and otherwise checks a bounded recent history. These details stay in local training state and user-initiated backups/transfers; they are not included in the aggregate cloud feed. Stopping detailed sync preserves already imported data. Removing an individual raw track disables its automatic reimport. Existing TCX/FIT tracks and reviewed labels are preserved during automatic enrichment. Account, sharing, restore and workout identity changes fence pending reads. Apple read permissions may still limit the returned data; no missing samples are manufactured.

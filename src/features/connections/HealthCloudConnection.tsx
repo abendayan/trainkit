@@ -1,3 +1,5 @@
+import NativeWorkoutDetailsPanel from "./NativeWorkoutDetailsPanel";
+import {stopNativeDetails} from "./useNativeWorkoutDetailSync";
 import { useEffect, useState } from "react";
 import type { AppState } from "../../types";
 import { getAccountScopeEpoch } from "../../lib/accountScope";
@@ -37,6 +39,7 @@ export default function HealthCloudConnection({ state, disabled }: {
     try {
       if (action === "delete") {
         if (!window.confirm("Delete all Apple Health records synced to your Trainkit account? Uploads will stop on all connected devices until you reconnect. Your plans, manual logs and records in Apple Health will be kept.")) return;
+        stopNativeDetails();
         invalidateHealthCloudReads();
         if (native) {
           const result = await nativeCall<unknown>("deleteCloudHealth", { userId: session.userId, sessionId: session.sessionId });
@@ -44,6 +47,7 @@ export default function HealthCloudConnection({ state, disabled }: {
         } else await deleteHealthCloud();
         invalidateHealthCloudReads();
       } else if (action !== "refresh") {
+        if(action==="disableHealthSync"){stopNativeDetails();invalidateHealthCloudReads();}
         const result = await nativeCall<unknown>(action, { userId: session.userId, sessionId: session.sessionId });
         session.assertCurrent(); setStatus(parseNativeHealthStatus(result));
       }
@@ -130,6 +134,7 @@ export default function HealthCloudConnection({ state, disabled }: {
       <button className="button secondary" disabled={disabled || busy} onClick={() => void run("refresh")}>Refresh synced records</button>
       <button className="text-button danger" disabled={disabled || busy} onClick={() => void run("delete")}>Delete cloud Health records</button>
     </div>
+    {native && <NativeWorkoutDetailsPanel state={state} disabled={disabled||busy} />}
     {native && status?.enabled && <p className="tiny muted">Update Health access lets you review permissions and import measurements from older workouts, including energy, cadence and running form. Your existing records are kept.</p>}
     <details>
       <summary>Sync delays and missing readings</summary>

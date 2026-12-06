@@ -213,7 +213,7 @@ export function attachNativeTrack(state: AppState, workoutId: string, result: un
   const workout = state.workouts.find(w => w.id === workoutId);
   if (!workout || !validateNativeTrackResult(workout, result))
     throw new Error("The raw HealthKit data no longer matches this workout. Nothing was changed.");
-  const workouts = state.workouts.map(w => w.id === workoutId ? { ...w, track: result.track } : w);
+  const workouts = state.workouts.map(w => w.id === workoutId ? { ...w, track: result.track, nativeDetailsDisabled: undefined } : w);
   if (!checkTrackBudget(workouts)) throw new Error("The local workout track budget is full. Export a backup and remove an older track before importing more.");
   return { ...state, workouts };
 }

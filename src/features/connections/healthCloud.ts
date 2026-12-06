@@ -10,6 +10,7 @@ export interface HealthCloudSnapshot {
   readEpoch?: number;
 }
 let readEpoch = 0;
+export const currentHealthReadEpoch = () => readEpoch;
 export const invalidateHealthCloudReads = () => { readEpoch++; };
 export async function pauseHealthCloud(): Promise<void> {
   invalidateHealthCloudReads();

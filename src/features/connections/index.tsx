@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import { getAccountScopeEpoch } from "../../lib/accountScope";
 import type { AppState } from "../../types";
 import { defaultConnections } from "./model";
 import { nativeCall, nativeHealthAvailable } from "./bridge";
 import HealthCloudConnection from "./HealthCloudConnection";
-import { mergeHealthCloud, pauseHealthCloud, readHealthCloud } from "./healthCloud";
+import { mergeHealthCloud, pauseHealthCloud, readHealthCloud, currentHealthReadEpoch } from "./healthCloud";
 import { createHealthRefresh, parseNativeHealthStatus, registerHealthRefresh } from "./healthRefresh";
 import { captureRequestSession } from "../auth/session";
 import {
@@ -38,7 +39,7 @@ export {
 /** Mount once against the verified account: recovery points and cloud Health reads. */
 export function useConnections(
   state: AppState,
-  onChange: (next: AppState) => void,
+  onChange: Dispatch<SetStateAction<AppState>>,
   disabled = false,
   onBackupError?: (message: string) => void,
 ) {
@@ -105,7 +106,12 @@ export function useConnections(
       apply: snapshot => {
         if (!isCurrent()) return;
         const next = latest.current;
-        next.onChange(mergeHealthCloud(next.state, snapshot));
+        const epoch=currentHealthReadEpoch();
+        const merged=mergeHealthCloud(next.state,snapshot);
+        // A detailed import or athlete edit may have been queued after the
+        // aggregate download. Merge against the actual current state.
+        next.onChange(current => !isCurrent()||currentHealthReadEpoch()!==epoch
+          ? current : current===next.state?merged:mergeHealthCloud(current,snapshot));
       },
       publish: progress => registration.publish(progress),
     });

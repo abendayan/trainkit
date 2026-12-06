@@ -1,3 +1,5 @@
+import NativeWorkoutDetailsPanel from "./features/connections/NativeWorkoutDetailsPanel";
+import {useNativeWorkoutDetailSync,stopNativeDetails} from "./features/connections/useNativeWorkoutDetailSync";
 import FitnessProgressPanel from "./features/insights/FitnessProgressPanel";
 import TodayWorkouts from "./components/TodayWorkouts";
 import {completionIndex,displayCompletionSchedule,todayCompletionRows,completionLabels} from "./lib/sessionCompletion";
@@ -207,6 +209,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
     !loaded || !persistenceReady || !!demo,
     setError,
   );
+  useNativeWorkoutDetailSync(real,setReal,!loaded||!persistenceReady||!!demo,today,dialog?.kind==="report"?dialog.workoutId:undefined,!!dialog&&dialog.kind!=="report");
   const analysisState = useMemo(
     () => ({
       ...state,
@@ -1577,7 +1580,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
       ) : null}
       {dialog?.kind==="report" ? (
         <Modal key={"report:"+dialog.workoutId} title="Workout report" subtitle="Recorded evidence, athlete feedback and current plan context." wide onClose={()=>setDialog(null)}>
-          {reportWorkout?<WorkoutReportPanel state={state} schedule={schedule} workoutId={reportWorkout.id} onEdit={()=>setDialog({kind:"edit",workout:reportWorkout})}/>:<p>This activity is no longer available. Close this report and select another activity.</p>}
+          {reportWorkout?<><NativeWorkoutDetailsPanel state={state} workout={reportWorkout} disabled={!!demo}/><WorkoutReportPanel state={state} schedule={schedule} workoutId={reportWorkout.id} onEdit={()=>setDialog({kind:"edit",workout:reportWorkout})}/></>:<p>This activity is no longer available. Close this report and select another activity.</p>}
         </Modal>
       ):null}
       {dialog?.kind === "edit" ? (
@@ -1608,8 +1611,8 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
             <button className="text-button danger" onClick={() => {
               if (!window.confirm("Remove the raw recording from this activity? The workout summary and notes will be kept.")) return;
               const workoutId = dialog.workout.id;
-              update(st => ({ ...st, workouts: st.workouts.map(w => w.id === workoutId ? { ...w, track: undefined } : w) }));
-              setDialog(null); setNotice("Raw workout track removed.");
+              update(st => ({ ...st, workouts: st.workouts.map(w => w.id === workoutId ? { ...w, track: undefined, nativeDetailsDisabled: true } : w) }));
+              setDialog(null); setNotice("Raw workout track removed. Automatic detailed import is disabled for this activity.");
             }}>Remove raw track</button>
           </div>}
           <LogForm
@@ -1849,6 +1852,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                 try {
                 await pauseHealthCloud();
                 if (!accountIsCurrent()) return;
+                stopNativeDetails();
                 await clearSnapshots();
                 if (!accountIsCurrent()) return;
                 await clearSyncPairing();
