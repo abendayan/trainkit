@@ -201,10 +201,13 @@ export function fuelComparisonSession(state:AppState,schedule:ScheduledSession[]
 }
 export function fuelReview(state:AppState,w:Workout,session?:ScheduledSession){
   const entries=state.athlete?.fuel??[],actual=structuredFuel(entries,{kind:"actual",id:w.id});
-  const plan=session?structuredFuel(entries,{kind:"plan",id:session.id}):undefined;
+  // All consumers must use the same accepted-match validation, including
+  // reports that pass a candidate session rather than a prevalidated link.
+  const matched=session?fuelComparisonSession(state,[session],w):undefined;
+  const plan=matched?structuredFuel(entries,{kind:"plan",id:matched.id}):undefined;
   const validActual=!!actual&&actual.date===w.date&&actual.detail?.sport===w.sport;
   const totals=validActual?fuelTotals(actual!,"during",w.durationMin):undefined;
-  const currentPlan=!!plan&&!!session&&fuelPlanCurrent(plan,session);
+  const currentPlan=!!plan&&!!matched&&fuelPlanCurrent(plan,matched);
   const legacy=entries.filter(e=>!e.detail&&e.kind==="actual"&&e.workoutId===w.id);
   const f=fb(w),concern=f?.energy==="dipped"||f?.energy==="low-throughout"||f?.gut==="mild-issues"||f?.gut==="significant-issues"||(validActual&&actual?.tolerance!==undefined&&actual.tolerance<=2);
   return {actual,plan,totals,validActual,currentPlan,legacy,concern,energy:f?.energy,gut:f?.gut,

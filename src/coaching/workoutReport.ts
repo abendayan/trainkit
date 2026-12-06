@@ -271,10 +271,7 @@ function contextSection(w:Workout,f:WorkoutFeedback|undefined,state:AppState):Re
   return {id:"feedback",title:"Effort and context",facts,rows};
 }
 function fuelSection(state:AppState,w:Workout,p:PlanContext):ReportSection{
-  const f=feedbackOf(w);
-  const contradictory=f?.execution==="unplanned"||f?.execution==="stopped-early"||f?.execution==="modified";
-  const matched=p.session&&p.outcome==="full"&&!p.stale&&!p.differentSport&&!contradictory?p.session:undefined;
-  const review=fuelReview(state,w,matched);
+  const review=fuelReview(state,w,p.session);
   const actual=(state.athlete?.fuel??[]).filter(f=>!f.detail&&f.kind==="actual"&&f.workoutId===w.id);
   const planned=p.session?(state.athlete?.fuel??[]).filter(f=>!f.detail&&f.kind==="plan"&&f.sessionId===p.session!.id):[];
   const facts:ReportFact[]=[],rows:ReportRow[]=[];
@@ -303,6 +300,8 @@ function fuelSection(state:AppState,w:Workout,p:PlanContext):ReportSection{
     rows.push(...actual.slice(0,20).map((e,i)=>({label:"Actual entry "+(i+1),value:e.foods||"Unspecified foods",note:e.notes||undefined})));
     if(actual.length>20)facts.push(fact("fuel-limit","limitation","Showing the first 20 actual entries; totals include all linked entries."));
   }
+  if(!review.plan&&p.session&&(state.athlete?.fuel??[]).some(e=>e.kind==="plan"&&e.sessionId===p.session!.id&&e.detail))
+    facts.push(fact("fuel-match-review","limitation","A structured fueling preparation exists, but the current workout link is not eligible for target comparison. Review the linked workout before comparing intake."));
   if(review.plan){
     facts.push(fact("fuel-plan","plan","Structured fueling preparation linked to the current accepted full-session match; it is not consumed intake."));
     if(!review.currentPlan)facts.push(fact("fuel-plan-stale","limitation","The source workout changed. Target comparison withheld."));

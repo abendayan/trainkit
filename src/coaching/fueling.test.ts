@@ -89,6 +89,32 @@ describe("structured workout fueling",()=>{
   const changed={...base,insights:{...base.insights!,matches:[{sessionId:s.id,workoutId:w.id,outcome:"partial" as const}]}};
   expect(fuelComparisonSession(changed,[s],w)).toBeUndefined();
  });
+ it("uses the same accepted-link guard in the fueling review and workout report",()=>{
+  const base=consumed(linked(planned()));
+  const reportFuel=(st:AppState,session:ScheduledSession)=>buildWorkoutReport(st,[session],w.id,{scanRoutes:false}).sections.find(x=>x.id==="fuel")!;
+  const valid=reportFuel(base,s);
+  expect(valid.rows?.find(x=>x.label==="Actual versus saved carbohydrate target")?.value).toBe("57.5 vs 70 g/h");
+  const excluded={...base,insights:{...base.insights!,excludedWorkoutIds:[w.id]}};
+  const contradicted={...base,workouts:[{...w,feedback:buildFeedback({execution:"modified"},now)}]};
+  const partial={...base,insights:{...base.insights!,matches:[{sessionId:s.id,workoutId:w.id,outcome:"partial" as const}]}};
+  const cases:[AppState,ScheduledSession][]=[
+    [excluded,s],[contradicted,s],[partial,s],
+    [base,{...s,status:"skipped"}],[base,{...s,progression:"skills"}],
+    [base,{...s,sport:"bike"}],
+  ];
+  for(const [st,session] of cases){
+    const workout=st.workouts[0];
+    expect(fuelComparisonSession(st,[session],workout)).toBeUndefined();
+    const review=fuelReview(st,workout,session);
+    expect(review.comparison).toBeUndefined();
+    expect(review.fluidComparison).toBeUndefined();
+    expect(review.totals?.carbsG.known).toBe(115);
+    const section=reportFuel(st,session);
+    expect(section.rows?.some(x=>x.label.startsWith("Actual versus saved"))).toBe(false);
+    expect(section.facts.some(x=>x.id==="fuel-match-review")).toBe(true);
+    expect(section.rows?.find(x=>x.label==="Carbohydrate during exercise")?.value).toBe("115 g");
+  }
+ });
  it("does not sum a legacy entry again, and retains unscoped notes across backup and export",()=>{
   const base=consumed(linked(planned()));
   base.athlete!.fuel.push({id:"legacy",kind:"actual",date:today,workoutId:w.id,foods:"Older duplicate note",carbsG:115,notes:""});
