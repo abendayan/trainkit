@@ -145,6 +145,22 @@ enum HealthSyncJournalChecks {
         migration.scheduleWorkoutMetricBackfill(version: 2, sampleTypes: [workoutType, batch.sampleType], workoutType: workoutType, force: true)
         precondition(migration.checkpoints[workoutType] == nil, "Manual repair can retry after permission changes")
 
+        // Existing summary consent never implies native raw-data consent.
+        precondition(legacy.connection?.detailSettings == nil)
+        var details = legacy.connection!
+        let first = UUID().uuidString.lowercased(), suppressed = UUID().uuidString.lowercased()
+        let settings = NativeDetailSettings(epoch: UUID().uuidString.lowercased(), consentId: UUID().uuidString.lowercased(), includeRoute: false, historyDays: 28, suppressedIds: [suppressed])
+        details.configureDetails(settings)
+        let savedDetails = try JSONDecoder().decode(HealthSyncConnection.self, from: JSONEncoder().encode(details))
+        precondition(savedDetails.detailSettings == settings && savedDetails.pending?.batchId == batch.batchId)
+        precondition(details.nextDetail([suppressed,first], at: acknowledgedAt) == first)
+        details.noteDetailAttempt(first, at: acknowledgedAt, uploaded: false)
+        precondition(details.nextDetail([first], at: acknowledgedAt.addingTimeInterval(3600)) == nil)
+        precondition(details.nextDetail([first], at: acknowledgedAt.addingTimeInterval(21600)) == first)
+        details.noteDetailAttempt(first, at: acknowledgedAt, uploaded: true)
+        precondition(details.detailUploadedWorkouts == 1 && details.detailLastSyncedAt == acknowledgedAt)
+        details.stop()
+        precondition(details.detailSettings == nil && details.nextDetail([first], at: acknowledgedAt) == nil)
         var budget = HealthSyncBudget()
         let clock = Date(timeIntervalSince1970: 0)
         precondition(!budget.shouldCancel(isForeground: true, at: clock))

@@ -2,6 +2,7 @@ import Foundation
 import HealthKit
 import Network
 import UIKit
+import CryptoKit
 
 extension Notification.Name {
     static let trainkitHealthSyncChanged = Notification.Name("trainkit.healthSync.changed")
@@ -14,6 +15,22 @@ private struct HealthCloudStatus: Decodable {
     let consentId: String?
 }
 
+private struct NativeDetailStatus: Decodable {
+    let generation: String
+    let epoch: String?
+    let revision: String?
+    let consentId: String?
+    let enabled: Bool
+    let includeGps: Bool
+    let deviceConsentId: String
+    let missing: [String]
+}
+private struct NativeDetailAcknowledgement: Decodable {
+    struct Entry: Decodable { let id: String; let digest: String }
+    let generation: String
+    let epoch: String
+    let entry: Entry
+}
 private enum HealthSyncError: LocalizedError {
     case signIn, unavailable, stopped, cloud(Int), invalidResponse, storage, permission, timedOut
     var errorDescription: String? {
@@ -74,6 +91,8 @@ final class HealthSync {
     private var notificationTokens: [NSObjectProtocol] = []
     private var started = false
     private var lastError: String?
+    private var detailError: String?
+    private var detailBusy = false
     private var backgroundDeliveryEnabled = false
     private var backgroundTypes = Set<String>()
     private var retryCount = 0
@@ -143,6 +162,14 @@ final class HealthSync {
         result["lastAttemptAt"] = connection?.lastAttemptAt.map { ISO8601DateFormatter().string(from: $0) } ?? NSNull()
         result["lastSyncedAt"] = connection?.lastSyncedAt.map { ISO8601DateFormatter().string(from: $0) } ?? NSNull()
         result["lastError"] = lastError ?? NSNull()
+        result["detailSyncEnabled"] = enabled && connection?.detailSettings != nil
+        result["detailSyncBusy"] = detailBusy
+        result["detailSyncRoute"] = connection?.detailSettings?.includeRoute ?? false
+        result["detailSyncConsentId"] = connection?.detailSettings?.consentId ?? NSNull()
+        result["detailSyncHistoryDays"] = connection?.detailSettings?.historyDays ?? 28
+        result["detailUploadedWorkouts"] = connection?.detailUploadedWorkouts ?? 0
+        result["detailLastSyncedAt"] = connection?.detailLastSyncedAt.map { ISO8601DateFormatter().string(from: $0) } ?? NSNull()
+        result["detailLastError"] = detailError ?? NSNull()
         return result
     }
 
@@ -229,6 +256,8 @@ final class HealthSync {
 
     func syncNow() async throws -> [String: Any] {
         guard journal.connection?.enabled == true else { throw HealthSyncError.stopped }
+        journal.connection?.detailAttempts = nil
+        try saveJournal()
         requestSync()
         // The bridge starts one owned drain; progress/completion arrive separately.
         // A large history must not hold a JavaScript bridge request open for minutes.
@@ -256,6 +285,63 @@ final class HealthSync {
         installObservers()
         requestSync()
         return status()
+    }
+
+    /// Invoked only by explicit settings save. Native background reads are
+    /// bound to both the already active Health device and detailed cloud consent.
+    func configureDetails(enabled: Bool, epoch: String?, consentId: String?, includeRoute: Bool,
+                          historyDays: Int, suppressedIds: Set<String>) async throws -> [String: Any] {
+        guard let connection = journal.connection, connection.enabled else {
+            if !enabled { return status() }
+            throw HealthSyncError.stopped
+        }
+        guard enabled else {
+            stopWork()
+            journal.connection?.configureDetails(nil)
+            detailError = nil
+            try saveJournal()
+            installObservers()
+            requestSync()
+            return status()
+        }
+        guard let epoch, let consentId, UUID(uuidString: epoch) != nil, UUID(uuidString: consentId) != nil,
+              [7,28,84].contains(historyDays), suppressedIds.count <= 100000,
+              suppressedIds.allSatisfy({ UUID(uuidString: $0) != nil }) else { throw HealthSyncError.permission }
+        let revision = lifecycle
+        let account = try await requireAccount()
+        guard account.userId == connection.accountId else { throw HealthSyncError.stopped }
+        let cloud: NativeDetailStatus = try await detailAPI(method: "GET", query: [
+            URLQueryItem(name: "view", value: "missing"), URLQueryItem(name: "deviceId", value: journal.deviceId),
+            URLQueryItem(name: "historyDays", value: String(historyDays))
+        ], accountId: account.userId, revision: revision)
+        guard cloud.enabled, cloud.generation == connection.generation, cloud.epoch == epoch,
+              cloud.consentId == consentId, cloud.deviceConsentId == connection.consentId,
+              !includeRoute || cloud.includeGps else { throw HealthSyncError.permission }
+        try await HealthReader().authorizeWorkoutDetails(includeRoute: includeRoute) {
+            try self.checkLifecycle(revision, accountId: account.userId)
+        }
+        try checkLifecycle(revision, accountId: account.userId)
+        stopWork()
+        journal.connection?.configureDetails(NativeDetailSettings(epoch: epoch, consentId: consentId,
+            includeRoute: includeRoute, historyDays: historyDays, suppressedIds: suppressedIds))
+        detailError = nil
+        try saveJournal()
+        installObservers()
+        requestSync()
+        return status()
+    }
+
+    /// Changes to local review/removal flags never grant sharing. Cancel a
+    /// pending native read before applying the new suppression list.
+    func updateDetailSuppression(_ ids: Set<String>) throws {
+        guard ids.count <= 100000, ids.allSatisfy({ UUID(uuidString: $0) != nil }) else { throw HealthSyncError.permission }
+        guard var settings = journal.connection?.detailSettings, settings.suppressedIds != ids else { return }
+        settings.suppressedIds = ids
+        stopWork()
+        journal.connection?.detailSettings = settings
+        try saveJournal()
+        installObservers()
+        requestSync()
     }
 
     private func installObservers() {
@@ -409,7 +495,9 @@ final class HealthSync {
             if let pending = journal.connection?.pending { batch = pending }
             else {
                 guard let identifier = journal.connection?.scan?.nextType(),
-                      let type = HealthReader.sampleTypes.first(where: { $0.identifier == identifier }) else { return false }
+                      let type = HealthReader.sampleTypes.first(where: { $0.identifier == identifier }) else {
+                    return await performDetailSlice(revision: revision, accountId: account.userId, deadline: deadline)
+                }
                 batch = try await readPage(type: type, revision: revision)
                 try checkLifecycle(revision, accountId: account.userId)
                 journal.connection?.pending = batch
@@ -424,9 +512,106 @@ final class HealthSync {
             journal.connection = acknowledged
             do { try saveJournal() }
             catch { journal.connection = current; throw error }
-            if acknowledged.scan?.isComplete == true { return false }
+            if acknowledged.scan?.isComplete == true {
+                return await performDetailSlice(revision: revision, accountId: account.userId, deadline: deadline)
+            }
+            // On a background workout wake, try a missing original as soon as
+            // the summary batch is acknowledged and there is remaining time.
+            if UIApplication.shared.applicationState != .active,
+               batch.records.contains(where: { $0.type == "workout" }), Date().addingTimeInterval(5) < deadline {
+                _ = await performDetailSlice(revision: revision, accountId: account.userId, deadline: deadline)
+            }
         }
         return true
+    }
+
+    /// Best-effort bounded work in the same observer delivery/task lifecycle.
+    /// Never advance the summary anchor based on a detail result; never let a
+    /// detail failure revoke aggregate consent. The server lists still-missing
+    /// UUIDs on the next wake, including after a lost acknowledgement.
+    private func performDetailSlice(revision: UUID, accountId: String, deadline: Date) async -> Bool {
+        guard let connection = journal.connection, connection.enabled, let settings = connection.detailSettings else { return false }
+        guard Date().addingTimeInterval(4) < deadline else { return UIApplication.shared.applicationState == .active }
+        detailBusy = true
+        defer { if lifecycle == revision { detailBusy = false } }
+        do {
+            let cloud: NativeDetailStatus = try await detailAPI(method: "GET", query: [
+                URLQueryItem(name: "view", value: "missing"), URLQueryItem(name: "deviceId", value: journal.deviceId),
+                URLQueryItem(name: "historyDays", value: String(settings.historyDays))
+            ], accountId: accountId, revision: revision)
+            guard cloud.generation == connection.generation, cloud.enabled, cloud.epoch == settings.epoch,
+                  cloud.consentId == settings.consentId, cloud.deviceConsentId == connection.consentId,
+                  !settings.includeRoute || cloud.includeGps, let cloudRevision = cloud.revision else {
+                detailError = "Detailed sharing changed. Open Apple Health settings to review it."
+                return false
+            }
+            guard cloud.missing.count <= 200, let id = journal.connection?.nextDetail(cloud.missing, at: Date()),
+                  let uuid = UUID(uuidString: id) else { return false }
+            guard Date().addingTimeInterval(3) < deadline else { return UIApplication.shared.applicationState == .active }
+            do {
+                let result = try await HealthReader().readWorkoutTrack(id: uuid, includeRoute: settings.includeRoute, requestAccess: false) {
+                    try self.checkLifecycle(revision, accountId: accountId)
+                    guard self.journal.connection?.detailSettings == settings, self.journal.connection?.enabled == true else { throw HealthSyncError.stopped }
+                    if UIApplication.shared.applicationState != .active, Date() >= deadline { throw HealthSyncError.timedOut }
+                }
+                try checkLifecycle(revision, accountId: accountId)
+                guard let track = result["track"] as? [String: Any] else { throw HealthSyncError.invalidResponse }
+                let plain = try JSONSerialization.data(withJSONObject: track, options: [.sortedKeys])
+                guard plain.count <= 16 * 1024 * 1024 else { throw HealthSyncError.cloud(413) }
+                let compressed = try (plain as NSData).compressed(using: .zlib) as Data
+                guard compressed.count <= 2_750_000 else { throw HealthSyncError.cloud(413) }
+                let digest = SHA256.hash(data: plain).map { String(format: "%02x", $0) }.joined()
+                let payload: [String: Any] = [
+                    "generation": connection.generation, "epoch": settings.epoch, "revision": cloudRevision,
+                    "consentId": settings.consentId, "deviceId": journal.deviceId, "deviceConsentId": connection.consentId,
+                    "expectedDigest": NSNull(), "digest": digest, "payload": compressed.base64EncodedString(), "encoding": "native-deflate"
+                ]
+                let ack: NativeDetailAcknowledgement = try await detailAPI(method: "PUT", query: [URLQueryItem(name: "id", value: id)],
+                    body: payload, accountId: accountId, revision: revision)
+                guard ack.generation == connection.generation, ack.epoch == settings.epoch, ack.entry.id == id, ack.entry.digest == digest else { throw HealthSyncError.invalidResponse }
+                journal.connection?.noteDetailAttempt(id, at: Date(), uploaded: true)
+                try saveJournal()
+                detailError = nil
+            } catch {
+                guard lifecycle == revision, !Task.isCancelled else { return false }
+                // Cancellation/time limits or network failure are retried at
+                // the next opportunity. Non-readable samples use a cooldown.
+                if case HealthSyncError.timedOut = error { return false }
+                journal.connection?.noteDetailAttempt(id, at: Date(), uploaded: false)
+                try? saveJournal()
+                detailError = "Some workout details could not be uploaded. They may be unavailable, too large, or already stored from another device. Open Trainkit to review."
+            }
+            return UIApplication.shared.applicationState == .active &&
+                cloud.missing.contains { $0 != id && self.journal.connection?.nextDetail([$0], at: Date()) != nil }
+        } catch {
+            if lifecycle == revision && !Task.isCancelled { detailError = "Detailed recording sync is waiting for access or connectivity." }
+            return false
+        }
+    }
+
+    private func detailAPI<T: Decodable>(method: String, query: [URLQueryItem], body: [String: Any]? = nil,
+                                         accountId: String, revision: UUID) async throws -> T {
+        let account = try await requireAccount()
+        try checkLifecycle(revision, accountId: accountId)
+        guard account.userId == accountId else { throw HealthSyncError.stopped }
+        var url = URLComponents(string: "https://trainkit.dev/api/workout-tracks")!
+        url.queryItems = query
+        var request = URLRequest(url: url.url!)
+        request.httpMethod = method
+        request.setValue("Bearer " + account.token, forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let encoded = try JSONSerialization.data(withJSONObject: body)
+            guard encoded.count <= 3_700_000 else { throw HealthSyncError.cloud(413) }
+            request.httpBody = encoded
+        }
+        let (data, response) = try await session.data(for: request)
+        try checkLifecycle(revision, accountId: accountId)
+        guard let http = response as? HTTPURLResponse else { throw HealthSyncError.invalidResponse }
+        guard (200..<300).contains(http.statusCode) else { throw HealthSyncError.cloud(http.statusCode) }
+        guard data.count <= 128 * 1024 else { throw HealthSyncError.invalidResponse }
+        return try JSONDecoder().decode(T.self, from: data)
     }
 
     private func readPage(type: HKSampleType, revision: UUID) async throws -> HealthSyncBatch {
@@ -548,6 +733,8 @@ final class HealthSync {
         retryTask?.cancel()
         retryTask = nil
         catchupRequested = false
+        detailBusy = false
+        detailError = nil
         cancelQueries()
         for observer in observers { store.stop(observer) }
         observers.removeAll()

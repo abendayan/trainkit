@@ -70,12 +70,21 @@ export function createWorkoutTrackHandler(store:Store,authenticate=verifyAppSess
       if(!process.env.BLOB_READ_WRITE_TOKEN&&!process.env.BLOB_STORE_ID)throw new HealthError(503,"Private workout storage is not configured.");
       const scope=healthScope(account.userId),statePath="health/accounts/"+scope+"/state-v1.json";
       const url=new URL(req.url??"/api/workout-tracks","https://trainkit.dev");
-      if([...url.searchParams.keys()].some(k=>!["id","cursor"].includes(k)||url.searchParams.getAll(k).length!==1))throw new HealthError(400,"Invalid workout query.");
-      const id=url.searchParams.get("id"),cursor=url.searchParams.get("cursor");
+      if([...url.searchParams.keys()].some(k=>!["id","cursor","view","deviceId","historyDays"].includes(k)||url.searchParams.getAll(k).length!==1))throw new HealthError(400,"Invalid workout query.");
+      const id=url.searchParams.get("id"),cursor=url.searchParams.get("cursor"),view=url.searchParams.get("view"),deviceId=url.searchParams.get("deviceId"),days=url.searchParams.get("historyDays");
+      if(view!==null?(view!=="missing"||req.method!=="GET"||id!==null||cursor!==null||!uuid(deviceId)||!["7","28","84"].includes(days??"")):deviceId!==null||days!==null)throw new HealthError(400,"Invalid native detail query.");
       if(id!==null&&!uuid(id)||id&&cursor||req.method!=="GET"&&cursor)throw new HealthError(400,"Invalid workout identifier or cursor.");
       const request=req.method==="GET"?null:await body(req);
       if(req.method==="GET"){
         const loaded=await load(statePath),state=loaded.state,c=catalogFor(state);
+        if(view==="missing"){
+          const device=state.devices[deviceId!];
+          if(!device?.enabled)throw new HealthError(403,"This iPhone's Apple Health sharing is not active.");
+          const cutoff=Date.now()-Number(days)*86400000;
+          const missing=c?.enabled?Object.values(state.records).filter(r=>r.type==="workout"&&Date.parse(r.start)>=cutoff&&
+            !state.tombstones[r.id]&&!c.entries[r.id]&&!c.blocked[r.id]).sort((a,b)=>b.start.localeCompare(a.start)||a.id.localeCompare(b.id)).slice(0,200).map(r=>r.id):[];
+          return json(200,{...descriptor(state,c),deviceConsentId:device.consentId,missing});
+        }
         if(id){
           eligibleRecord(state,id);
           const entry=c?.entries[id];if(!c||!entry)throw new HealthError(404,"No detailed recording has been synced for this workout.");
@@ -121,11 +130,17 @@ export function createWorkoutTrackHandler(store:Store,authenticate=verifyAppSess
           const cleaned=await drainTrackCleanup(store,scope,state);
           return json(200,{...descriptor(state,state.trackCatalog),deleted:true,cleanupPending:!cleaned});
         }
-        if(req.method!=="PUT"||!id||!exact(request,["generation","revision","epoch","consentId","expectedDigest","digest","payload"])||
+        if(req.method!=="PUT"||!id||!exact(request,["generation","revision","epoch","consentId","expectedDigest","digest","payload","encoding","deviceId","deviceConsentId"])||
            !validDigest(request.digest)||!(request.expectedDigest===null||validDigest(request.expectedDigest)))throw new HealthError(400,"Invalid workout upload.");
         if(!existing?.enabled||existing.epoch!==request.epoch||existing.consentId!==request.consentId||existing.blocked[id])throw new HealthError(403,"Detailed sharing is disabled or this recording was deleted.");
+        const native=request.encoding==="native-deflate";
+        if(native){
+          if(!uuid(request.deviceId)||!uuid(request.deviceConsentId)||!state.devices[request.deviceId]?.enabled||
+            state.devices[request.deviceId]?.consentId!==request.deviceConsentId)throw new HealthError(403,"This iPhone's Apple Health sharing is not active.");
+          if(request.expectedDigest!==null)throw new HealthError(409,"Native delivery creates missing recordings only.");
+        }else if(request.encoding!==undefined||request.deviceId!==undefined||request.deviceConsentId!==undefined)throw new HealthError(400,"Invalid recording encoding or device fields.");
         const record=eligibleRecord(state,id);
-        const decoded=decodeTrack(request.payload,record,c.includeGps);
+        const decoded=decodeTrack(request.payload,record,c.includeGps,native?"native-deflate":"gzip");
         if(decoded.digest!==request.digest)throw new HealthError(422,"Workout recording integrity check failed.");
         const prior=c.entries[id];
         if(prior?.digest===decoded.digest)return json(200,{...descriptor(state,c),entry:prior});
@@ -140,7 +155,7 @@ export function createWorkoutTrackHandler(store:Store,authenticate=verifyAppSess
         const entry:CloudTrackEntry={id,digest:decoded.digest,bytes:decoded.bytes,plainBytes:decoded.plainBytes,points:decoded.coverage.points,events:decoded.coverage.events,gps:decoded.coverage.gps>0,format:decoded.track.format,updatedAt:new Date().toISOString(),version:randomUUID()};
         if(!prior&&Object.keys(c.entries).length>=TRACK_LIMITS.entries)throw new HealthError(413,"Workout catalog capacity reached.");
         staged=trackPath(scope,state.generation,c.epoch,entry);
-        await store.put(staged,request.payload,{access:"private",addRandomSuffix:false,allowOverwrite:false,contentType:"text/plain"});
+        await store.put(staged,decoded.storedPayload,{access:"private",addRandomSuffix:false,allowOverwrite:false,contentType:"text/plain"});
         c.entries[id]=entry;c.revision=randomUUID();state.trackCatalog=c;
         if(prior)queueTrackCleanup(state,[state.generation+"/"+c.epoch+"/"+id+"/"+prior.version+".gz.b64"]);
         try{await save(statePath,state,loaded.etag);committed=true;}

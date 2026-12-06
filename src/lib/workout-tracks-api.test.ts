@@ -1,5 +1,5 @@
 import {beforeEach,afterEach,describe,it,expect,vi} from "vitest";
-import {gzipSync} from "node:zlib";
+import {gzipSync,deflateRawSync,gunzipSync} from "node:zlib";
 import {createHash} from "node:crypto";
 import type {IncomingMessage,ServerResponse} from "node:http";
 import {createWorkoutTrackHandler} from "../../api/workout-tracks";
@@ -119,6 +119,30 @@ describe("private per-workout recording storage",()=>{
     expect((await f.request("GET",undefined,{query:"?id="+id(1)})).data.payload).toBe(encode(track).payload);
     expect([...f.entries.keys()].filter(k=>k.includes("/tracks/"))).toHaveLength(1);
     expect((await f.upload(s)).data.entry).toEqual(first.data.entry);
+  });
+  it("delivers missing recordings to a currently consenting native device and normalizes DEFLATE",async()=>{
+    const f=fixture();const health=f.seed();
+    const device=id(101),consent=id(102);
+    health.devices[device]={revision:1,enabled:true,consentId:consent,consent:{version:1,grantedAt:new Date().toISOString()},sequence:0,batchId:null,batchHash:null};
+    const key="health/accounts/"+healthScope("a")+"/state-v1.json";
+    f.entries.set(key,{text:JSON.stringify(health),etag:"native-seed"});
+    const status=await f.configure();
+    const query="?view=missing&deviceId="+device+"&historyDays=84";
+    const clock=vi.spyOn(Date,"now").mockReturnValue(start+86400000);
+    try { expect((await f.request("GET",undefined,{query})).data.missing).toContain(id(1)); } finally { clock.mockRestore(); }
+    const plain=Buffer.from(JSON.stringify(track));
+    const body={generation:status.generation,revision:status.revision,epoch:status.epoch,consentId:status.consentId,expectedDigest:null,
+      digest:createHash("sha256").update(plain).digest("hex"),payload:deflateRawSync(plain).toString("base64"),encoding:"native-deflate",deviceId:device,deviceConsentId:consent};
+    expect((await f.request("PUT",{...body,deviceConsentId:id(999)},{query:"?id="+id(1)})).status).toBe(403);
+    const uploaded=await f.request("PUT",body,{query:"?id="+id(1)});
+    expect(uploaded.status).toBe(200);
+    expect((await f.request("GET",undefined,{query})).data.missing).not.toContain(id(1));
+    const download=await f.request("GET",undefined,{query:"?id="+id(1)});
+    expect(gunzipSync(Buffer.from(download.data.payload,"base64"))).toEqual(plain);
+    expect((await f.request("PUT",body,{query:"?id="+id(1)})).data.entry).toEqual(uploaded.data.entry);
+    const stopped=JSON.parse(f.entries.get(key)!.text);stopped.devices[device].enabled=false;f.entries.set(key,{text:JSON.stringify(stopped),etag:"stopped"});
+    expect((await f.request("GET",undefined,{query})).status).toBe(403);
+    expect((await f.request("PUT",body,{query:"?id="+id(1)})).status).toBe(403);
   });
   it("rejects malformed compressed data and changes to original measurements",()=>{
     expect(()=>decodeTrack("abcd",record(),true)).toThrow();

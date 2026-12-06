@@ -8,6 +8,9 @@ export type NativeHealthStatus = {
   lastError: string | null; message: string;
   uploadedSamples?: number; skippedSamples?: number;
   historyImportComplete?: boolean; historyStart?: string; workoutMetricsEnabled?: boolean;
+  detailSyncEnabled?: boolean; detailSyncBusy?: boolean; detailSyncRoute?: boolean;
+  detailSyncConsentId?: string|null; detailSyncHistoryDays?: number;
+  detailUploadedWorkouts?: number; detailLastSyncedAt?: string|null; detailLastError?: string|null;
 };
 export type HealthRefreshProgress = {
   nativeStatus: NativeHealthStatus | null;
@@ -19,7 +22,7 @@ export const emptyHealthProgress = (): HealthRefreshProgress => ({
   lastDownloadedAt: null, recordCount: null,
 });
 export const healthImportInProgress = (status: NativeHealthStatus | null) => !!status?.enabled &&
-  (status.status === "syncing" || status.pending || status.historyImportComplete === false);
+  ((status.status === "syncing" && status.detailSyncBusy !== true) || status.pending || status.historyImportComplete === false);
 
 /** Native bridge data is checked before it influences scheduling or rendering. */
 export function parseNativeHealthStatus(value: unknown): NativeHealthStatus {
@@ -32,7 +35,10 @@ export function parseNativeHealthStatus(value: unknown): NativeHealthStatus {
       (status.historyImportComplete !== undefined && typeof status.historyImportComplete !== "boolean") ||
       (status.workoutMetricsEnabled !== undefined && typeof status.workoutMetricsEnabled !== "boolean") ||
       (status.historyStart !== undefined && (typeof status.historyStart !== "string" || !Number.isFinite(Date.parse(status.historyStart)))) ||
-      [status.uploadedSamples, status.skippedSamples].some(count => count !== undefined && (!Number.isSafeInteger(count) || count < 0)))
+      [status.detailSyncEnabled,status.detailSyncBusy,status.detailSyncRoute].some(v=>v!==undefined&&typeof v!=="boolean") ||
+      [status.detailSyncConsentId,status.detailLastSyncedAt,status.detailLastError].some(v=>v!==undefined&&v!==null&&typeof v!=="string") ||
+      (status.detailSyncHistoryDays!==undefined&&![7,28,84].includes(status.detailSyncHistoryDays)) ||
+      [status.uploadedSamples, status.skippedSamples,status.detailUploadedWorkouts].some(count => count !== undefined && (!Number.isSafeInteger(count) || count < 0)))
     throw new Error("Could not check Health upload progress.");
   return status;
 }

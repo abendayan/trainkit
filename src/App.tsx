@@ -2,7 +2,7 @@ import WorkoutCloudPanel from "./features/connections/WorkoutCloudPanel";
 import {useCloudWorkoutTracks,refreshWorkoutCloud} from "./features/connections/useCloudWorkoutTracks";
 import {removeCloudCache,healthTrackId} from "./features/connections/trackCloud";
 import {compactCloudTracks,isCloudBacked} from "./coaching/tracks";
-import NativeWorkoutDetailsPanel from "./features/connections/NativeWorkoutDetailsPanel";
+import {useNativeDetailSuppression} from "./features/connections/useNativeDetailSuppression";
 import {useNativeWorkoutDetailSync,stopNativeDetails} from "./features/connections/useNativeWorkoutDetailSync";
 import FitnessProgressPanel from "./features/insights/FitnessProgressPanel";
 import TodayWorkouts from "./components/TodayWorkouts";
@@ -215,6 +215,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
   );
   useNativeWorkoutDetailSync(real,setReal,!loaded||!persistenceReady||!!demo,today,dialog?.kind==="report"?dialog.workoutId:undefined,!!dialog&&dialog.kind!=="report");
   useCloudWorkoutTracks(real,setReal,!loaded||!persistenceReady||!!demo,today,dialog?.kind==="report"?dialog.workoutId:undefined,!!dialog&&dialog.kind!=="report");
+  useNativeDetailSuppression(real,!loaded||!persistenceReady||!!demo);
   const analysisState = useMemo(
     () => ({
       ...state,
@@ -1586,7 +1587,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
       ) : null}
       {dialog?.kind==="report" ? (
         <Modal key={"report:"+dialog.workoutId} title="Workout report" subtitle="Recorded evidence, athlete feedback and current plan context." wide onClose={()=>setDialog(null)}>
-          {reportWorkout?<><WorkoutCloudPanel state={state} workout={reportWorkout} disabled={!!demo} onDeleteLocal={id=>update(st=>({...st,workouts:st.workouts.map(w=>w.id===id?{...w,cloudTrack:undefined,...(isCloudBacked(w)?{track:undefined,nativeDetailsDisabled:true}:{})}:w)}))}/><NativeWorkoutDetailsPanel state={state} workout={reportWorkout} disabled={!!demo}/><WorkoutReportPanel state={state} schedule={schedule} workoutId={reportWorkout.id} onEdit={()=>setDialog({kind:"edit",workout:reportWorkout})}/></>:<p>This activity is no longer available. Close this report and select another activity.</p>}
+          {reportWorkout?<><WorkoutCloudPanel state={state} workout={reportWorkout} disabled={!!demo} onManage={()=>{setDialog(null);navigate("data");}} onDeleteLocal={id=>update(st=>({...st,workouts:st.workouts.map(w=>w.id===id?{...w,cloudTrack:undefined,...(isCloudBacked(w)?{track:undefined,nativeDetailsDisabled:true}:{})}:w)}))}/><WorkoutReportPanel state={state} schedule={schedule} workoutId={reportWorkout.id} onEdit={()=>setDialog({kind:"edit",workout:reportWorkout})}/></>:<p>This activity is no longer available. Close this report and select another activity.</p>}
         </Modal>
       ):null}
       {dialog?.kind === "edit" ? (

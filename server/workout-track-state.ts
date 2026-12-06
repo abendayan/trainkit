@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { gunzipSync } from "node:zlib";
+import { gunzipSync, inflateSync, inflateRawSync, gzipSync } from "node:zlib";
 import { validWorkoutTrack, trackCoverage } from "../src/coaching/tracks";
 import type { WorkoutTrack } from "../src/coaching/tracks";
 import { HealthError, object, uuid } from "./health-state.js";
@@ -41,12 +41,21 @@ export const eligibleRecord=(state:HealthState,id:string):HealthRecord=>{
   return record;
 };
 const topKeys=["version","format","startMs","points","laps","seriesSources","workoutEndMs","events","nativeRead"];
-export function decodeTrack(payload:unknown,record:HealthRecord,includeGps:boolean){
+export function decodeTrack(payload:unknown,record:HealthRecord,includeGps:boolean,encoding:"gzip"|"native-deflate"="gzip"){
   if(typeof payload!=="string"||payload.length>Math.ceil(TRACK_LIMITS.compressedBytes/3)*4||!/^[A-Za-z0-9+/]+={0,2}$/.test(payload))throw new HealthError(400,"Invalid compressed workout recording.");
   const bytes=Buffer.from(payload,"base64");
   if(bytes.length>TRACK_LIMITS.compressedBytes||bytes.toString("base64")!==payload)throw new HealthError(413,"Workout recording exceeds the transfer limit.");
   let plain:Buffer,track:unknown;
-  try{plain=gunzipSync(bytes,{maxOutputLength:TRACK_LIMITS.plainBytes});track=JSON.parse(plain.toString("utf8"));}catch{throw new HealthError(400,"Invalid or oversized workout recording.");}
+  try{
+    const options={maxOutputLength:TRACK_LIMITS.plainBytes};
+    if(encoding==="gzip")plain=gunzipSync(bytes,options);
+    else{
+      // Foundation's zlib representation can be raw DEFLATE. Accept the
+      // wrapped variant too; both are bounded and normalized to gzip.
+      try{plain=inflateRawSync(bytes,options);}catch{plain=inflateSync(bytes,options);}
+    }
+    track=JSON.parse(plain.toString("utf8"));
+  }catch{throw new HealthError(400,"Invalid or oversized workout recording.");}
   if(!validWorkoutTrack(track)||Object.keys(track).some(k=>!topKeys.includes(k))||
      track.laps.some(l=>Object.keys(l).some(k=>!["startMs","durationSec","distanceM"].includes(k)))||
      (track.nativeRead&&Object.keys(track.nativeRead).some(k=>!["version","routeRequested","warnings"].includes(k))))throw new HealthError(400,"Invalid workout recording schema.");
@@ -59,7 +68,9 @@ export function decodeTrack(payload:unknown,record:HealthRecord,includeGps:boole
     throw new HealthError(422,"The recording clock does not match the synced workout.");
   const coverage=trackCoverage(track);
   if(!includeGps&&track.points.some(p=>p.latitude!==undefined||p.longitude!==undefined||p.altitudeM!==undefined||p.horizontalAccuracyM!==undefined||p.verticalAccuracyM!==undefined||p.gpsSpeedMps!==undefined))throw new HealthError(403,"Precise route and route-derived data sharing has not been enabled.");
-  return {track,digest:createHash("sha256").update(plain).digest("hex"),bytes:bytes.length,plainBytes:plain.length,coverage};
+  const stored=encoding==="gzip"?bytes:gzipSync(plain,{level:6});
+  if(stored.length>TRACK_LIMITS.compressedBytes)throw new HealthError(413,"Workout recording exceeds the stored size limit.");
+  return {track,digest:createHash("sha256").update(plain).digest("hex"),bytes:stored.length,plainBytes:plain.length,coverage,storedPayload:stored.toString("base64")};
 }
 function stable(v:unknown):string{
   if(Array.isArray(v))return "["+v.map(stable).join(",")+"]";

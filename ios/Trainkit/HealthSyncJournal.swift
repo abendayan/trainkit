@@ -61,6 +61,16 @@ struct HealthSyncAcknowledgement: Decodable {
     let sequence: Int
 }
 
+/// Device-specific permission to deliver original workout details. An older
+/// summary-only journal decodes without this setting; it cannot silently
+/// acquire background detail or route consent.
+struct NativeDetailSettings: Codable, Equatable {
+    let epoch: String
+    let consentId: String
+    let includeRoute: Bool
+    let historyDays: Int
+    var suppressedIds: Set<String> = []
+}
 struct HealthSyncConnection: Codable {
     let accountId: String
     let generation: String
@@ -83,6 +93,37 @@ struct HealthSyncConnection: Codable {
     var workoutHistoryStart: Date?
     var needsWorkoutBackfill: Bool?
     var workoutMetricImportVersion: Int?
+    var detailSettings: NativeDetailSettings?
+    var detailAttempts: [String: Date]?
+    var detailLastSyncedAt: Date?
+    var detailUploadedWorkouts: Int?
+
+    mutating func configureDetails(_ settings: NativeDetailSettings?) {
+        detailSettings = settings
+        detailAttempts = nil
+    }
+
+    /// The cloud catalog is the acknowledgement/checkpoint. Failed reads
+    /// have bounded cooldowns, without persisting raw medical payloads.
+    func nextDetail(_ missing: [String], at now: Date) -> String? {
+        guard enabled, let settings = detailSettings else { return nil }
+        return missing.first { id in
+            UUID(uuidString: id) != nil && !settings.suppressedIds.contains(id) &&
+            (detailAttempts?[id].map { now.timeIntervalSince($0) >= 6 * 3600 } ?? true)
+        }
+    }
+
+    mutating func noteDetailAttempt(_ id: String, at now: Date, uploaded: Bool) {
+        if uploaded {
+            detailAttempts?.removeValue(forKey: id)
+            detailLastSyncedAt = now
+            detailUploadedWorkouts = (detailUploadedWorkouts ?? 0) + 1
+        } else {
+            var attempts = (detailAttempts ?? [:]).filter { now.timeIntervalSince($0.value) < 6 * 3600 }
+            attempts[id] = now
+            detailAttempts = Dictionary(uniqueKeysWithValues: attempts.sorted { $0.value > $1.value }.prefix(400).map { ($0.key, $0.value) })
+        }
+    }
 
     /// Restart only the workout cursor. Existing consent and recovery history
     /// stay intact, and a pending upload must replay byte-for-byte first.
@@ -135,6 +176,8 @@ struct HealthSyncConnection: Codable {
         // unchanged, so an explicit future opt-in can safely restart the history import.
         pending = nil
         scan = nil
+        detailSettings = nil
+        detailAttempts = nil
         historyImportComplete = false
     }
 }

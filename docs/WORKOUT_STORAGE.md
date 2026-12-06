@@ -19,3 +19,7 @@ Scope: cloud-owned HealthKit identities with compatible clocks, including explic
 ## Verification
 
 API tests cover authentication, ownership, consent, GPS gating, exact retries, hash/clock/schema checks, additive updates, conflicts, stale consent, individual/full Health deletion and cleanup. Actual physical-device and cross-device verification remain separate from CI.
+
+## Unified connection and native delivery
+
+The single Apple Health screen now configures both original reading and cloud sharing, with optional GPS and the existing recent-history choices. An explicitly configured native device may create a missing recording from the existing HealthKit observer lifecycle without the web interface. It submits bounded DEFLATE with the existing digest and both active consent identities; the backend normalizes it to the same gzip representation and never replaces an existing recording through this native path. Existing versions are enriched by the foreground additive path. Stops, deleted UUIDs, account consent changes and device revocation fence native uploads. Previously opted-in foreground connections keep their scope; enabling native background detail delivery requires saving the unified settings on the iPhone. iOS controls background execution and retries.

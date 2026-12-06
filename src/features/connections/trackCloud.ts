@@ -78,6 +78,9 @@ export async function readTrackCatalog(session=captureRequestSession()):Promise<
 }
 export async function configureTrackCloud(enabled:boolean,includeGps:boolean,session=captureRequestSession()){
   const current=await readTrackCatalog(session);
+  // Saving unchanged settings on another iPhone must not revoke the already
+  // authorized native detail deliveries on this account.
+  if(current.enabled===enabled&&current.includeGps===(enabled&&includeGps))return current;
   return statusOf(await request(session,"POST","",{generation:current.generation,revision:current.revision,enabled,includeGps:enabled&&includeGps}));
 }
 export async function deleteTrackCloud(id?:string,session=captureRequestSession()){

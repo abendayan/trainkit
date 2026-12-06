@@ -274,6 +274,30 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
                     } catch { respond(nil, error) }
                 }
             } catch { respond(nil, error) }
+        case "configureHealthDetails", "updateHealthDetailSuppression":
+            do {
+                let identity = try NativeAccount.shared.requireIdentity(body["payload"])
+                guard let payload = body["payload"] as? [String: Any],
+                      let ids = payload["suppressedIds"] as? [String] else { throw CompanionError.message("Invalid workout detail settings.") }
+                Task {
+                    do {
+                        try NativeAccount.shared.requireCurrent(identity)
+                        if action == "updateHealthDetailSuppression" {
+                            try HealthSync.shared.updateDetailSuppression(Set(ids))
+                            respond(AccountTrackReply(identity: identity, payload: ["updated": true]), nil)
+                        } else {
+                            guard let enabled = payload["enabled"] as? Bool,
+                                  let route = payload["includeRoute"] as? Bool, let days = payload["historyDays"] as? Int else {
+                                throw CompanionError.message("Choose detailed workout sync settings first.")
+                            }
+                            let status = try await HealthSync.shared.configureDetails(enabled: enabled, epoch: payload["epoch"] as? String,
+                                consentId: payload["consentId"] as? String, includeRoute: route, historyDays: days, suppressedIds: Set(ids))
+                            try NativeAccount.shared.requireCurrent(identity)
+                            respond(AccountTrackReply(identity: identity, payload: status), nil)
+                        }
+                    } catch { respond(nil, error) }
+                }
+            } catch { respond(nil, error) }
         case "authorizeWorkoutDetails":
             do {
                 let identity = try NativeAccount.shared.requireIdentity(body["payload"])
