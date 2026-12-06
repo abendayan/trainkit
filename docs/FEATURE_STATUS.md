@@ -18,3 +18,10 @@ Status reflects the code and local verification recorded on 5 December 2026. “
 | iPhone and connectivity | Signed Release Simulator opens the native email sign-in field without fresh Clerk or Keychain errors; no credentials were entered. Signed archive and App Store Connect IPA export succeeded for bundle `app.trainkit.companion`, version 0.1.0 (1), Team/App Prefix `B39Q295P7G`. App Store Connect record **Trainkit: Endurance Planner** (Apple ID `6843380073`) exists. | No real account login or physical HealthKit test is claimed. Apple accepted and processed 0.1.0 (1) after orientation/Health purpose metadata corrections. Export response was explicitly affirmed and saved. Internal group has one build Ready to Test and the authorized account holder Invited; acceptance and installation are unverified. No public App Store submission is claimed. Background sync depends on iOS delivery and valid account access. |
 
 See [the user guide](USER_GUIDE.md), [privacy notes](PRIVACY.md), and [iPhone build notes](../ios/README.md) for user-facing details and platform boundaries.
+
+## Coaching data foundation (December 6, 2026)
+
+- Structured prescriptions for supported published workout formats retain source details and mark partial instructions.
+- TCX and standard single-session FIT imports retain original recorded points and reviewed activity associations. The native companion also offers a user-selected, local HealthKit quantity-series import with optional route access. Raw tracks use the existing local state and backup model (15 MB combined limit); the automatic Health cloud feed still syncs aggregates only.
+- Recording-quality checks flag missing coverage, suspect HR and GPS readings, clock conflicts, distance resets and overlapping quantity intervals. They are deterministic engineering checks, not validated physiological or diagnostic thresholds. No raw sample is changed or discarded.
+- Full automatic raw ingestion, larger dedicated stream storage and coaching interpretations remain future work; physical-device HealthKit verification is required.

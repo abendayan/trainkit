@@ -1,3 +1,4 @@
+import TrackQualityPanel from "./TrackQualityPanel";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import type { AppState, ScheduledSession, Sport, Workout } from "../../types";
@@ -176,6 +177,7 @@ export default function InsightsHub({
         {!workouts.length && <p>Log or import an activity to get started.</p>}
         {selected && (
           <div key={selected.id} className="tk-activity-editor">
+            {selected.track && <TrackQualityPanel track={selected.track} sport={selected.sport} />}
             {detailError(insights.perWorkout[selected.id] ?? {}, selected) && (
               <p className="tk-error" role="status">
                 Saved measurements need review after this activity’s totals

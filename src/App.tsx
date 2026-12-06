@@ -1,3 +1,4 @@
+import TrackQualityPanel from "./features/insights/TrackQualityPanel";
 import WorkoutFileImport from "./features/connections/WorkoutFileImport";
 import NativeWorkoutTrackImport from "./features/connections/NativeWorkoutTrackImport";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -1553,6 +1554,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
           <NativeWorkoutTrackImport key={dialog.workout.id} state={state} workout={dialog.workout} disabled={!!demo} onChange={next => {
             update(() => next); setDialog(null); setNotice("Original HealthKit workout samples saved locally.");
           }} />
+          {dialog.workout.track && <TrackQualityPanel track={dialog.workout.track} sport={dialog.workout.sport} />}
           {dialog.workout.track && <div className="info-strip">
             <p>{dialog.workout.track.points.length.toLocaleString()} raw samples are saved with this activity.</p>
             <button className="text-button danger" onClick={() => {
