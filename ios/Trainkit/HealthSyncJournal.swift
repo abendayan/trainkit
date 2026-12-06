@@ -82,6 +82,24 @@ struct HealthSyncConnection: Codable {
     var workoutMetricsEnabled: Bool?
     var workoutHistoryStart: Date?
     var needsWorkoutBackfill: Bool?
+    var workoutMetricImportVersion: Int?
+
+    /// Restart only the workout cursor. Existing consent and recovery history
+    /// stay intact, and a pending upload must replay byte-for-byte first.
+    mutating func scheduleWorkoutMetricBackfill(version: Int, sampleTypes: [String], workoutType: String, force: Bool = false) {
+        guard enabled, workoutMetricsEnabled == true,
+              force || (workoutMetricImportVersion ?? 1) < version else { return }
+        workoutMetricImportVersion = version
+        workoutHistoryStart = Date(timeIntervalSince1970: 0)
+        historyImportComplete = false
+        scan = HealthSyncScan(types: sampleTypes)
+        if pending != nil {
+            needsWorkoutBackfill = true
+        } else {
+            checkpoints.removeValue(forKey: workoutType)
+            needsWorkoutBackfill = false
+        }
+    }
 
     /// The checkpoint moves only after a matching server acknowledgement. A crash before
     /// this atomic journal write resends the same batch ID/sequence, which is idempotent.

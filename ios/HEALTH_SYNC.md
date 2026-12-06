@@ -12,7 +12,13 @@ all accessible running/cycling/swimming workout history and the previous 365 day
 of sleep, resting heart rate and HRV. Each type retains its predicate while anchored
 queries follow additions and deletions. Optional workout statistics come from
 HealthKit's workout statistics, with associated-sample queries for older recordings
-that lack cached statistics: heart-rate average/minimum/maximum, running/cycling
+that lack cached statistics. When a metric group is completely missing, the reader
+also checks fully contained samples from the workout's own source, provided there
+is no overlapping workout from that source. Discrete measurements can also use
+an exact local HealthKit device identifier if the workout is isolated on that
+device and exactly one source contributes. It never guesses a device from its
+model or combines sources for this fallback. Loose samples do not change distance.
+Supported values include heart-rate average/minimum/maximum, running/cycling
 average and maximum power, recorded speed, active and resting energy, steps,
 cycling cadence, running stride length/ground contact time/vertical oscillation,
 distance and swim stroke count. Recorded metadata supplies climbing, descent and
@@ -37,7 +43,9 @@ Older connections keep their existing read/upload scope until the explicit
 enables workout statistics and backfills accessible older workouts. An already
 queued payload is replayed unchanged before its workout anchor is restarted.
 Only the workout checkpoint is reset; consent, recovery anchors, annotations and
-existing records are retained. The backend permits filling previously missing
+existing records are retained. Reader version 2 also schedules this backfill
+once for connections already opted into workout metrics. Older connections without
+metric consent still require the explicit Update Health access action. The backend permits filling previously missing
 distance and enriching optional statistics on the same immutable sample UUID,
 while rejecting changes to known base contents and conflicting known distance.
 Unsupported or malformed/out-of-range samples are omitted and counted in the
@@ -95,16 +103,21 @@ Before TestFlight release, validate on a signed physical iPhone:
 
 1. Sign in, enable cloud sharing, grant some/all Health read types, and confirm the
    same source samples arrive in the cloud and another signed-in device.
-2. Deny one/all types and confirm the UI reports unknown read access or empty
+2. Compare a third-party running workout (including one with standalone quantity
+   samples) against Apple Health for heart rate, power, cadence, energy and form.
+   Confirm previously synced workouts are enriched in place after an upgrade;
+   overlapping workouts, ambiguous sources, or denied permissions do not invent
+   measurements. Use Update Health access to retry after changing permissions.
+3. Deny one/all types and confirm the UI reports unknown read access or empty
    data, without claiming Apple permission was granted.
-3. Add/delete a workout, sleep interval and recovery reading in Health while
+4. Add/delete a workout, sleep interval and recovery reading in Health while
    Trainkit is backgrounded. Confirm updates/tombstones after iOS delivery.
-4. Go offline, add data, terminate/relaunch, reconnect and verify durable replay
+5. Go offline, add data, terminate/relaunch, reconnect and verify durable replay
    without duplicate totals. Lock/unlock and confirm catch-up after unavailable
    Health data becomes readable.
-5. Disable sharing or sign out while a batch is in flight. Sign in to another
+6. Disable sharing or sign out while a batch is in flight. Sign in to another
    account and verify no previous account's samples upload to it.
-6. Delete cloud Health while another device has a queued batch. Confirm the old
+7. Delete cloud Health while another device has a queued batch. Confirm the old
    generation is rejected and sharing requires a new explicit opt-in.
 
 Apple references: [observer lifecycle and device-only background verification](https://developer.apple.com/documentation/healthkit/executing-observer-queries),

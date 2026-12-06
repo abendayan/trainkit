@@ -125,6 +125,26 @@ enum HealthSyncJournalChecks {
         precondition(upgrading.checkpoints[batch.sampleType]?.anchor == nextAnchor)
         precondition(upgrading.historyImportComplete == false && upgrading.needsWorkoutBackfill == false)
 
+        // A reader upgrade must backfill a previously completed import, but
+        // never silently expand an older connection's permission scope.
+        let workoutType = "HKWorkoutTypeIdentifier"
+        var migration = legacy.connection!
+        migration.checkpoints[workoutType] = HealthSyncCheckpoint(anchor: firstAnchor)
+        migration.scheduleWorkoutMetricBackfill(version: 2, sampleTypes: [workoutType, batch.sampleType], workoutType: workoutType)
+        precondition(migration.workoutMetricImportVersion == nil && migration.checkpoints[workoutType]?.anchor == firstAnchor)
+        migration.workoutMetricsEnabled = true
+        migration.scheduleWorkoutMetricBackfill(version: 2, sampleTypes: [workoutType, batch.sampleType], workoutType: workoutType)
+        precondition(migration.workoutMetricImportVersion == 2 && migration.needsWorkoutBackfill == true)
+        precondition(migration.pending?.batchId == batch.batchId && migration.checkpoints[workoutType]?.anchor == firstAnchor)
+        try migration.acknowledge(accepted, at: acknowledgedAt)
+        precondition(migration.checkpoints[workoutType] == nil && migration.checkpoints[batch.sampleType]?.anchor == nextAnchor)
+        precondition(migration.historyImportComplete == false && migration.needsWorkoutBackfill == false)
+        migration.checkpoints[workoutType] = HealthSyncCheckpoint(anchor: nextAnchor)
+        migration.scheduleWorkoutMetricBackfill(version: 2, sampleTypes: [workoutType, batch.sampleType], workoutType: workoutType)
+        precondition(migration.checkpoints[workoutType]?.anchor == nextAnchor, "A reader upgrade runs once")
+        migration.scheduleWorkoutMetricBackfill(version: 2, sampleTypes: [workoutType, batch.sampleType], workoutType: workoutType, force: true)
+        precondition(migration.checkpoints[workoutType] == nil, "Manual repair can retry after permission changes")
+
         var budget = HealthSyncBudget()
         let clock = Date(timeIntervalSince1970: 0)
         precondition(!budget.shouldCancel(isForeground: true, at: clock))

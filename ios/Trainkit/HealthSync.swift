@@ -46,6 +46,7 @@ final class HealthSync {
     static let shared = HealthSync()
     private let store = HKHealthStore()
     private let pageSize = 200
+    private let workoutMetricImportVersion = 2
     private let stoppedKey = "trainkit.healthSync.explicitlyStopped.v1"
     private let endpoint = URL(string: "https://trainkit.dev/api/health")!
     private let network = NWPathMonitor()
@@ -181,8 +182,7 @@ final class HealthSync {
         guard acknowledgement.enabled, acknowledgement.generation == cloud.generation, acknowledgement.consentId == consentId else { throw HealthSyncError.invalidResponse }
         journal.connection?.enabled = true
         journal.connection?.workoutMetricsEnabled = true
-        journal.connection?.workoutHistoryStart = Date(timeIntervalSince1970: 0)
-        journal.connection?.historyImportComplete = false
+        journal.connection?.scheduleWorkoutMetricBackfill(version: workoutMetricImportVersion, sampleTypes: HealthReader.sampleTypes.map(\.identifier), workoutType: HKObjectType.workoutType().identifier, force: true)
         try saveJournal()
         UserDefaults.standard.set(false, forKey: stoppedKey)
         lastError = nil
@@ -250,15 +250,7 @@ final class HealthSync {
         // lost. It must replay before its workout checkpoint can be restarted.
         stopWork()
         journal.connection?.workoutMetricsEnabled = true
-        journal.connection?.workoutHistoryStart = Date(timeIntervalSince1970: 0)
-        journal.connection?.historyImportComplete = false
-        journal.connection?.scan = HealthSyncScan(types: HealthReader.sampleTypes.map(\.identifier))
-        if journal.connection?.pending != nil {
-            journal.connection?.needsWorkoutBackfill = true
-        } else {
-            journal.connection?.checkpoints.removeValue(forKey: HKObjectType.workoutType().identifier)
-            journal.connection?.needsWorkoutBackfill = false
-        }
+        journal.connection?.scheduleWorkoutMetricBackfill(version: workoutMetricImportVersion, sampleTypes: HealthReader.sampleTypes.map(\.identifier), workoutType: HKObjectType.workoutType().identifier, force: true)
         try saveJournal()
         lastError = nil
         installObservers()
@@ -354,6 +346,14 @@ final class HealthSync {
                 }
             }
             do {
+                // Re-enrich already synced workouts once after the reader changes,
+                // but only for accounts that already opted into workout metrics.
+                if self.journal.connection?.enabled == true,
+                   self.journal.connection?.workoutMetricsEnabled == true,
+                   (self.journal.connection?.workoutMetricImportVersion ?? 1) < self.workoutMetricImportVersion {
+                    self.journal.connection?.scheduleWorkoutMetricBackfill(version: self.workoutMetricImportVersion, sampleTypes: HealthReader.sampleTypes.map(\.identifier), workoutType: HKObjectType.workoutType().identifier)
+                    try self.saveJournal()
+                }
                 if self.journal.connection?.scan == nil || self.journal.connection?.scan?.isComplete == true {
                     self.journal.connection?.scan = HealthSyncScan(types: HealthReader.sampleTypes.map(\.identifier))
                     try self.saveJournal()

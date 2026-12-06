@@ -185,18 +185,18 @@ final class HealthReader {
         }
         return specs
     }
-    private static func apply(_ statistics: HKStatistics, specification: MetricSpecification, to record: inout HealthSyncRecord) {
+    private static func apply(_ statistics: HKStatistics, specification: MetricSpecification, source: HKSource? = nil, to record: inout HealthSyncRecord) {
         if specification.identifier == .swimmingStrokeCount {
-            if let value = statistics.sumQuantity()?.doubleValue(for: .count()), value.isFinite, (1...1000000).contains(value), value.rounded() == value { record.swimStrokeCount = Int(value) }
+            if let value = (source == nil ? statistics.sumQuantity() : statistics.sumQuantity(for: source!))?.doubleValue(for: .count()), value.isFinite, (1...1000000).contains(value), value.rounded() == value { record.swimStrokeCount = Int(value) }
             return
         }
         for field in specification.fields where record[keyPath: field.key] == nil {
             let quantity: HKQuantity?
             switch field.statistic {
-            case .average: quantity = statistics.averageQuantity()
-            case .minimum: quantity = statistics.minimumQuantity()
-            case .maximum: quantity = statistics.maximumQuantity()
-            case .sum: quantity = statistics.sumQuantity()
+            case .average: quantity = source.map { statistics.averageQuantity(for: $0) } ?? statistics.averageQuantity()
+            case .minimum: quantity = source.map { statistics.minimumQuantity(for: $0) } ?? statistics.minimumQuantity()
+            case .maximum: quantity = source.map { statistics.maximumQuantity(for: $0) } ?? statistics.maximumQuantity()
+            case .sum: quantity = source.map { statistics.sumQuantity(for: $0) } ?? statistics.sumQuantity()
             }
             if let value = quantity?.doubleValue(for: specification.unit), value.isFinite, field.range.contains(value) { record[keyPath: field.key] = value }
         }
@@ -208,12 +208,57 @@ final class HealthReader {
         }
     }
 
-    /// Older third-party workouts can lack cached workout.statistics. Query their
-    /// explicitly associated samples; never borrow readings from another workout.
+    // An empty associated query is common with imports that saved quantity samples
+    // independently. Only recover from an isolated source/window or exact device.
+    // Never infer distance from loose samples: the cloud treats known distance as
+    // immutable. Keep cached/associated metric groups intact.
+    private static func needsWindowFallback(_ specification: MetricSpecification, record: HealthSyncRecord) -> Bool {
+        if [.distanceWalkingRunning, .distanceCycling, .distanceSwimming].contains(specification.identifier) { return false }
+        if specification.identifier == .swimmingStrokeCount { return record.swimStrokeCount == nil }
+        return !specification.fields.isEmpty && specification.fields.allSatisfy { record[keyPath: $0.key] == nil }
+    }
+
+    private static func isolatedWorkout(_ workout: HKWorkout, store: HKHealthStore, identity: NSPredicate) async throws -> Bool {
+        let overlap = HKQuery.predicateForSamples(withStart: workout.startDate, end: workout.endDate, options: [])
+        let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [overlap, identity])
+        let descriptor = HKSampleQueryDescriptor(predicates: [.workout(predicate)], sortDescriptors: [], limit: 2)
+        do {
+            let candidates = try await descriptor.result(for: store)
+            return candidates.count == 1 && candidates.first?.uuid == workout.uuid
+        } catch let error as HKError where error.code == .errorAuthorizationDenied || error.code == .errorNoData {
+            return false
+        }
+    }
+
+    private static func enrichWindow(_ record: inout HealthSyncRecord, workout: HKWorkout, store: HKHealthStore, specifications: [MetricSpecification], identity: NSPredicate, discreteOnly: Bool) async throws {
+        let window = HKQuery.predicateForSamples(withStart: workout.startDate, end: workout.endDate, options: [.strictStartDate, .strictEndDate])
+        let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [window, identity])
+        for specification in specifications {
+            try Task.checkCancellation()
+            guard needsWindowFallback(specification, record: record),
+                  !discreteOnly || !specification.cumulative,
+                  let type = HKObjectType.quantityType(forIdentifier: specification.identifier) else { continue }
+            let options: HKStatisticsOptions = specification.cumulative ? [.cumulativeSum, .separateBySource] : [.discreteAverage, .discreteMin, .discreteMax, .separateBySource]
+            do {
+                let sample = HKSamplePredicate.quantitySample(type: type, predicate: predicate)
+                if let statistics = try await HKStatisticsQueryDescriptor(predicate: sample, options: options).result(for: store),
+                   let sources = statistics.sources, sources.count == 1, let source = sources.first {
+                    apply(statistics, specification: specification, source: source, to: &record)
+                }
+            } catch let error as HKError where error.code == .errorAuthorizationDenied || error.code == .errorNoData {
+                continue
+            }
+        }
+    }
+
+    /// Prefer workout statistics, then associated samples. Fall back to strictly
+    /// contained, single-source data only when the source/device identifies an
+    /// isolated workout; ambiguous or unshared readings remain missing.
     static func enrichedRecord(for sample: HKSample, store: HKHealthStore, includeWorkoutMetrics: Bool) async throws -> HealthSyncRecord? {
         guard var record = record(for: sample, includeWorkoutMetrics: includeWorkoutMetrics) else { return nil }
         guard includeWorkoutMetrics, let workout = sample as? HKWorkout, let sport = record.sport else { return record }
-        for specification in metricSpecifications(sport: sport) {
+        let specifications = metricSpecifications(sport: sport)
+        for specification in specifications {
             try Task.checkCancellation()
             let missing = specification.identifier == .swimmingStrokeCount ? record.swimStrokeCount == nil : specification.fields.contains { record[keyPath: $0.key] == nil }
             guard missing, let type = HKObjectType.quantityType(forIdentifier: specification.identifier) else { continue }
@@ -226,6 +271,23 @@ final class HealthReader {
             } catch let error as HKError where error.code == .errorAuthorizationDenied || error.code == .errorNoData {
                 // HealthKit deliberately does not reveal whether read access was denied.
                 continue
+            }
+        }
+        if specifications.contains(where: { needsWindowFallback($0, record: record) }) {
+            let source = HKQuery.predicateForObjects(from: workout.sourceRevision.source)
+            if try await isolatedWorkout(workout, store: store, identity: source) {
+                try await enrichWindow(&record, workout: workout, store: store, specifications: specifications, identity: source, discreteOnly: false)
+            }
+            // An exact local device ID (not merely model/name) can recover watch
+            // HR/form/power samples saved by another app. Never sum background
+            // energy or steps across apps, and reject overlapping device workouts.
+            if specifications.contains(where: { !$0.cumulative && needsWindowFallback($0, record: record) }),
+               let identifier = workout.device?.localIdentifier, !identifier.isEmpty {
+                let device = HKDevice(name: nil, manufacturer: nil, model: nil, hardwareVersion: nil, firmwareVersion: nil, softwareVersion: nil, localIdentifier: identifier, udiDeviceIdentifier: nil)
+                let identity = HKQuery.predicateForObjects(from: Set([device]))
+                if try await isolatedWorkout(workout, store: store, identity: identity) {
+                    try await enrichWindow(&record, workout: workout, store: store, specifications: specifications, identity: identity, discreteOnly: true)
+                }
             }
         }
         deriveCadence(&record)

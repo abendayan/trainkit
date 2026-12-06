@@ -61,7 +61,19 @@ export default function HealthCloudConnection({ state, disabled }: {
   };
   const syncedAt = status?.lastSyncedAt ?? state.connections?.healthCloud?.lastSyncedAt;
   const importing = healthImportInProgress(status);
-  const cloudCount = state.connections?.healthCloud?.workoutIds.length ?? 0;
+  const cloudIds = new Set(state.connections?.healthCloud?.workoutIds ?? []);
+  const cloudCount = cloudIds.size;
+  const syncedWorkouts = state.workouts.filter(workout => cloudIds.has(workout.id));
+  const running = syncedWorkouts.filter(workout => workout.sport === "run");
+  const powerSports = syncedWorkouts.filter(workout => workout.sport !== "swim");
+  const hasMetric = (value: number | undefined) => typeof value === "number" && Number.isFinite(value);
+  const coverage = [
+    ["Heart rate", syncedWorkouts.filter(w => hasMetric(w.avgHeartRate)).length, syncedWorkouts.length],
+    ["Power (run/bike)", powerSports.filter(w => hasMetric(w.avgPowerWatts)).length, powerSports.length],
+    ["Running cadence", running.filter(w => hasMetric(w.avgCadence)).length, running.length],
+    ["Running form", running.filter(w => hasMetric(w.runningStrideLengthM) || hasMetric(w.runningGroundContactTimeMs) || hasMetric(w.runningVerticalOscillationCm)).length, running.length],
+    ["Active energy", syncedWorkouts.filter(w => hasMetric(w.activeEnergyKcal)).length, syncedWorkouts.length],
+  ] as const;
   return <section className="panel">
     <h2>Apple Health</h2>
     <p>{native
@@ -95,6 +107,12 @@ export default function HealthCloudConnection({ state, disabled }: {
     {status?.lastError && <p role="status">Upload: {status.lastError}</p>}
     <p role="status">{progress.downloading ? "Downloading your synced Health records…" : progress.retrying ? "The download will retry automatically." : importing ? "Your records will download after the upload finishes." : "This device checks automatically for new synced Health records."}</p>
     <p>{cloudCount.toLocaleString()} synced workouts saved on this device{progress.recordCount !== null ? ` · ${progress.recordCount.toLocaleString()} Health records in the last download` : ""}.</p>
+    {syncedWorkouts.length > 0 && <details open={syncedWorkouts.every(w => w.avgHeartRate === undefined)}>
+      <summary>Synced workout measurement coverage</summary>
+      <ul>{coverage.filter(([, , total]) => total > 0).map(([label, count, total]) =>
+        <li key={label}>{label}: {count.toLocaleString()} of {total.toLocaleString()} workouts</li>)}</ul>
+      <p className="tiny muted">Counts reflect measurements stored in Trainkit, not permission grants. Missing readings may be unavailable in Apple Health, unshared, or ambiguous. On iPhone, Update Health access rechecks existing workouts without deleting them.</p>
+    </details>}
     {progress.lastDownloadedAt && <p>Last complete download: {new Date(progress.lastDownloadedAt).toLocaleString()}</p>}
     {progress.error && <p role="status">Download: {progress.error}</p>}
     {native && !status?.enabled && <>
