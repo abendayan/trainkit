@@ -43,10 +43,11 @@ type Session=ReturnType<typeof captureRequestSession>;
 async function request(session:Session,method:string,query="",body?:unknown){
   session.assertCurrent();const authorization=await session.authorization();
   const native=nativeHealthAvailable();
-  const response=await fetch((native?"https://trainkit.dev/api/workout-tracks":"/api/workout-tracks")+query,{
+  let response:Response;
+  try{response=await fetch((native?"https://trainkit.dev/api/workout-tracks":"/api/workout-tracks")+query,{
     method,headers:{Authorization:authorization,...(body===undefined?{}:{"Content-Type":"application/json"})},
     ...(body===undefined?{}:{body:JSON.stringify(body)}),cache:"no-store",credentials:native?"omit":"same-origin",redirect:"error",signal:AbortSignal.timeout(45000)
-  });
+  });}catch{session.assertCurrent();throw new TrackCloudError(0,"Could not reach the workout recording service. Check the connection and retry.");}
   session.assertCurrent();
   const text=await response.text();session.assertCurrent();
   if(text.length>4*1024*1024)throw new Error("Workout sync response exceeds supported limits.");
@@ -76,12 +77,32 @@ export async function readTrackCatalog(session=captureRequestSession()):Promise<
   }
   throw new Error("Workout catalog changed during download.");
 }
-export async function configureTrackCloud(enabled:boolean,includeGps:boolean,session=captureRequestSession()){
-  const current=await readTrackCatalog(session);
-  // Saving unchanged settings on another iPhone must not revoke the already
-  // authorized native detail deliveries on this account.
-  if(current.enabled===enabled&&current.includeGps===(enabled&&includeGps))return current;
-  return statusOf(await request(session,"POST","",{generation:current.generation,revision:current.revision,enabled,includeGps:enabled&&includeGps}));
+/** Settings are on the first catalog page; history pagination is unnecessary. */
+export async function readTrackSettings(session=captureRequestSession()):Promise<TrackStatus>{
+  return statusOf(await request(session,"GET"));
+}
+export async function configureTrackCloud(enabled:boolean,includeGps:boolean,session=captureRequestSession(),before?:TrackStatus):Promise<TrackStatus>{
+  let current=before??await readTrackSettings(session);
+  const initial=current,wantedGps=enabled&&includeGps;
+  const matches=(s:TrackStatus)=>s.enabled===enabled&&s.includeGps===wantedGps;
+  if(matches(current)&&current.consentId)return current;
+  for(let attempt=0;attempt<3;attempt++){
+    try{
+      const saved=statusOf(await request(session,"POST","",{generation:current.generation,revision:current.revision,enabled,includeGps:wantedGps}));
+      if(saved.generation!==initial.generation||!matches(saved)||!saved.consentId)throw new TrackCloudError(409,"Apple Health settings changed. Review and save again.");
+      return saved;
+    }catch(error){
+      if(!(error instanceof TrackCloudError)||!(error.status===0||error.status===409||error.status>=500))throw error;
+      // A lost response may follow a committed write. Read it back.
+      const fresh=await readTrackSettings(session);
+      if(fresh.generation!==initial.generation||initial.epoch!==null&&fresh.epoch!==initial.epoch)throw new TrackCloudError(409,"Apple Health storage changed. Review and save again.");
+      if(matches(fresh)&&fresh.consentId)return fresh;
+      // Retry catalog-only revisions, never overwrite a different consent.
+      if(error.status!==409||fresh.consentId!==initial.consentId||fresh.epoch!==initial.epoch||attempt===2)throw error;
+      current=fresh;
+    }
+  }
+  throw new TrackCloudError(409,"Apple Health settings changed. Review and save again.");
 }
 export async function deleteTrackCloud(id?:string,session=captureRequestSession()){
   const current=await readTrackCatalog(session);

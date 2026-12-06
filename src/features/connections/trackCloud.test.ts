@@ -1,9 +1,9 @@
-import {describe,it,expect} from "vitest";
+import {describe,it,expect,vi} from "vitest";
 import {initialState,parseBackup} from "../../lib/storage";
 import type {Workout,AppState} from "../../types";
 import type {WorkoutTrack,CloudTrackPointer} from "../../coaching/tracks";
 import {compactCloudTracks,isCloudBacked,validCloudTrackPointer} from "../../coaching/tracks";
-import {encodeCloudTrack,decodeCloudTrack,withoutRoute,attachCloudRecording,reconcileCloudCatalog,cloudWorkingSet,trimCloudWorkingSet} from "./trackCloud";
+import {configureTrackCloud,encodeCloudTrack,decodeCloudTrack,withoutRoute,attachCloudRecording,reconcileCloudCatalog,cloudWorkingSet,trimCloudWorkingSet} from "./trackCloud";
 import type {TrackCatalog} from "./trackCloud";
 const uuid=(n:number)=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const start=Date.parse("2026-12-06T06:00:00Z"),id="healthkit-"+uuid(1);
@@ -63,5 +63,31 @@ describe("cloud workout cache and migration",()=>{
     expect(cloudWorkingSet(s,"2026-12-06",id).has(id)).toBe(true);
     expect(trimCloudWorkingSet(s,new Set()).workouts[0].track).toBeUndefined();
     expect(reconcileCloudCatalog(state(old),catalog).workouts[0].cloudTrack).toEqual(ref);
+  });
+});
+
+describe("saving Apple Health consent",()=>{
+  const session={userId:"test",sessionId:"session",epoch:1,assertCurrent:()=>{},authorization:async()=>"Bearer test"};
+  const initial={generation:uuid(10),epoch:uuid(11),revision:uuid(12),consentId:uuid(13),enabled:false,includeGps:false};
+  const saved={...initial,revision:uuid(14),consentId:uuid(15),enabled:true,includeGps:true};
+  const json=(v:unknown,status=200)=>new Response(JSON.stringify(v),{status,headers:{"Content-Type":"application/json"}});
+  it("confirms changed settings without paging the entire workout catalog",async()=>{
+    const fetcher=vi.fn().mockResolvedValueOnce(json({...initial,entries:[],nextCursor:"more"})).mockResolvedValueOnce(json(saved));
+    vi.stubGlobal("fetch",fetcher);
+    try{expect(await configureTrackCloud(true,true,session)).toEqual(saved);expect(fetcher).toHaveBeenCalledTimes(2);expect(fetcher.mock.calls[1][1].method).toBe("POST");}finally{vi.unstubAllGlobals();}
+  });
+  it("reads back a committed save after a network acknowledgement is lost",async()=>{
+    const fetcher=vi.fn().mockRejectedValueOnce(new TypeError("Load failed")).mockResolvedValueOnce(json(saved));
+    vi.stubGlobal("fetch",fetcher);
+    try{expect(await configureTrackCloud(true,true,session,initial)).toEqual(saved);expect(fetcher).toHaveBeenCalledTimes(2);}finally{vi.unstubAllGlobals();}
+  });
+  it("retries a catalog-only revision conflict without overwriting changed consent",async()=>{
+    const updated={...initial,revision:uuid(16)};
+    const fetcher=vi.fn().mockResolvedValueOnce(json({error:"Conflict"},409)).mockResolvedValueOnce(json(updated)).mockResolvedValueOnce(json(saved));
+    vi.stubGlobal("fetch",fetcher);
+    try{expect(await configureTrackCloud(true,true,session,initial)).toEqual(saved);expect(JSON.parse(fetcher.mock.calls[2][1].body).revision).toBe(updated.revision);}finally{vi.unstubAllGlobals();}
+    const different=vi.fn().mockResolvedValueOnce(json({error:"Conflict"},409)).mockResolvedValueOnce(json({...updated,consentId:uuid(17)}));
+    vi.stubGlobal("fetch",different);
+    try{await expect(configureTrackCloud(true,true,session,initial)).rejects.toThrow("Conflict");expect(different).toHaveBeenCalledTimes(2);}finally{vi.unstubAllGlobals();}
   });
 });

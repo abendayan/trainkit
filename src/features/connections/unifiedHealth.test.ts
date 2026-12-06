@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {currentUnifiedSettings,localDetailSettings,detailSuppressedIds,unifiedStatus} from "./unifiedHealth";
+import {currentUnifiedSettings,localDetailSettings,detailSuppressedIds,unifiedStatus,hasSavedHealthConsent} from "./unifiedHealth";
 import type {NativeHealthStatus} from "./healthRefresh";
 import type {TrackStatus} from "./trackCloud";
 import type {AppState,Workout} from "../../types";
@@ -14,6 +14,22 @@ describe("unified Apple Health configuration",()=>{
     expect(currentUnifiedSettings(true,{...status,enabled:false},local,undefined)).toMatchObject({mode:"cloud",gps:false});
     expect(localDetailSettings({mode:"summaries",gps:true,historyDays:84})).toEqual({enabled:false,includeRoute:false,historyDays:84});
     expect(currentUnifiedSettings(false,null,local,catalog)).toMatchObject({mode:"cloud",gps:false});
+  });
+  it("keeps saved consent checked across remounts, requiring a new confirmation for changed scope",()=>{
+    const saved={mode:"cloud" as const,gps:false,historyDays:28 as const};
+    const prefs={...local,enabled:true};
+    const native={...status,detailSyncEnabled:true,detailSyncConsentId:"c",detailSyncRoute:false,detailSyncHistoryDays:28};
+    expect(hasSavedHealthConsent(saved,true,native,prefs,catalog)).toBe(true);
+    expect(hasSavedHealthConsent(currentUnifiedSettings(true,native,prefs,catalog),true,native,prefs,catalog)).toBe(true);
+    expect(hasSavedHealthConsent({...saved,gps:true},true,native,prefs,catalog)).toBe(false);
+    expect(hasSavedHealthConsent({...saved,historyDays:84},true,native,prefs,catalog)).toBe(false);
+    expect(hasSavedHealthConsent(saved,true,{...native,detailSyncConsentId:"different"},prefs,catalog)).toBe(false);
+    expect(hasSavedHealthConsent(saved,true,native,prefs,undefined)).toBe(false);
+    expect(hasSavedHealthConsent(saved,true,native,local,catalog)).toBe(false);
+    expect(hasSavedHealthConsent(saved,true,status,prefs,catalog)).toBe(true);
+    expect(hasSavedHealthConsent(saved,false,null,local,catalog)).toBe(true);
+    expect(hasSavedHealthConsent({mode:"local",gps:false,historyDays:28},true,{...status,detailSyncEnabled:false},prefs,{...catalog,enabled:false})).toBe(true);
+    expect(hasSavedHealthConsent({mode:"summaries",gps:false,historyDays:28},true,{...status,detailSyncEnabled:false},local,{...catalog,enabled:false})).toBe(true);
   });
   it("distinguishes foreground detail availability from authorized native delivery",()=>{
     expect(unifiedStatus(true,status,catalog,{...local,enabled:true})).toContain("while open");

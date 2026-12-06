@@ -10,10 +10,10 @@ import {nativeHealthAvailable} from "./bridge";
 import {isCloudBacked,sameCloudTrack,trackCoverage} from "../../coaching/tracks";
 import {trackSignature} from "../../coaching/segmentation";
 import {attachCloudRecording,cacheCloudTrack,cachedCloudTrack,cloudWorkingSet,downloadCloudTrack,healthTrackId,pointer,readTrackCatalog,reconcileCloudCatalog,removeCloudCache,trimCloudWorkingSet,uploadCloudTrack,TrackCloudError} from "./trackCloud";
-import type {TrackCatalog} from "./trackCloud";
+import type {TrackCatalog,TrackStatus} from "./trackCloud";
 
 export const TRACK_CLOUD_EVENT="trainkit-workout-cloud-status";
-export type TrackCloudProgress={catalog?:TrackCatalog;busy:boolean;loaded:number;wanted:number;message?:string;error?:string};
+export type TrackCloudProgress={catalog?:TrackCatalog;settings?:TrackStatus;busy:boolean;loaded:number;wanted:number;message?:string;error?:string};
 const blank=():TrackCloudProgress=>({busy:false,loaded:0,wanted:0});
 let registered:{epoch:number;generation:number;value:TrackCloudProgress}|undefined;
 function registry(){
@@ -23,6 +23,14 @@ function registry(){
 }
 const emit=()=>window.dispatchEvent(new Event(TRACK_CLOUD_EVENT));
 export function refreshWorkoutCloud(){const r=registry();r.generation++;r.value={...r.value,error:undefined,message:undefined};emit();}
+/** Confirmed settings are visible immediately; fence any older catalog read. */
+export function publishWorkoutCloudSettings(settings:TrackStatus){
+  const r=registry(),old=r.value.catalog;
+  const same=old?.generation===settings.generation&&old?.epoch===settings.epoch;
+  r.generation++;
+  r.value={...r.value,settings,catalog:same&&old?{...old,...settings}:undefined,error:undefined,message:undefined};
+  emit();
+}
 export function currentWorkoutCloud(){return registry().value;}
 export function useWorkoutCloudProgress(){
   const [value,setValue]=useState(currentWorkoutCloud);
@@ -46,7 +54,7 @@ export function useCloudWorkoutTracks(state:AppState,setState:Dispatch<SetStateA
     const attempted=new Set<string>();
     const current=()=>{try{account.assertCurrent();return active&&registry()===r&&!latest.current.disabled;}catch{return false;}};
     const allowed=()=>current()&&!latest.current.blocked&&document.visibilityState!=="hidden"&&!latest.current.state.connections?.healthCloudPaused;
-    const publish=(patch:Partial<TrackCloudProgress>)=>{if(current()){r.value={...r.value,...patch};emit();}};
+    const publish=(patch:Partial<TrackCloudProgress>)=>{if(current()){r.value={...r.value,...patch,...(patch.catalog?{settings:patch.catalog}:{})};emit();}};
     const tick=async()=>{
       if(!allowed()||running)return;
       const sharing=currentHealthReadEpoch(),restore=snapshotGeneration(),revision=r.generation;

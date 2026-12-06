@@ -6,11 +6,11 @@ import { nativeCall, nativeHealthAvailable } from "./bridge";
 import { deleteHealthCloud, invalidateHealthCloudReads } from "./healthCloud";
 import { currentHealthProgress, HEALTH_PROGRESS_EVENT, healthImportInProgress, parseNativeHealthStatus, requestHealthCloudRefresh } from "./healthRefresh";
 import type { NativeHealthStatus } from "./healthRefresh";
-import { configureTrackCloud, deleteTrackCloud, removeCloudCache, readTrackCatalog } from "./trackCloud";
-import { refreshWorkoutCloud, useWorkoutCloudProgress } from "./useCloudWorkoutTracks";
+import { configureTrackCloud, deleteTrackCloud, removeCloudCache, readTrackSettings } from "./trackCloud";
+import { refreshWorkoutCloud, useWorkoutCloudProgress, publishWorkoutCloudSettings } from "./useCloudWorkoutTracks";
 import { readDetailPreferences, writeDetailPreferences, stopNativeDetails, retryNativeDetails, currentDetailProgress, DETAIL_SYNC_EVENT } from "./useNativeWorkoutDetailSync";
 import { nativeDetailCoverage } from "./detailSync";
-import { currentUnifiedSettings, localDetailSettings, detailSuppressedIds, unifiedStatus } from "./unifiedHealth";
+import { currentUnifiedSettings, localDetailSettings, detailSuppressedIds, unifiedStatus, hasSavedHealthConsent } from "./unifiedHealth";
 import type { UnifiedHealthSettings,HealthSyncMode } from "./unifiedHealth";
 import "./unified-health.css";
 
@@ -23,7 +23,9 @@ export default function HealthCloudConnection({state,disabled}:{state:AppState;o
   const [agreed,setAgreed]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
   const latest=useRef(state);latest.current=state;
   const catalog=cloud.catalog;
-  const settings=draft??currentUnifiedSettings(native,status,local,catalog);
+  const cloudSettings=cloud.settings??catalog;
+  const settings=draft??currentUnifiedSettings(native,status,local,cloudSettings);
+  const savedConsent=hasSavedHealthConsent(settings,native,status,local,cloudSettings);
   const syncedIds=new Set(state.connections?.healthCloud?.workoutIds??[]);
   const workouts=state.workouts.filter(w=>syncedIds.has(w.id));
   const entries=catalog?.entries??[],coverage=nativeDetailCoverage(state);
@@ -36,7 +38,7 @@ export default function HealthCloudConnection({state,disabled}:{state:AppState;o
   },[]);
   const change=(patch:Partial<UnifiedHealthSettings>)=>{setDraft({...settings,...patch});setAgreed(false);setMessage("");};
   const run=async(action:"save"|"sync"|"access"|"stop"|"delete-details"|"delete-all")=>{
-    if(busy||disabled||action==="save"&&!agreed)return;
+    if(busy||disabled||action==="save"&&!agreed&&!savedConsent)return;
     const account=captureRequestSession();
     const identity={userId:account.userId,sessionId:account.sessionId};
     const assert=()=>account.assertCurrent();
@@ -47,38 +49,38 @@ export default function HealthCloudConnection({state,disabled}:{state:AppState;o
     try{
       if(action==="save"){
         let current=status;
-        // Fence previous reads before changing permissions. Existing records and
-        // summary anchors remain intact, even if one later configuration step fails.
+        if(native&&(!current||!current.available))throw new Error("Apple Health is not ready on this iPhone.");
+        // Check connectivity before touching existing local or native consent.
+        const before=await readTrackSettings(account);
+        assert();
         if(native){
-          if(!current||!current.available)throw new Error("Apple Health is not ready on this iPhone.");
-          stopNativeDetails();refreshWorkoutCloud();
-          if(current.enabled&&current.detailSyncEnabled){
-            const stopped=await nativeCall<unknown>("configureHealthDetails",{...identity,enabled:false,includeRoute:false,historyDays:settings.historyDays,suppressedIds:[]});
-            assert();setStatus(parseNativeHealthStatus(stopped));
-          }
-          if(!current.enabled)current=await nativeStatus("enableHealthSync");
+          if(!current?.enabled)current=await nativeStatus("enableHealthSync");
           else if(current.workoutMetricsEnabled===false)current=await nativeStatus("updateHealthWorkoutAccess");
         }
         assert();
-        const cloudSettings=await configureTrackCloud(settings.mode==="cloud",settings.mode==="cloud"&&settings.gps,account);
-        assert();
-        if(native&&settings.mode!=="summaries"){
-          if(settings.mode==="cloud"){
-            // New native bundles report the capability explicitly. Existing
-            // installations retain their foreground path until upgraded.
-            if(current?.detailSyncEnabled!==undefined){
-              const value=await nativeCall<unknown>("configureHealthDetails",{...identity,enabled:true,epoch:cloudSettings.epoch,
-                consentId:cloudSettings.consentId,includeRoute:settings.gps,historyDays:settings.historyDays,suppressedIds:detailSuppressedIds(latest.current)});
-              assert();setStatus(parseNativeHealthStatus(value));
-            }else{
+        const confirmed=await configureTrackCloud(settings.mode==="cloud",settings.mode==="cloud"&&settings.gps,account,before);
+        assert();publishWorkoutCloudSettings(confirmed);
+        if(native){
+          if(settings.mode==="cloud"&&current?.detailSyncEnabled!==undefined){
+            // Native configure verifies consent and access before replacing
+            // the journal. Do not disable it before a fallible request.
+            const value=await nativeCall<unknown>("configureHealthDetails",{...identity,enabled:true,epoch:confirmed.epoch,
+              consentId:confirmed.consentId,includeRoute:settings.gps,historyDays:settings.historyDays,suppressedIds:detailSuppressedIds(latest.current)});
+            assert();current=parseNativeHealthStatus(value);setStatus(current);
+            if(!current.detailSyncEnabled||current.detailSyncConsentId!==confirmed.consentId)throw new Error("Cloud consent saved, but this iPhone did not confirm detailed delivery. Save again to finish.");
+          }else{
+            if(settings.mode!=="cloud"&&current?.detailSyncEnabled){
+              const stopped=await nativeCall<unknown>("configureHealthDetails",{...identity,enabled:false,includeRoute:false,historyDays:settings.historyDays,suppressedIds:[]});
+              assert();current=parseNativeHealthStatus(stopped);setStatus(current);
+            }
+            if(settings.mode!=="summaries"){
               const value=await nativeCall<{requested?:boolean}>("authorizeWorkoutDetails",{...identity,includeRoute:settings.gps});
               assert();if(value?.requested!==true)throw new Error("The Health permission request did not finish.");
             }
-          }else{
-            const value=await nativeCall<{requested?:boolean}>("authorizeWorkoutDetails",{...identity,includeRoute:settings.gps});
-            assert();if(value?.requested!==true)throw new Error("The Health permission request did not finish.");
           }
-          writeDetailPreferences(localDetailSettings(settings));
+          // Only persist after the relevant permissions are acknowledged.
+          assert();const preferences=localDetailSettings(settings);
+          writeDetailPreferences(preferences);setLocal(preferences);
         }
         assert();setDraft(undefined);setAgreed(false);retryNativeDetails();refreshWorkoutCloud();
         setMessage("Apple Health settings saved. Existing records are retained; new and recent measurements will sync as available.");
@@ -106,7 +108,7 @@ export default function HealthCloudConnection({state,disabled}:{state:AppState;o
         setMessage(next.lastError??"Uploads stopped on this iPhone. Previously synced data is kept.");
       }else if(action==="delete-details"){
         if(!window.confirm("Delete all detailed workout recordings in your cloud account and stop their cloud uploads? Summaries and independently retained local originals remain."))return;
-        refreshWorkoutCloud();const result=await deleteTrackCloud(undefined,account);assert();
+        refreshWorkoutCloud();const result=await deleteTrackCloud(undefined,account);assert();publishWorkoutCloudSettings(result);
         await removeCloudCache().catch(()=>{});assert();
         if(native&&status?.detailSyncEnabled){
           await nativeCall("configureHealthDetails",{...identity,enabled:false,includeRoute:false,historyDays:settings.historyDays,suppressedIds:[]});assert();
@@ -127,8 +129,8 @@ export default function HealthCloudConnection({state,disabled}:{state:AppState;o
   };
   const importing=healthImportInProgress(status);
   const active=native?status?.enabled===true:!!catalog?.enabled||workouts.length>0;
-  const canSave=!disabled&&!busy&&agreed&&(native?!!status?.available:!!catalog);
-  const overall=progress.downloading||cloud.busy||details.busy||status?.detailSyncBusy||status?.status==="syncing"?"Syncing Apple Health…":unifiedStatus(native,status,catalog,local);
+  const canSave=!disabled&&!busy&&(agreed||savedConsent)&&(native?!!status?.available:true);
+  const overall=progress.downloading||cloud.busy||details.busy||status?.detailSyncBusy||status?.status==="syncing"?"Syncing Apple Health…":unifiedStatus(native,status,cloudSettings,local);
   const readingCoverage=[["Heart rate",workouts.filter(w=>w.avgHeartRate!==undefined).length],["Power",workouts.filter(w=>w.avgPowerWatts!==undefined).length],["Cadence",workouts.filter(w=>w.avgCadence!==undefined).length],["Running form",workouts.filter(w=>w.runningStrideLengthM!==undefined||w.runningGroundContactTimeMs!==undefined||w.runningVerticalOscillationCm!==undefined).length]] as const;
   return <section className="panel form unified-health" aria-label="Apple Health synchronization">
     <header><p className="eyebrow">ONE CONNECTION</p><h2>Apple Health</h2><p>Workout summaries, recovery measurements and optional original workout recordings, in one account.</p></header>
@@ -162,7 +164,8 @@ export default function HealthCloudConnection({state,disabled}:{state:AppState;o
       {settings.mode!=="summaries"&&<><p>Detailed recordings include original timestamped HR, power, speed, distance, running form and recorded lap/segment events when available.</p>
         <label className="checkbox-label"><input type="checkbox" checked={settings.gps} disabled={disabled||busy} onChange={e=>change({gps:e.target.checked})}/> Include precise GPS routes and route-derived elevation</label></>}
       {native&&settings.mode!=="summaries"&&<details><summary>Recent history and advanced settings</summary><label>Detailed history<select value={settings.historyDays} disabled={disabled||busy} onChange={e=>change({historyDays:Number(e.target.value) as 7|28|84})}><option value={7}>7 days</option><option value={28}>28 days</option><option value={84}>84 days</option></select></label><p className="tiny muted">New workouts sync automatically. Older recordings outside this window can still be imported from individual reports/editors.</p></details>}
-      <label className="checkbox-label"><input type="checkbox" checked={agreed} disabled={disabled||busy} onChange={e=>setAgreed(e.target.checked)}/> {native?"I agree to sync the selected Apple Health data, including automatic uploads to my private Trainkit account as described above.":"I agree to the selected account-wide detailed recording sharing settings."}{settings.mode==="cloud"&&settings.gps?" This includes precise GPS routes.":""}</label>
+      <label className="checkbox-label"><input type="checkbox" checked={agreed||savedConsent} disabled={disabled||busy||savedConsent} onChange={e=>setAgreed(e.target.checked)}/> {savedConsent?"Consent saved for these settings.":native?"I agree to sync the selected Apple Health data, including automatic uploads to my private Trainkit account as described above.":"I agree to the selected account-wide detailed recording sharing settings."}{settings.mode==="cloud"&&settings.gps?" This includes precise GPS routes.":""}</label>
+      <p className="tiny muted">{savedConsent?"Your saved consent stays checked when you return. Change the scope or stop uploads to update consent.":"Confirm the selected scope and save. Unsaved changes do not grant permission."}</p>
       <p className="tiny muted">Cloud data is private and account-authenticated, but readable by the service (not end-to-end encrypted). Detailed cloud scope applies to the account; HealthKit read permissions apply to this iPhone. Existing consent is unchanged until you save. Turning off GPS prevents new route uploads; it does not delete already synced routes.</p>
       <button type="button" className="button primary" disabled={!canSave} onClick={()=>void run("save")}>{busy?"Updating…":native&&!status?.enabled?"Connect Apple Health & sync":"Save Apple Health settings"}</button>
     </section>
