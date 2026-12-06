@@ -27,3 +27,5 @@ See [the user guide](USER_GUIDE.md), [privacy notes](PRIVACY.md), and [iPhone bu
 - Full automatic raw ingestion, larger dedicated stream storage and coaching interpretations remain future work; physical-device HealthKit verification is required.
 
 - Workout segmentation uses recorded laps or complete ordered prescriptions with adequate continuous distance/time coverage. Partial quality prescriptions generate review-only lap candidates; no unknown warm-up or cool-down is invented. Athlete-confirmed windows are stored separately from raw samples and ignored if the recording is replaced. Segment summaries disclose distance coverage and exclude flagged HR samples.
+
+- Terrain analysis uses contiguous recorded elevation and distance to estimate grade over sustained 100 m windows, with coverage, uphill/downhill totals, longest sustained slopes, steepest windows and reviewed-block summaries. GPS is an alternate distance basis, never mixed into recorded distances. Missing elevation is not classified as flat. These descriptive estimates are not grade-adjusted pace or a physiological effort model.
