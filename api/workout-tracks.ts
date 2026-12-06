@@ -4,8 +4,8 @@ import {get,put,del,list,BlobPreconditionFailedError} from "@vercel/blob";
 import {AppAuthError,permittedOrigin,verifyAppSession} from "./auth-session.js";
 import {HealthError,healthScope,object,uuid,MAX_STATE_BYTES,newHealthState} from "../server/health-state.js";
 import type {HealthState} from "../server/health-state.js";
-import {catalogFor,newTrackCatalog,trackPath,trackPrefix,eligibleRecord,decodeTrack,isAdditiveTrack,validDigest,TRACK_LIMITS} from "../server/workout-track-state";
-import type {CloudTrackEntry,TrackCatalog} from "../server/workout-track-state";
+import {catalogFor,newTrackCatalog,trackPath,trackPrefix,eligibleRecord,decodeTrack,isAdditiveTrack,validDigest,TRACK_LIMITS} from "../server/workout-track-state.js";
+import type {CloudTrackEntry,TrackCatalog} from "../server/workout-track-state.js";
 import {queueTrackCleanup,drainTrackCleanup,trackCleanupPending} from "../server/track-cleanup.js";
 
 type Store={get:typeof get;put:typeof put;del:typeof del;list:typeof list};

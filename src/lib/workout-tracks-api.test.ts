@@ -6,7 +6,7 @@ import {createWorkoutTrackHandler} from "../../api/workout-tracks";
 import {createHealthHandler} from "../../api/health.js";
 import {AppAuthError} from "../../api/auth-session.js";
 import {healthScope,newHealthState} from "../../server/health-state.js";
-import {decodeTrack,isAdditiveTrack} from "../../server/workout-track-state";
+import {decodeTrack,isAdditiveTrack} from "../../server/workout-track-state.js";
 import type {WorkoutTrack} from "../coaching/tracks";
 const id=(n:number)=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const start=Date.parse("2026-12-01T09:00:00Z");

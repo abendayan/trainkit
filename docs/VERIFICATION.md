@@ -198,3 +198,7 @@ Final validation: 341 tests across 48 suites, TypeScript/production build, and `
 - Physical TestFlight build-7 installation, sensor accuracy, expanded Health read
   access and background updates remain unverified. The existing tester was still
   shown on build 6 at the distribution check.
+
+## Health API runtime verification
+
+`npm test` runs the direct Node ESM HTTP smoke check after Vitest. It imports both deployed Health entry points using the Node resolver, checks the native-loopback CORS preflight, rejects an unrelated origin, and verifies an unauthenticated JSON response. The shared recording validator and storage modules are plain ESM JavaScript with checked JSDoc types, so Vite and deployed Node resolve the same schema. CI does not verify physical-device consent or live authenticated data. After deployment, check `/api/workout-tracks` for an actual auth response rather than a startup exception.

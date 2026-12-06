@@ -7,7 +7,7 @@ const MAX_RECORDS = 50000, MAX_TOMBSTONES = 100000, MAX_DEVICES = 20;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 /** @typedef {{id:string,type:'workout'|'sleep'|'restingHeartRate'|'hrv',sourceName:string,sourceBundle:string,start:string,end:string,day:string,sport?:'run'|'bike'|'swim',durationMin?:number,distanceKm?:number,value?:number,avgHeartRate?:number,avgPowerWatts?:number,elevationM?:number,swimStrokeCount?:number,poolLengthM?:number} & Partial<Record<import("./workout-metrics.js").WorkoutMetricKey,number>>} HealthRecord */
 /** @typedef {{revision:number,consentId:string,enabled:boolean,consent:{version:number,grantedAt:string},sequence:number,batchId:string|null,batchHash:string|null}} Device */
-/** @typedef {{format:1,generation:string,revision:string,devices:Record<string,Device>,records:Record<string,HealthRecord>,tombstones:Record<string,true>,lastSyncedAt:string|null,trackCatalog?:import("./workout-track-state").TrackCatalog,trackCleanup?:string[]}} HealthState */
+/** @typedef {{format:1,generation:string,revision:string,devices:Record<string,Device>,records:Record<string,HealthRecord>,tombstones:Record<string,true>,lastSyncedAt:string|null,trackCatalog?:import("./workout-track-state.js").TrackCatalog,trackCleanup?:string[]}} HealthState */
 export class HealthError extends Error {
   /** @param {number} status @param {string} message */
   constructor(status, message) { super(message); this.status = status; }
