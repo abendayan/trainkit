@@ -1,3 +1,5 @@
+import StrengthTrainingPanel from "./StrengthTrainingPanel";
+import {strengthRecordedSummary} from "../../coaching/strengthTraining";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import type { AppState, ScheduledSession, Sport } from "../../types";
@@ -113,6 +115,7 @@ export default function AthleteHub({
   initialTab = "home",
   onTabChange,
   onBeforeNavigate,
+  onAthleteChange,
   sessionId,
 }: {
   state: AppState;
@@ -121,6 +124,7 @@ export default function AthleteHub({
   initialTab?: string;
   onTabChange?: (tab: string) => void;
   onBeforeNavigate?: () => boolean;
+  onAthleteChange?: (expected:AthleteState|undefined,next:AthleteState)=>void;
   sessionId?: string;
 }) {
   const [tab, setTab] = useState(initialTab);
@@ -134,7 +138,7 @@ export default function AthleteHub({
       );
       return false;
     }
-    onChange({ ...state, athlete: next });
+    if(onAthleteChange)onAthleteChange(state.athlete,next);else onChange({ ...state, athlete: next });
     setMessage("Saved on this device.");
     return true;
   };
@@ -155,7 +159,8 @@ export default function AthleteHub({
       ) : null}
       {tab === "strength" ? (
         <>
-          <h1>Strength foundations</h1>
+          <StrengthTrainingPanel key={sessionId??"strength"} state={state} athlete={athlete} today={today()} initialBookingId={sessionId} onSave={save} onBeforeNavigate={onBeforeNavigate}/>
+          <details><summary>Beginner strength foundations (NHS)</summary>
           <StrengthGuide />
           <form
             className="form athlete-form"
@@ -206,7 +211,7 @@ export default function AthleteHub({
             <button className="button primary">Add strength session</button>
           </form>
           <div className="athlete-records">
-            {[...athlete.strength]
+            {athlete.strength.filter(b=>b.routineId==="nhs-foundations")
               .sort((a, b) => b.date.localeCompare(a.date))
               .map((s) => (
                 <article key={s.id}>
@@ -251,6 +256,7 @@ export default function AthleteHub({
                 </article>
               ))}
           </div>
+          </details>
           <h3>Swimming technique</h3>
           <p>
             The built-in adult learn-to-swim course teaches bubbles, floats,
@@ -1044,6 +1050,7 @@ export function WeeklyReview({
   const [selectedDay, setWeek] = useState(today());
   const week = getWeekStart(selectedDay, weekStartsOn);
   const r = weeklyReview(state, week);
+  const strength=strengthRecordedSummary(athlete,week,addDays(week,6));
   return (
     <div>
       <h1>Weekly review</h1>
@@ -1071,7 +1078,7 @@ export function WeeklyReview({
           <strong>{r.activeDays}</strong> recorded training days
         </p>
         <p>
-          <strong>{r.strength}</strong> strength minutes
+          <strong>{r.strength}</strong> booked minutes marked done
         </p>
         <p>
           <strong>{r.checkins}</strong> recovery check-ins
@@ -1081,6 +1088,7 @@ export function WeeklyReview({
         These are recorded observations. A day without a record may have missing
         data. Strength is shown separately.
       </p>
+      {strength.logged>0&&<section className="strength-exercise"><h3>Recorded strength work</h3><p>{strength.full} full · {strength.partial} partial logged sessions · {strength.recordedSets} recorded set entries.</p><p>{strength.actualDurationCount?strength.actualMinutes+" actual minutes ("+strength.actualDurationCount+"/"+strength.logged+" durations recorded)":"Actual duration not recorded."}</p><p className="tiny muted">Booked time and actual time are not added together. A per-side set entry can include both sides; these are not equivalent training-load units across exercises.</p></section>}
       {athlete.weeklyGoalMin !== undefined ? (
         <p>
           Your personal endurance goal: {athlete.weeklyGoalMin} min.{" "}

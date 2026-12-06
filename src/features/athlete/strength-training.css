@@ -1,0 +1,15 @@
+.strength-training,.strength-editor,.strength-exercise,.strength-set,.strength-suggestion,.strength-setup{display:grid;gap:10px;min-width:0;overflow-wrap:anywhere}
+.strength-training h1,.strength-training h3,.strength-training h4,.strength-training p{margin:0}
+.strength-training p,.strength-training li{line-height:1.45}
+.strength-exercise{border:1px solid var(--line,#deded8);border-radius:12px;padding:12px}
+.strength-set,.strength-saved-exercise{display:grid;gap:8px;border-top:1px solid var(--line,#deded8);padding-top:10px}
+.strength-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.strength-fields>label{min-width:0}
+.strength-fields input,.strength-fields select{min-width:0;width:100%}
+.strength-row,.strength-booking-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.strength-booking-row{border-top:1px solid var(--line,#deded8);padding:10px 0}
+.strength-booking-row>div{flex:1;min-width:180px}
+.strength-suggestion{padding:10px;border-inline-start:3px solid #548b77;font-size:.88rem}
+.strength-training details>summary{font-weight:650;cursor:pointer;min-height:40px;padding:9px 0}
+.strength-training .button-row{flex-wrap:wrap}
+@media(max-width:430px){.strength-fields{gap:8px}.strength-exercise{padding:10px}.strength-set .strength-fields>label:last-child{grid-column:1/-1}}

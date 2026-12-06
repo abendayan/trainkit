@@ -1,3 +1,4 @@
+import {setupText,strengthBookingTitle} from "../../coaching/strengthTraining";
 import type { ScheduledSession } from "../../types";
 import { civilDay } from "../../lib/planner";
 import { addCivilDays, weekStart } from "./model";
@@ -100,7 +101,11 @@ export function exportCalendar(
     const instructions = strengthExercises
       .map((e) => `${e.name}: ${e.dose}. ${e.cue} Equipment: ${e.equipment}.`)
       .join("\n");
-    const description = `Adapted NHS strength foundations. App-chosen calendar budget: ${booking.durationMin} min; the source does not prescribe this total. Use a stable chair without wheels. Rest between sets until comfortable and ready; no timed rest is prescribed. Stop a movement that causes pain.\n${instructions}\nSource: ${source}\nAdapted under the Open Government Licence. All-day placeholder: start time unconfirmed.`;
+    const description = booking.routine
+      ? ["Athlete-authored routine: "+booking.routine.name+". Booking: "+booking.durationMin+" min. All-day placeholder; start time unconfirmed.",
+          ...booking.routine.exercises.map(e=>e.name+": "+e.targets.join(" / ")+" "+(e.measure==="seconds"?"seconds":"reps")+(e.sides==="per-side"?" per side":"")+". "+setupText(e.setup)+(e.minRir===undefined?"":"; minimum "+e.minRir+" RIR")+(e.restSec===undefined?"":"; rest "+e.restSec+" sec")+"."),
+          booking.routine.notes].filter(Boolean).join("\n")
+      : `Adapted NHS strength foundations. App-chosen calendar budget: ${booking.durationMin} min; the source does not prescribe this total. Use a stable chair without wheels. Rest between sets until comfortable and ready; no timed rest is prescribed. Stop a movement that causes pain.\n${instructions}\nSource: ${source}\nAdapted under the Open Government Licence. All-day placeholder: start time unconfirmed.`;
     lines.push(
       "BEGIN:VEVENT",
       `UID:strength-${escapeText(booking.id)}@trainkit.local`,
@@ -110,9 +115,9 @@ export function exportCalendar(
         .replace(/\.\d{3}/, "")}`,
       `DTSTART;VALUE=DATE:${compact(booking.date)}`,
       `DTEND;VALUE=DATE:${compact(addCivilDays(booking.date, 1))}`,
-      "SUMMARY:Strength foundations",
+      `SUMMARY:${escapeText(booking.routine?strengthBookingTitle(booking):"Strength foundations")}`,
       `DESCRIPTION:${escapeText(description)}`,
-      `URL:${source}`,
+      ...(booking.routine?[]:[`URL:${source}`]),
     );
     if (reminder)
       lines.push(

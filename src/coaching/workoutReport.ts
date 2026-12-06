@@ -516,7 +516,7 @@ function recentContext(state:AppState,w:Workout):ReportSection{
     if(!s.sessions)continue;
     rows.push({label:names[s.sport],value:s.sessions+" activities · "+reportClock(s.minutes*60),note:s.distanceKm!==undefined?distance(s.distanceKm*1000,s.sport)+" ("+s.distanceCount+"/"+s.sessions+" distances recorded)":"Distance not recorded"});
   }
-  if(prior.strengthBlocks)rows.push({label:"Strength marked completed",value:prior.strengthBlocks+" blocks",note:prior.strengthBookedMinutes+" booked minutes; separate from actual endurance load"});
+  if(prior.strengthBlocks)rows.push({label:"Strength logged / marked done",value:prior.strengthBlocks+" blocks",note:prior.strengthBookedMinutes+" booked minutes; separate from actual endurance load"});
   if(context.earlierWeeklyMedianMinutes!==undefined)rows.push({label:"Earlier weekly median recorded time",value:reportClock(context.earlierWeeklyMedianMinutes*60),note:"Four disjoint weeks before the recent seven-day window"});
   const earlierCheck=state.checkIns.filter(x=>x.date>=from&&x.date<w.date).sort((a,b)=>b.date.localeCompare(a.date))[0];
   if(earlierCheck)rows.push({label:"Most recent earlier check-in",value:earlierCheck.date,note:"Fatigue "+earlierCheck.fatigue+"/5 · soreness "+earlierCheck.soreness+"/5 · stress "+earlierCheck.stress+"/5"+(earlierCheck.sleepHours===undefined?"":" · reported sleep "+earlierCheck.sleepHours+" h")});

@@ -1,3 +1,4 @@
+import {strengthBookingTitle,strengthBookingStatus} from "./coaching/strengthTraining";
 import {decideAdaptiveOption} from "./features/planning/adaptivePlanning";
 import type {AdaptiveIntent} from "./features/planning/adaptivePlanning";
 import {evaluateCoachingRules,decideCoachingRule,pendingCoachingRules} from "./coaching/rules";
@@ -682,6 +683,9 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                     <button className="button secondary" onClick={() => { setToolkitSection("review"); setPlanWorkspace("athlete"); navigate("plan"); }}>Review week</button>
                   </div>
                   <TodayWorkouts today={today} sessions={todayRows.sessions} unlinked={todayRows.unlinked} onSession={session=>setDialog({kind:"session",session})} onReport={workout=>setDialog({kind:"report",workoutId:workout.id})}/>
+                  {(state.athlete?.strength??[]).some(b=>b.date===today)&&<section className="panel"><p className="eyebrow">STRENGTH TODAY</p><h3>Strength sessions</h3>
+                    {(state.athlete?.strength??[]).filter(b=>b.date===today).map(b=><div key={b.id} className="strength-booking-row"><div><strong>{strengthBookingTitle(b)}</strong><p>{b.durationMin} min booked · {strengthBookingStatus(b)}{b.log?.durationMin===undefined?"":" · "+b.log.durationMin+" min actual"}</p></div><button type="button" className="button secondary" onClick={()=>{if(confirmLeavePage()){setToolkitSection("strength");setToolkitSessionId(b.id);setPlanWorkspace("athlete");navigate("plan");}}}>{b.log?"View strength log":b.routine&&b.status!=="skipped"?"View / log sets":"View strength"}</button></div>)}
+                  </section>}
                   {(pendingRecommendations.length>0||coachingRecommendations.some(r=>r.ruleId==="symptoms"))&&<section className="panel"><p className="eyebrow">COACHING REVIEW</p><h3>{pendingRecommendations.length?pendingRecommendations.length+" "+(pendingRecommendations.length===1?"recommendation":"recommendations")+" to review":"Current symptom report"}</h3><p>{(coachingRecommendations.find(r=>r.ruleId==="symptoms")??pendingRecommendations[0])?.title}. Review the recorded evidence before making changes.</p><button type="button" className="button secondary" onClick={()=>{setPlanWorkspace("journal");navigate("plan");}}>Review coaching recommendations</button></section>}
                   {dueCoaching.length>0&&<section className="panel"><h3>Coaching follow-up</h3><p>{dueCoaching.length} training {dueCoaching.length===1?"decision is":"decisions are"} due for review.</p><button type="button" className="button secondary" onClick={()=>{setPlanWorkspace("journal");navigate("plan");}}>Review decisions</button></section>}
                   <div className="dashboard-columns">
@@ -912,6 +916,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                       onBeforeNavigate={confirmLeavePage}
                       onTabChange={tab => { setToolkitSection(tab); setToolkitSessionId(undefined); }}
                       sessionId={toolkitSessionId}
+                      onAthleteChange={(expected,next)=>update(current=>current.athlete===expected?{...current,athlete:next}:current)}
                       state={state}
                       schedule={schedule}
                       onChange={(next) => update(() => next)}
@@ -993,14 +998,15 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                             )
                             .map((s) => (
                               <p key={s.id}>
-                                {prettyDate(s.date)} · NHS strength foundations
-                                · {s.durationMin} min · {s.status}
+                                {prettyDate(s.date)} · {strengthBookingTitle(s)}
+                                · {s.durationMin} min booked · {strengthBookingStatus(s)}
                               </p>
                             ))}
                           <button
                             className="button secondary"
                             onClick={() => {
                               setToolkitSection("strength");
+                              setToolkitSessionId(undefined);
                               setPlanWorkspace("athlete");
                             }}
                           >

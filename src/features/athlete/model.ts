@@ -1,3 +1,5 @@
+import { validateStrengthRoutine,validateStrengthRoutines,validateStrengthLog,validateStrengthProgression } from "../../coaching/strengthTraining";
+import type {StrengthRoutine,StrengthSessionLog,StrengthProgressionRecord} from "../../coaching/strengthTraining";
 import type { AppState, Sport, Workout } from "../../types";
 import { civilDay } from "../../lib/planner";
 
@@ -31,7 +33,11 @@ export interface StrengthBooking {
   date: string;
   durationMin: number;
   status: "planned" | "done" | "skipped";
-  routineId: "nhs-foundations";
+  routineId: "nhs-foundations" | "custom-strength";
+  /** Frozen user-authored prescription; editing a routine never rewrites a booking. */
+  routine?: StrengthRoutine;
+  log?: StrengthSessionLog;
+  progression?: StrengthProgressionRecord[];
 }
 export interface FuelEntry {
   id: string;
@@ -56,6 +62,7 @@ export interface AthleteState {
   events: RaceEvent[];
   equipment: Equipment[];
   strength: StrengthBooking[];
+  strengthRoutines?: StrengthRoutine[];
   fuel: FuelEntry[];
   context: ContextEntry[];
   weeklyGoalMin?: number;
@@ -137,8 +144,12 @@ export function validateAthlete(v: unknown): v is AthleteState {
         date(s.date) &&
         number(s.durationMin, 1440, 1) &&
         choice(s.status, ["planned", "done", "skipped"]) &&
-        s.routineId === "nhs-foundations",
+        (s.routineId === "nhs-foundations"?s.routine===undefined&&s.log===undefined&&s.progression===undefined:
+          s.routineId==="custom-strength"&&validateStrengthRoutine(s.routine)&&
+          (s.log===undefined||s.status==="done"&&validateStrengthLog(s.log,s.routine))&&
+          (s.progression===undefined||validateStrengthProgression(s.progression,s.routine))),
     ) &&
+    optional(v.strengthRoutines,validateStrengthRoutines) &&
     array(
       v.fuel,
       (f) =>
