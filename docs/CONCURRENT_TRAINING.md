@@ -1,0 +1,23 @@
+# Concurrent training and interference review v1
+
+## Product flow
+
+Recovery → Combined training provides a single dated timeline for running, cycling, swimming and strength. The previous seven complete calendar days display recorded activities and completed/logged strength; today through six days ahead displays the remaining planned sessions with actual work so far today. Open a recording or plan session from the timeline. Strength routines now have an optional upper/lower/full-body focus; actual strength logs can report a different focus and optional whole-session RPE (0–10), separate from set-level RIR.
+
+The strength booking preview uses the same effective schedule and current actual records. It reviews nearby demanding endurance sessions before suggesting higher targets. If a relevant pairing is present, it withholds all progression changes for that date; the user can retain the authored routine or choose a different booking date. The rule engine presents the review in the Coaching journal with source IDs, rule version and supporting evidence. No existing plan or strength booking changes automatically.
+
+## Evidence and conventions
+
+- Schumann et al. (2022), [systematic review and meta-analysis of 43 studies](https://pubmed.ncbi.nlm.nih.gov/34757594/): no overall reduction in maximal-strength/hypertrophy adaptations, with more attenuation of explosive-strength gains during same-session concurrent training. The subgroup results do not establish a universal minimum recovery interval.
+- Llanos-Lagos et al. (2024), [systematic review and meta-analysis of distance-running performance](https://pubmed.ncbi.nlm.nih.gov/38627351/): strength training can improve performance; certainty ranged from very low to moderate. It does not establish an optimal individual weekly schedule.
+- Existing session-RPE and subjective monitoring references support separate recording of actual work and athlete response, not a universal interference/readiness score.
+
+Trainkit's same/adjacent **civil-day** rule is a product review convention. It does not calculate actual hours between workouts or assume different days guarantee enough separation. Use source purpose/quality blocks or explicit saved effort to identify demanding planned endurance, and recorded intent for actual endurance. Moderate/hard intent is a review label, not measured time in a zone. Unknown demand is displayed, not assumed easy. Broad strength overlap uses lower/full-body work for running/cycling, upper/full-body for swimming and unknown focus for uncertain overlap; this is not detailed muscle or sport biomechanics. Strength focus for actual work is only taken from the actual log; a booked focus is not treated as a performed one.
+
+A strength/endurance or two demanding endurance pairing is flagged only if at least one session remains planned. Deliberate doubles/bricks may be appropriate. An earlier completed match does not count twice; a same-day unlinked same-sport record requires match review rather than assuming a second planned session. Partial/substitution or contradictory links remain unresolved. No ignored or future actual data is included. Duplicate candidates are disclosed, not silently removed. Skipped bookings and past uncompleted plans are not counted as actual. Pair scanning is bounded and the display reports truncation.
+
+Actual strength duration, recorded sets and whole-session RPE are separate from booked time. Strength session-RPE load requires both measured/reported actual duration and RPE and is displayed separately from endurance load; no missing rating is imputed. The strength progression guard uses the actual or planned endurance window around the proposed booking date, not a new physiological prescription. Existing approved targets are preserved. The model does not select the priority sport, estimate interference magnitude, infer acute fatigue, prescribe reduced strength volume or reperiodize endurance plans.
+
+## Persistence and verification
+
+Focus and session RPE are optional backward-compatible fields. Logs and routine snapshots remain local training state and backups. Rules are deterministic and accept/decline through the existing journal; their acknowledgement does not edit the plan. Tests cover sport totals, zero/unknown RPE, actual vs booked minutes, accepted and unresolved matches, focus and same-day scope, skipped/future entries, stale strength target approvals, actual resistance-band identity and source-schedule moves. Physical-device smoke checks: create a band routine with lower focus, log actual RPE and duration, book before a key run, verify the warning and withheld progression, move the booking to a different date, and inspect the combined timeline and journal.

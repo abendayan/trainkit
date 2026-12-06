@@ -1239,6 +1239,9 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
               {page === "recovery" ? (
                 <Recovery
                   state={state}
+                  schedule={baseSchedule}
+                  onOpenStrength={id=>{if(confirmLeavePage()){setToolkitSection("strength");setToolkitSessionId(id);setPlanWorkspace("athlete");navigate("plan");}}}
+                  onOpenEndurance={e=>{if(e.kind==="recorded")setDialog({kind:"report",workoutId:e.id});else{const s=baseSchedule.find(x=>x.id===e.id);if(s)setDialog({kind:"session",session:s});}}}
                   onViewProgress={()=>navigate("progress")}
                   onSaveObservation={context=>{update(st=>recordRecoveryObservation(st,context));setNotice("Recovery observation saved in Coaching journal.");}}
                   today={today}

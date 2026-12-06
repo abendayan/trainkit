@@ -1,0 +1,13 @@
+.concurrent-training{display:grid;gap:12px;min-width:0;overflow-wrap:anywhere}
+.concurrent-training h2,.concurrent-training h3,.concurrent-training h4,.concurrent-training p{margin:0}
+.concurrent-training header{display:grid;gap:6px}
+.concurrent-summary,.concurrent-day-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.concurrent-summary>div{display:flex;flex-direction:column;gap:5px;border:1px solid var(--line,#deded8);border-radius:10px;padding:10px;min-width:0}
+.concurrent-summary strong{font-size:1.15rem;font-variant-numeric:tabular-nums}
+.concurrent-summary small,.concurrent-item small,.concurrent-review small{font-size:.78rem;line-height:1.4}
+.concurrent-review,.concurrent-item,.concurrent-day{display:grid;gap:6px;padding:9px 0;border-top:1px solid var(--line,#deded8)}
+.concurrent-review{border-inline-start:3px solid #b87938;padding-inline-start:10px;font-size:.9rem;line-height:1.5}
+.concurrent-training summary{cursor:pointer;padding:10px 0;min-height:40px;font-weight:650}
+.concurrent-day-columns>div{min-width:0}
+.concurrent-item .text-button{text-align:left;justify-content:flex-start}
+@media(max-width:420px){.concurrent-day-columns{grid-template-columns:1fr}.concurrent-summary>div{padding:8px}}

@@ -1,3 +1,6 @@
+import ConcurrentTrainingPanel from "./ConcurrentTrainingPanel";
+import type {ConcurrentEndurance} from "../coaching/concurrentTraining";
+import type {ScheduledSession} from "../types";
 import type {RecoveryContext} from "../coaching/trainingContext";
 import RecoveryContextPanel from "./RecoveryContextPanel";
 import { useState } from "react";
@@ -177,6 +180,7 @@ export default function Recovery({
   onLogActivity,
   onViewProgress,
   onSaveObservation,
+  schedule=[],onOpenStrength,onOpenEndurance,
 }: {
   state: AppState;
   today: string;
@@ -187,6 +191,9 @@ export default function Recovery({
   onLogActivity: () => void;
   onViewProgress?: () => void;
   onSaveObservation?: (context:RecoveryContext)=>void;
+  schedule?:ScheduledSession[];
+  onOpenStrength?:(id:string)=>void;
+  onOpenEndurance?:(e:ConcurrentEndurance)=>void;
 }) {
   const [days, setDays] = useState(28);
   const distinctCheckins = [
@@ -271,6 +278,7 @@ export default function Recovery({
       </details>
       </>}
       <RecoveryContextPanel state={state} today={today} onViewProgress={onViewProgress??onLogActivity} onCheckIn={()=>onCheckIn(today)} onSaveObservation={onSaveObservation}/>
+      <ConcurrentTrainingPanel state={state} schedule={schedule} today={today} onOpenStrength={onOpenStrength} onOpenEndurance={onOpenEndurance}/>
       <section className="recovery-history">
         <div className="recovery-section-heading">
           <div>

@@ -56,3 +56,5 @@ Saved coaching observations, decisions, evidence excerpts and review notes are p
 Deterministic coaching recommendations are generated locally from saved data, without a remote coaching service. Only explicitly recorded decisions persist their dated evidence snapshots in the coaching journal. Accepting a review does not change Health sharing or training plans.
 
 Custom strength routines, actual set measurements, perceived reserve, progression evidence and session notes are local training state included in backups/transfer. They are not uploaded by the Apple Health recording synchronization. Exported strength calendar events include booked prescriptions, not actual set logs or session feedback.
+
+Concurrent-training analysis is computed locally from current training state. Optional strength body focus and whole-session RPE are saved with routine snapshots or actual logs in local state and backups. These are not part of HealthKit uploads.

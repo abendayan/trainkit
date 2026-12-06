@@ -1,3 +1,5 @@
+import {strengthCalendarReview} from "./concurrentTraining";
+import type {ConcurrentReview} from "./concurrentTraining";
 import type {AppState,CheckIn} from "../types";
 import type {AthleteState,StrengthBooking} from "../features/athlete/model";
 import {civilDay} from "../lib/planner";
@@ -13,13 +15,14 @@ export interface StrengthExercise {
   id:string;name:string;setup:StrengthSetup;measure:"reps"|"seconds";sides:"both"|"per-side";
   targets:number[];rangeMin:number;rangeMax:number;minRir?:number;restSec?:number;
 }
-export interface StrengthRoutine {id:string;version:1;revision:number;name:string;notes:string;exercises:StrengthExercise[]}
+export type StrengthEmphasis="upper"|"lower"|"full"|"unknown";
+export interface StrengthRoutine {id:string;version:1;revision:number;name:string;notes:string;emphasis?:StrengthEmphasis;exercises:StrengthExercise[]}
 export interface StrengthSetResult {
   slot:number;amount?:number;right?:number;rir?:number;rightRir?:number;
   quality:"clean"|"modified"|"stopped";resistance?:StrengthResistance;
 }
 export interface StrengthExerciseResult {exerciseId:string;setup:StrengthSetup;sets:StrengthSetResult[];notes:string}
-export interface StrengthSessionLog {version:1;recordedAt:string;outcome:"full"|"partial";durationMin?:number;notes:string;exercises:StrengthExerciseResult[]}
+export interface StrengthSessionLog {version:1;recordedAt:string;outcome:"full"|"partial";durationMin?:number;sessionRpe?:number;emphasis?:StrengthEmphasis;notes:string;exercises:StrengthExerciseResult[]}
 export type ProgressionKind="baseline"|"repeat"|"increase-reps"|"review-resistance"|"review";
 export interface StrengthProgressionRecord {
   version:1;exerciseId:string;kind:"increase-reps"|"repeat";sourceBookingIds:string[];
@@ -62,8 +65,8 @@ export function validateStrengthExercise(v:unknown):v is StrengthExercise{
     (v.measure==="seconds"?v.minRir===undefined:optional(v.minRir,x=>integer(x,0,10)))&&optional(v.restSec,x=>integer(x,0,3600));
 }
 export function validateStrengthRoutine(v:unknown):v is StrengthRoutine{
-  return object(v)&&keys(v,["id","version","revision","name","notes","exercises"])&&id(v.id)&&v.version===1&&integer(v.revision,1,1000000)&&
-    str(v.name,200,1)&&str(v.notes,4000)&&Array.isArray(v.exercises)&&v.exercises.length>=1&&v.exercises.length<=P.maxExercises&&
+  return object(v)&&keys(v,["id","version","revision","name","notes","emphasis","exercises"])&&id(v.id)&&v.version===1&&integer(v.revision,1,1000000)&&
+    str(v.name,200,1)&&str(v.notes,4000)&&optional(v.emphasis,x=>choice(x,["upper","lower","full","unknown"]))&&Array.isArray(v.exercises)&&v.exercises.length>=1&&v.exercises.length<=P.maxExercises&&
     v.exercises.every(validateStrengthExercise)&&new Set(v.exercises.map(e=>e.id)).size===v.exercises.length;
 }
 export function validateStrengthRoutines(v:unknown):v is StrengthRoutine[]{
@@ -78,8 +81,8 @@ function validSet(v:unknown,e:StrengthExercise):v is StrengthSetResult{
     (v.quality!=="clean"||(v.amount===undefined||Number(v.amount)>0)&&(v.right===undefined||Number(v.right)>0));
 }
 export function validateStrengthLog(v:unknown,routine:StrengthRoutine):v is StrengthSessionLog{
-  if(!object(v)||!keys(v,["version","recordedAt","outcome","durationMin","notes","exercises"])||v.version!==1||!iso(v.recordedAt)||
-    !choice(v.outcome,["full","partial"])||!optional(v.durationMin,x=>number(x,1,1440))||!str(v.notes,4000)||!Array.isArray(v.exercises)||
+  if(!object(v)||!keys(v,["version","recordedAt","outcome","durationMin","sessionRpe","emphasis","notes","exercises"])||v.version!==1||!iso(v.recordedAt)||
+    !choice(v.outcome,["full","partial"])||!optional(v.durationMin,x=>number(x,1,1440))||!optional(v.sessionRpe,x=>integer(x,0,10))||!optional(v.emphasis,x=>choice(x,["upper","lower","full","unknown"]))||!str(v.notes,4000)||!Array.isArray(v.exercises)||
     !v.exercises.length||v.exercises.length>routine.exercises.length)return false;
   const seen=new Set<string>();let count=0;
   for(const x of v.exercises){
@@ -140,7 +143,7 @@ function qualified(e:StrengthExercise,x:Exposure){
 }
 /** Pure, conservative progression within a user-authored range. Compare the
  * latest exposure, never cherry-pick an older better set after a difficult one. */
-export function suggestStrengthExercise(state:AppState,routine:StrengthRoutine,e:StrengthExercise,plannedDate:string,today:string):StrengthSuggestion{
+export function suggestStrengthExercise(state:AppState,routine:StrengthRoutine,e:StrengthExercise,plannedDate:string,today:string,calendarReviews?:ConcurrentReview[]):StrengthSuggestion{
   if(civilDay(plannedDate)===null||civilDay(today)===null)throw new Error("Invalid strength date.");
   const history=state.athlete?exposures(state.athlete,routine.id,e.id,plannedDate,today):[],latest=history[0];
   const base={exerciseId:e.id,targets:[...e.targets],sourceBookingIds:latest?[latest.booking.id]:[]};
@@ -158,6 +161,8 @@ export function suggestStrengthExercise(state:AppState,routine:StrengthRoutine,e
   // Never exceed the athlete's range, or promote an unverified target. Known
   // achieved values can be repeated; only one new repetition is suggested.
   if(q.amounts.some((n,i)=>n<e.targets[i]))return result("review","The latest clean work is below at least one current target. Review before increasing.");
+  const reviews=calendarReviews??strengthCalendarReview(state,routine,plannedDate,today);
+  if(reviews.length)return result("review","Review combined endurance and strength demands before increasing targets. "+reviews[0].text);
   const achieved=q.amounts.map(n=>Math.min(n,e.rangeMax));
   if(e.measure==="seconds")return result("repeat","Repeat verified hold times within your range. No extra hold time is inferred from repetition reserve.",achieved);
   const previous=history[1];
@@ -174,7 +179,8 @@ export function suggestStrengthExercise(state:AppState,routine:StrengthRoutine,e
   return result("repeat","Repeat clean achieved work within your range; the reported reserve does not support an additional rep.",achieved);
 }
 export function strengthSuggestions(state:AppState,routine:StrengthRoutine,date:string,today:string){
-  return routine.exercises.map(e=>suggestStrengthExercise(state,routine,e,date,today));
+  const calendarReviews=strengthCalendarReview(state,routine,date,today);
+  return routine.exercises.map(e=>suggestStrengthExercise(state,routine,e,date,today,calendarReviews));
 }
 export function saveStrengthRoutine(athlete:AthleteState,draft:StrengthRoutine):AthleteState{
   const existing=athlete.strengthRoutines?.find(r=>r.id===draft.id);

@@ -10,7 +10,7 @@ export const journalTopics=["training","recovery","fueling","strength","schedule
 export type JournalTopic=typeof journalTopics[number];
 export const evidenceSources=["recorded","athlete","plan","derived","limitation"] as const;
 export type JournalSource=typeof evidenceSources[number];
-export const evidenceKinds=["workout","check-in","plan-session","adaptation","observation","recovery-window"] as const;
+export const evidenceKinds=["workout","check-in","plan-session","adaptation","observation","recovery-window","strength-booking"] as const;
 export interface EvidenceReference {kind:typeof evidenceKinds[number];id:string;date?:string}
 export interface JournalEvidence {source:JournalSource;label:string;text:string;ref?:EvidenceReference;methodVersion?:number}
 export interface CoachingObservation {

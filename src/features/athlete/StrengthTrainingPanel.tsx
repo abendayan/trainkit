@@ -1,3 +1,5 @@
+import {strengthCalendarReview,emphasisLabels} from "../../coaching/concurrentTraining";
+import type {StrengthEmphasis} from "../../coaching/strengthTraining";
 import {useMemo,useState} from "react";
 import type {AppState} from "../../types";
 import type {AthleteState,StrengthBooking} from "./model";
@@ -36,6 +38,7 @@ function draftExercise(e:StrengthExercise):ExerciseDraft{
 }
 function RoutineEditor({initial,onSave,onCancel}:{initial?:StrengthRoutine;onSave:(r:StrengthRoutine)=>boolean;onCancel:()=>void}){
   const [name,setName]=useState(initial?.name??""),[notes,setNotes]=useState(initial?.notes??"");
+  const [emphasis,setEmphasis]=useState<StrengthEmphasis>(initial?.emphasis??"unknown");
   const [exercises,setExercises]=useState<ExerciseDraft[]>(()=>initial?initial.exercises.map(draftExercise):[draftExercise(defaultExercise())]);
   const [error,setError]=useState("");
   const change=(index:number,patch:Partial<ExerciseDraft>)=>setExercises(old=>old.map((x,i)=>i===index?{...x,...patch}:x));
@@ -48,11 +51,12 @@ function RoutineEditor({initial,onSave,onCancel}:{initial?:StrengthRoutine;onSav
         if(values.some(v=>!v||!/^\d+$/.test(v)))throw new Error("Enter comma-separated whole-number targets, one for each working set.");
         return {...fields,name:fields.name.trim(),targets:values.map(Number),rangeMin:Number(min),rangeMax:Number(max),...(fields.measure==="reps"&&reserve!==""?{minRir:Number(reserve)}:{}),...(rest!==""?{restSec:Number(rest)}:{})};
       });
-      if(onSave({id:initial?.id??uid(),version:1,revision:initial?.revision??1,name:name.trim(),notes,exercises:list}))setError("");
+      if(onSave({id:initial?.id??uid(),version:1,revision:initial?.revision??1,name:name.trim(),notes,emphasis,exercises:list}))setError("");
     }catch(e){setError(e instanceof Error?e.message:"Could not save routine.");}
   }}>
     <h3>{initial?"Edit reusable routine":"New strength routine"}</h3>
     <label>Routine name<input required maxLength={200} value={name} onChange={e=>setName(e.target.value)} placeholder="Upper A, Runner strength, Lower E…"/></label>
+    <label>Routine focus<select value={emphasis} onChange={e=>setEmphasis(e.target.value as StrengthEmphasis)}>{Object.entries(emphasisLabels).map(([k,label])=><option key={k} value={k}>{label}</option>)}</select><small>Used to review overlapping endurance sessions; not inferred from exercise names.</small></label>
     <label>Routine notes (optional)<textarea maxLength={4000} rows={2} value={notes} onChange={e=>setNotes(e.target.value)}/></label>
     {exercises.map((x,i)=><section className="strength-exercise" key={x.id}>
       <div className="strength-row"><h4>Exercise {i+1}</h4>{exercises.length>1&&<button type="button" className="text-button danger" onClick={()=>setExercises(old=>old.filter((_,n)=>n!==i))}>Remove</button>}</div>
@@ -80,6 +84,8 @@ const draftSet=(s?:StrengthSetResult):SetDraft=>({amount:s?.amount===undefined?"
 function LogEditor({booking,onSave,onCancel}:{booking:StrengthBooking&{routine:StrengthRoutine};onSave:(input:Omit<StrengthSessionLog,"version"|"recordedAt">)=>boolean;onCancel:()=>void}){
   const routine=booking.routine,log=booking.log;
   const [outcome,setOutcome]=useState<StrengthSessionLog["outcome"]>(log?.outcome??"full"),[notes,setNotes]=useState(log?.notes??""),[duration,setDuration]=useState(log?.durationMin===undefined?"":String(log.durationMin));
+  const [sessionRpe,setSessionRpe]=useState(log?.sessionRpe===undefined?"":String(log.sessionRpe));
+  const [emphasis,setEmphasis]=useState<StrengthEmphasis|"">(log?.emphasis??"");
   const [exercises,setExercises]=useState<LogExerciseDraft[]>(()=>routine.exercises.map(e=>{
     const actual=log?.exercises.find(a=>a.exerciseId===e.id);
     return {exerciseId:e.id,setup:clone(actual?.setup??e.setup),notes:actual?.notes??"",sets:Array.from({length:Math.max(e.targets.length,...(actual?.sets.map(s=>s.slot)??[]))},(_,i)=>draftSet(actual?.sets.find(s=>s.slot===i+1)))};
@@ -103,7 +109,7 @@ function LogEditor({booking,onSave,onCancel}:{booking:StrengthBooking&{routine:S
         });
         return sets.length?[{exerciseId:x.exerciseId,setup:x.setup,sets,notes:x.notes}]:[];
       });
-      if(onSave({outcome,notes,...(duration!==""?{durationMin:Number(duration)}:{}),exercises:actual}))setError("");
+      if(onSave({outcome,notes,...(duration!==""?{durationMin:Number(duration)}:{}),...(sessionRpe!==""?{sessionRpe:Number(sessionRpe)}:{}),...(emphasis?{emphasis}:{}),exercises:actual}))setError("");
     }catch(e){setError(e instanceof Error?e.message:"Could not save recorded sets.");}
   }}>
     <h3>{log?"Correct recorded session":"Log performed sets"} · {booking.date}</h3>
@@ -130,6 +136,8 @@ function LogEditor({booking,onSave,onCancel}:{booking:StrengthBooking&{routine:S
     })}
     <label>Session execution<select value={outcome} onChange={e=>setOutcome(e.target.value as StrengthSessionLog["outcome"])}><option value="full">All prescribed sets performed</option><option value="partial">Partial / incomplete session</option></select></label>
     <label>Actual duration in minutes (optional)<input type="number" min="1" max="1440" step="any" value={duration} onChange={e=>setDuration(e.target.value)}/></label>
+    <label>Actual strength focus (optional)<select value={emphasis} onChange={e=>setEmphasis(e.target.value as StrengthEmphasis|"")}><option value="">Not recorded</option>{Object.entries(emphasisLabels).map(([k,label])=><option key={k} value={k}>{label}</option>)}</select><small>Record what you actually performed, not only what was planned.</small></label>
+    <label>Whole-session RPE (optional)<input type="number" min="0" max="10" step="1" value={sessionRpe} onChange={e=>setSessionRpe(e.target.value)}/><small>Overall effort 0–10; distinct from per-set reps in reserve.</small></label>
     <label>Session notes (optional)<textarea rows={3} maxLength={4000} value={notes} onChange={e=>setNotes(e.target.value)}/></label>
     {error&&<p role="alert">{error}</p>}
     <div className="button-row"><button type="submit" className="button primary">Save actual session</button><button type="button" className="button secondary" onClick={onCancel}>Cancel</button></div>
@@ -148,6 +156,7 @@ function BookingDetails({b,today,onSave,athlete,onRemove}:{b:StrengthBooking&{ro
   return <article className="strength-exercise strength-booking">
     <div className="strength-row"><div><h3>{b.routine.name}</h3><p>{b.date} · {b.durationMin} min booked · {strengthBookingStatus(b)}</p></div></div>
     {b.log&&<p>{b.log.durationMin===undefined?"Actual duration not recorded":b.log.durationMin+" min actual duration"} · {b.log.outcome==="full"?"All prescribed sets reported performed":"Partial session"}</p>}
+    <p className="tiny muted">Booked focus: {emphasisLabels[b.routine.emphasis??"unknown"]}{b.log?" · Actual focus: "+emphasisLabels[b.log.emphasis??"unknown"]+(b.log.sessionRpe===undefined?"":" · Session RPE "+b.log.sessionRpe+"/10"):""}</p>
     {b.routine.notes&&<p>{b.routine.notes}</p>}
     {b.routine.exercises.map(e=>{
       const actual=b.log?.exercises.find(x=>x.exerciseId===e.id),progress=b.progression?.find(x=>x.exerciseId===e.id);
@@ -180,6 +189,7 @@ export default function StrengthTrainingPanel({state,athlete,today,initialBookin
   const progressExercise=progressRoutine?.exercises.find(e=>e.id===progressExerciseId)??progressRoutine?.exercises[0];
   const stateWithAthlete=useMemo(()=>({...state,athlete}),[state,athlete]);
   const suggestions=useMemo(()=>routine&&/^\d{4}-\d\d-\d\d$/.test(bookingDate)?(()=>{try{return strengthSuggestions(stateWithAthlete,routine,bookingDate,today);}catch{return [];}})():[],[routine,stateWithAthlete,bookingDate,today]);
+  const calendarReviews=useMemo(()=>routine?strengthCalendarReview(stateWithAthlete,routine,bookingDate,today):[],[routine,stateWithAthlete,bookingDate,today]);
   const bookings=athlete.strength.filter((b):b is StrengthBooking&{routine:StrengthRoutine}=>b.routineId==="custom-strength"&&!!b.routine).sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id));
   const chosen=bookings.find(b=>b.id===selected);
   const [limit,setLimit]=useState(20);
@@ -211,6 +221,7 @@ export default function StrengthTrainingPanel({state,athlete,today,initialBookin
         <h3>Book a strength session</h3>
         <label>Routine<select value={routine?.id??""} onChange={e=>{setRoutineId(e.target.value);setApproved([]);}}>{routines.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
         <div className="strength-fields"><label>Date<input type="date" min="1900-01-01" max="2200-12-31" required value={bookingDate} onChange={e=>{setBookingDate(e.target.value);setApproved([]);}}/></label><label>Calendar time (minutes)<input type="number" min="1" max="1440" step="any" required value={minutes} onChange={e=>setMinutes(e.target.value)}/></label></div>
+        {calendarReviews.length>0&&<section className="strength-exercise" role="status"><h4>Combined training review</h4>{calendarReviews.slice(0,4).map(r=><p key={r.id}>{r.text}</p>)}{calendarReviews.length>4&&<p>{calendarReviews.length-4} more pairings in this review.</p>}<p className="tiny muted">Additional progression targets are withheld for this date. Your authored targets and existing bookings remain unchanged.</p></section>}
         {routine?.exercises.map(e=>{
           const s=suggestions.find(x=>x.exerciseId===e.id),key=s?JSON.stringify(s):"";
           const selectable=s&&(s.kind==="repeat"||s.kind==="increase-reps"||s.kind==="review-resistance")&&JSON.stringify(e.targets)!==JSON.stringify(s.targets)&&bookingDate>=today;

@@ -1,3 +1,4 @@
+import {buildConcurrentContext} from "./concurrentTraining";
 import type {AppState,ScheduledSession,Workout} from "../types";
 import type {JournalEvidence,JournalTopic,RuleDecisionReference} from "./journal";
 import {journalFor,recordRuleDecision} from "./journal";
@@ -118,6 +119,22 @@ export function evaluateCoachingRules(state:AppState,schedule:ScheduledSession[]
   }
   if(!symptoms&&nextLongRun){
     const d=distanceEvidence(state,today,nextLongRun);if(d)push(d);
+  }
+  if(!symptoms){
+    const concurrent=buildConcurrentContext(state,schedule,today);
+    const nearPairings=concurrent.reviews.filter(r=>(r.firstDate>=today&&r.firstDate<=add(today,2)&&r.firstKind==="planned")||
+      (r.secondDate>=today&&r.secondDate<=add(today,2)&&r.secondKind==="planned")).slice(0,3);
+    for(const r of nearPairings){
+      const firstRef=r.kind==="strength-endurance"?{kind:"strength-booking" as const,id:r.firstId,date:r.firstDate}:
+        {kind:r.firstKind==="planned"?"plan-session" as const:"workout" as const,id:r.firstId,date:r.firstDate};
+      const secondRef={kind:r.secondKind==="planned"?"plan-session" as const:"workout" as const,id:r.secondId,date:r.secondDate};
+      push({ruleId:"concurrent",subject:r.id,title:r.kind==="strength-endurance"?"Review combined strength and endurance demands":"Review nearby demanding endurance sessions",
+        recommendation:"Review the priority, recorded effort and actual spacing of these sessions before adding training demand. Deliberate double sessions can be appropriate. Keep the source workouts unless you explicitly approve a change.",
+        limitations:"The rule uses calendar proximity and recorded or source intent, not measured recovery hours, physiological interference or an injury-risk prediction.",
+        evidence:[evidence("derived","Concurrent calendar pairing",r.text,firstRef,concurrent.version),
+          evidence(r.secondKind==="planned"?"plan":"recorded","Endurance session",r.secondKind+" · "+r.secondDate,secondRef)],
+        reviewOn:today});
+    }
   }
   const recent=eligibleWorkouts(state,today,P.recentWorkoutDays-1).slice(0,30);
   const matched=state.insights?.matches??[],bySession=new Map(schedule.map(s=>[s.id,s]));
