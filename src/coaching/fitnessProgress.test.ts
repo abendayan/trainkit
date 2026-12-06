@@ -78,7 +78,8 @@ describe("aerobic fitness progression",()=>{
     const r=buildFitnessProgress(s,[],{...opts,mode:"summary"});
     expect(r.points).toHaveLength(6);
     expect(r.points.every(p=>p.hrCoverage===undefined&&p.inBandFraction===undefined)).toBe(true);
-    expect(r.trend).toMatchObject({status:"available",days:6,deltaSecKm:-40});
+    expect(r.trend).toMatchObject({status:"available",days:6});
+    expect(r.trend.deltaSecKm).toBeCloseTo(-40,8);
     expect(r.reasons["Possible duplicate recording"]).toBe(1);
     delete s.insights!.perWorkout.ref.route;
     expect(buildFitnessProgress(s,[],{...opts,mode:"summary"}).notice).toContain("route label");
