@@ -1,3 +1,4 @@
+import HistoryComparisonPanel from "./HistoryComparisonPanel";
 import TerrainPanel from "./TerrainPanel";
 import SegmentPanel from "./SegmentPanel";
 import TrackQualityPanel from "./TrackQualityPanel";
@@ -179,6 +180,7 @@ export default function InsightsHub({
         {!workouts.length && <p>Log or import an activity to get started.</p>}
         {selected && (
           <div key={selected.id} className="tk-activity-editor">
+            <HistoryComparisonPanel key={selected.id} state={state} workout={selected} />
             {selected.track && <TrackQualityPanel track={selected.track} sport={selected.sport} />}
             {selected.track && <TerrainPanel workout={selected} />}
             {selected.track && <SegmentPanel state={state} schedule={schedule} workout={selected} onSave={segmentReview=>onChange({...state,workouts:state.workouts.map(w=>w.id===selected.id?{...w,segmentReview}:w)})} />}
