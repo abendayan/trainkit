@@ -1,3 +1,4 @@
+import { validWorkoutTrack, checkTrackBudget } from "../coaching/tracks";
 import { validatePrescription } from "../coaching/prescriptions";
 import { validWorkoutMetrics } from "../../server/workout-metrics.js";
 import { get, set } from "idb-keyval";
@@ -77,10 +78,11 @@ const workout = (v: unknown): v is Workout =>
   typeof v.intent === "string" &&
   ["easy", "moderate", "hard", "unspecified"].includes(v.intent) &&
   typeof v.source === "string" &&
-  ["manual", "apple-health", "demo"].includes(v.source) &&
+  ["manual", "apple-health", "demo", "file"].includes(v.source) &&
   str(v.sourceName, 300) &&
   optional(v.notes, (x) => str(x, 10000)) &&
-  optional(v.benchmark, (x) => str(x, 300));
+  optional(v.benchmark, (x) => str(x, 300)) &&
+  optional(v.track, validWorkoutTrack);
 function validate(v: unknown): v is AppState {
   if (
     !obj(v) ||
@@ -102,6 +104,7 @@ function validate(v: unknown): v is AppState {
     return false;
   if (
     !list(v.workouts, 100000, workout) ||
+    !checkTrackBudget(v.workouts as Workout[]) ||
     !list(
       v.dailyMetrics,
       200000,

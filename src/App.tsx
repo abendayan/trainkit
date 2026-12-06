@@ -1,3 +1,4 @@
+import WorkoutFileImport from "./features/connections/WorkoutFileImport";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import {
@@ -1363,6 +1364,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                       </SourceLink>
                     </section>
                     <div className="data-side">
+                      <WorkoutFileImport state={state} disabled={!!demo || importProgress !== null} onChange={next => update(() => next)} />
                       <section className="panel">
                         <h3>Import your own schedule</h3>
                         <p>
@@ -1547,6 +1549,15 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
           subtitle="Update the activity details or add a label to compare similar workouts."
           onClose={() => setDialog(null)}
         >
+          {dialog.workout.track && <div className="info-strip">
+            <p>{dialog.workout.track.points.length.toLocaleString()} raw samples are saved with this activity.</p>
+            <button className="text-button danger" onClick={() => {
+              if (!window.confirm("Remove the raw recording from this activity? The workout summary and notes will be kept.")) return;
+              const workoutId = dialog.workout.id;
+              update(st => ({ ...st, workouts: st.workouts.map(w => w.id === workoutId ? { ...w, track: undefined } : w) }));
+              setDialog(null); setNotice("Raw workout track removed.");
+            }}>Remove raw track</button>
+          </div>}
           <LogForm
             existing={dialog.workout}
             sport={dialog.workout.sport}
@@ -2299,9 +2310,10 @@ function Progress({
                     ? `Apple Health · ${w.sourceName}`
                     : w.source === "demo"
                       ? "Demo activity"
-                      : "Manual log"}
+                      : w.source === "file" ? w.sourceName : "Manual log"}
                 </span>
                 {w.notes ? <p>{w.notes}</p> : null}
+                {w.track && <span>{w.track.points.length.toLocaleString()} recorded samples · {w.track.format.toUpperCase()} track</span>}
               </div>
               <div className="activity-number">
                 <strong>{minutes(w.durationMin)}</strong>

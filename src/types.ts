@@ -1,5 +1,6 @@
 import type { PlanningState } from "./features/planning";
 import type { WorkoutPrescription } from "./coaching/prescriptions";
+import type { WorkoutTrack } from "./coaching/tracks";
 import type { InsightsState } from "./features/insights";
 import type { ConnectionsState } from "./features/connections";
 import type { AthleteState } from "./features/athlete/model";
@@ -16,10 +17,11 @@ export interface Workout extends WorkoutMetrics {
   distanceKm?: number;
   rpe?: number;
   intent: Intent;
-  source: "manual" | "apple-health" | "demo";
+  source: "manual" | "apple-health" | "demo" | "file";
   sourceName: string;
   notes?: string;
   benchmark?: string;
+  track?: WorkoutTrack;
 }
 export interface DailyMetric {
   date: string;
