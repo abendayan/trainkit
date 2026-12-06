@@ -1,7 +1,7 @@
 import {useMemo,useState} from "react";
 import type {AppState} from "../types";
 import {buildRecoveryContext,LOAD_POLICY} from "../coaching/trainingContext";
-import type {LoadWindow,PersonalObservation,ContextMetricKey} from "../coaching/trainingContext";
+import type {LoadWindow,PersonalObservation,ContextMetricKey,RecoveryContext} from "../coaching/trainingContext";
 import "./training-context.css";
 const title:Record<ContextMetricKey,string>={sleep:"Sleep duration",restingHeartRate:"Resting HR",hrv:"HRV SDNN",fatigue:"Fatigue",stress:"Stress",soreness:"Soreness",sleepQuality:"Sleep quality",mood:"Mood",motivation:"Motivation"};
 const unit:Record<ContextMetricKey,string>={sleep:"h",restingHeartRate:"bpm",hrv:"ms",fatigue:"/5",stress:"/5",soreness:"/5",sleepQuality:"/5",mood:"/5",motivation:"/5"};
@@ -20,7 +20,7 @@ function Observations({items}:{items:PersonalObservation[]}){
     </tr>)}</tbody>
   </table></div>;
 }
-export default function RecoveryContextPanel({state,today,onViewProgress,onCheckIn}:{state:AppState;today:string;onViewProgress:()=>void;onCheckIn:()=>void}){
+export default function RecoveryContextPanel({state,today,onViewProgress,onCheckIn,onSaveObservation}:{state:AppState;today:string;onViewProgress:()=>void;onCheckIn:()=>void;onSaveObservation?:(context:RecoveryContext)=>void}){
   const [source,setSource]=useState("all");
   const report=useMemo(()=>buildRecoveryContext(state,today,source),[state,today,source]);
   const {recent,previous,baseline,today:current,days,baselineWeeks}=report.load;
@@ -61,6 +61,7 @@ export default function RecoveryContextPanel({state,today,onViewProgress,onCheck
     </section>
     <section className="panel context-section">
       <h2>Personal recovery observations</h2>
+      {onSaveObservation&&<button type="button" className="button secondary" onClick={()=>onSaveObservation(report)}>Save recovery observation</button>}
       <p>Recent three calendar days versus the preceding 28 days, using each measurement source separately. These comparisons describe changes, not a verdict on readiness.</p>
       {report.review.length?<div className="context-review"><h3>Items to review</h3><ul>{report.review.slice(0,8).map(r=><li key={r.id}><small>{r.kind==="reported"?"Your report":r.kind==="comparison"?"Personal comparison":"Coverage"}</small>{r.text}</li>)}</ul>{report.review.length>8&&<details><summary>{report.review.length-8} more items</summary><ul>{report.review.slice(8).map(r=><li key={r.id}>{r.text}</li>)}</ul></details>}</div>:<p>No additional review items from available observations. This does not establish readiness or recovery.</p>}
       {!report.checkin&&<button type="button" className="button secondary" onClick={onCheckIn}>Add today's check-in</button>}

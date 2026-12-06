@@ -55,7 +55,7 @@ export function WorkoutReportContent({report,onEdit}:{report:WorkoutReport;onEdi
 }
 type Input={state:AppState;schedule:ScheduledSession[];workoutId:string};
 type Result={input:Input;report?:WorkoutReport;error?:string;basic?:boolean};
-export default function WorkoutReportPanel({state,schedule,workoutId,onEdit}:{state:AppState;schedule:ScheduledSession[];workoutId:string;onEdit?:()=>void}){
+export default function WorkoutReportPanel({state,schedule,workoutId,onEdit,onSaveObservation,onOpenJournal}:{state:AppState;schedule:ScheduledSession[];workoutId:string;onEdit?:()=>void;onSaveObservation?:(report:WorkoutReport)=>void;onOpenJournal?:()=>void}){
   const input=useMemo(()=>({state,schedule,workoutId}),[state,schedule,workoutId]);
   const [result,setResult]=useState<Result>();
   const [attempt,setAttempt]=useState(0);
@@ -97,5 +97,5 @@ export default function WorkoutReportPanel({state,schedule,workoutId,onEdit}:{st
     {!basic&&<button className="button secondary" type="button" onClick={()=>{setResult(undefined);setBasic(true);}}>Open basic report without GPS history scan</button>}
     {onEdit&&<button className="text-button" type="button" onClick={onEdit}>Review workout data</button>}
   </div></section>;
-  return <><WorkoutReportContent report={shown.report} onEdit={onEdit}/>{basic&&<p className="tiny muted">Basic report: shared GPS route history was not scanned. <button className="text-button" type="button" onClick={()=>{setResult(undefined);setBasic(false);}}>Retry full report</button></p>}</>;
+  return <><WorkoutReportContent report={shown.report} onEdit={onEdit}/>{shown.report.status!=="excluded"&&onSaveObservation&&<section className="panel"><h3>Coaching journal</h3><p>Save a dated snapshot of this analysis to use as evidence in a training decision.</p><div className="button-row"><button type="button" className="button secondary" onClick={()=>onSaveObservation(shown.report!)}>Save observation</button>{onOpenJournal&&<button type="button" className="text-button" onClick={onOpenJournal}>Open journal</button>}</div></section>}{basic&&<p className="tiny muted">Basic report: shared GPS route history was not scanned. <button className="text-button" type="button" onClick={()=>{setResult(undefined);setBasic(false);}}>Retry full report</button></p>}</>;
 }

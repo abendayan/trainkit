@@ -1,3 +1,4 @@
+import type {RecoveryContext} from "../coaching/trainingContext";
 import RecoveryContextPanel from "./RecoveryContextPanel";
 import { useState } from "react";
 import { ArrowRight, CalendarDays, Plus } from "lucide-react";
@@ -175,6 +176,7 @@ export default function Recovery({
   onViewData,
   onLogActivity,
   onViewProgress,
+  onSaveObservation,
 }: {
   state: AppState;
   today: string;
@@ -184,6 +186,7 @@ export default function Recovery({
   onViewData: () => void;
   onLogActivity: () => void;
   onViewProgress?: () => void;
+  onSaveObservation?: (context:RecoveryContext)=>void;
 }) {
   const [days, setDays] = useState(28);
   const distinctCheckins = [
@@ -267,7 +270,7 @@ export default function Recovery({
       </p>
       </details>
       </>}
-      <RecoveryContextPanel state={state} today={today} onViewProgress={onViewProgress??onLogActivity} onCheckIn={()=>onCheckIn(today)}/>
+      <RecoveryContextPanel state={state} today={today} onViewProgress={onViewProgress??onLogActivity} onCheckIn={()=>onCheckIn(today)} onSaveObservation={onSaveObservation}/>
       <section className="recovery-history">
         <div className="recovery-section-heading">
           <div>

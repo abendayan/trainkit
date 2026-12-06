@@ -1,3 +1,4 @@
+import { validateCoachingJournal } from "../coaching/journal";
 import { validateWorkoutFeedback } from "../coaching/feedback";
 import { validateSegmentReview } from "../coaching/segmentation";
 import { validWorkoutTrack, checkTrackBudget, validCloudTrackPointer, compactCloudTracks } from "../coaching/tracks";
@@ -95,7 +96,8 @@ function validate(v: unknown): v is AppState {
     !optional(v.planning, validatePlanning) ||
     !optional(v.insights, validateInsights) ||
     !optional(v.connections, validateConnections) ||
-    !optional(v.athlete, validateAthlete)
+    !optional(v.athlete, validateAthlete) ||
+    !optional(v.coaching, validateCoachingJournal)
   )
     return false;
   if (

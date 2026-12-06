@@ -1,0 +1,15 @@
+.coaching-journal{display:grid;gap:14px;min-width:0;overflow-wrap:anywhere}
+.journal-intro,.journal-entry,.journal-form{display:grid;gap:12px;min-width:0}
+.journal-intro h1,.journal-intro p,.journal-entry h3,.journal-entry p,.journal-form h2{margin:0}
+.journal-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.journal-counts>div{display:flex;flex-direction:column;gap:5px;border:1px solid var(--line,#deded8);border-radius:10px;padding:10px;min-width:0}
+.journal-counts strong{font-size:1.35rem;font-variant-numeric:tabular-nums}
+.journal-counts small,.journal-entry small,.journal-evidence small{font-size:.8rem;line-height:1.4;opacity:.8}
+.journal-entry header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.journal-status{font-size:.76rem;border:1px solid var(--line,#deded8);border-radius:9px;padding:4px 8px}
+.journal-entry details>summary{cursor:pointer;font-weight:650;min-height:40px;padding:10px 0}
+.journal-evidence ul{padding:0;list-style:none;display:grid;gap:8px;margin:0}
+.journal-evidence li,.journal-review{border-top:1px solid var(--line,#deded8);padding:10px 0;display:grid;gap:6px}
+.journal-evidence p,.journal-entry p{white-space:pre-wrap;line-height:1.5}
+.journal-review{margin:8px 0}
+@media(max-width:400px){.journal-counts>div{padding:8px}.journal-counts small{font-size:.74rem}}

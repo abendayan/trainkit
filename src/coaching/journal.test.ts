@@ -1,0 +1,75 @@
+import {describe,it,expect} from "vitest";
+import {initialState,parseBackup} from "../lib/storage";
+import type {AppState,Workout} from "../types";
+import type {Proposal} from "../features/planning/model";
+import {decideProposal,undoAdaptation} from "../features/planning/model";
+import {buildWorkoutReport} from "./workoutReport";
+import {buildRecoveryContext} from "./trainingContext";
+import {journalFor,journalDecisions,dueJournalReviews,recordManualObservation,recordManualDecision,recordWorkoutObservation,recordRecoveryObservation,reviewJournalDecision,archiveObservation,setDecisionReviewDate,closeJournalDecision,validateCoachingJournal,removeObservation} from "./journal";
+const now=new Date(2026,11,6,12),day="2026-12-06";
+const w:Workout={id:"w",sport:"run",date:day,durationMin:40,distanceKm:6,source:"manual",sourceName:"Manual",intent:"easy"};
+const state=(workouts:Workout[]=[]):AppState=>({...initialState(),workouts});
+describe("persistent coaching journal",()=>{
+  it("saves immutable observations, decision rationale and follow-up outcomes without editing a plan",()=>{
+    let s=recordManualObservation(state(),{date:day,topic:"fueling",title:"Fueling workload",note:"Meals need more planning."},now);
+    const obs=journalFor(s).observations[0];
+    s=recordManualDecision(s,{date:day,topic:"strength",title:"Reduce strength temporarily",rationale:"Prioritize adequate fueling.",disposition:"accepted",observationIds:[obs.id],reviewOn:day},now);
+    const d=journalDecisions(s)[0];
+    expect(d.evidence.some(e=>e.text.includes("Meals need more planning"))).toBe(true);
+    expect(dueJournalReviews(s,day).map(x=>x.id)).toEqual([d.id]);
+    expect(s.overrides).toEqual({});
+    s=archiveObservation(s,obs.id,now);
+    s=removeObservation(s,obs.id);
+    expect(journalDecisions(s)[0].evidence).toEqual(d.evidence);
+    s=reviewJournalDecision(s,d.id,{outcome:"mixed",note:"Energy better on some days.",observationIds:[],nextReviewOn:"2026-12-13"},now);
+    expect(journalDecisions(s)[0].reviews[0]).toMatchObject({outcome:"mixed"});
+    expect(dueJournalReviews(s,day)).toEqual([]);
+    expect(dueJournalReviews(s,"2026-12-13")).toHaveLength(1);
+    s=closeJournalDecision(s,d.id,now);
+    expect(dueJournalReviews(s,"2026-12-20")).toEqual([]);
+    expect(parseBackup(JSON.stringify(s)).coaching).toEqual(JSON.parse(JSON.stringify(s.coaching)));
+  });
+  it("keeps source-linked report snapshots, deduplicates identical evidence and does not save excluded workouts",()=>{
+    const s=state([w]),report=buildWorkoutReport(s,[],w.id,{scanRoutes:false});
+    const next=recordWorkoutObservation(s,report,now);
+    expect(journalFor(next).observations[0]).toMatchObject({origin:"workout-report",sourceKey:"workout:w",date:day});
+    expect(recordWorkoutObservation(next,report,now)).toBe(next);
+    const changed=recordWorkoutObservation(next,{...report,headline:"New athlete feedback"},now);
+    expect(journalFor(changed).observations).toHaveLength(2);
+    const excluded={...s,insights:{matches:[],perWorkout:{},excludedWorkoutIds:[w.id],ftpHistory:[]}};
+    expect(recordWorkoutObservation(excluded,report,now)).toBe(excluded);
+  });
+  it("retains recovery coverage as dated evidence, not a readiness score",()=>{
+    const s=state([{...w,date:"2026-12-05"}]),context=buildRecoveryContext(s,day);
+    const next=recordRecoveryObservation(s,context,now);
+    expect(journalFor(next).observations[0].evidence).toEqual(expect.arrayContaining([expect.objectContaining({source:"limitation",label:"Coverage"})]));
+    expect(recordRecoveryObservation(next,context,now)).toBe(next);
+    expect(next.overrides).toEqual({});
+  });
+  it("records accepted and declined proposals and mirrors the original plan undo with preserved later edits",()=>{
+    const proposal:Proposal={week:day,reason:"Availability changed",notes:["Protect the next key workout."],patches:[{sessionId:"s",date:day,title:"Easy",after:{status:"skipped"}}]};
+    const accepted=decideProposal(state(),proposal,"accepted");
+    const plan=accepted.planning!.history[0],d=journalDecisions(accepted)[0];
+    expect(d).toMatchObject({adaptationId:plan.id,origin:"plan-proposal",disposition:"accepted"});
+    expect(d.evidence.some(e=>e.text.includes("Protect the next key workout"))).toBe(true);
+    expect(accepted.overrides.s.status).toBe("skipped");
+    const later={...accepted,overrides:{s:{status:"done" as const,date:"2026-12-07"}}};
+    const undone=undoAdaptation(later,plan.id);
+    expect(undone.state.overrides.s).toEqual(later.overrides.s);
+    expect(journalDecisions(undone.state)[0]).toMatchObject({disposition:"undone",undo:{restored:0,preserved:1}});
+    expect(dueJournalReviews(undone.state,"2200-01-01")).toHaveLength(0);
+    const declined=decideProposal(state(),proposal,"declined");
+    expect(journalDecisions(declined)[0].disposition).toBe("declined");
+    expect(declined.overrides).toEqual({});
+    const legacy={...accepted,coaching:undefined};
+    expect(journalDecisions(legacy)[0].origin).toBe("legacy-plan");
+    expect(journalDecisions(legacy)[0].evidence.some(e=>e.label==="Earlier decision")).toBe(true);
+  });
+  it("rejects malformed snapshots, invalid review dates and reviews of declined decisions",()=>{
+    expect(validateCoachingJournal({version:1,observations:[],decisions:[{id:"fake"}]})).toBe(false);
+    const declined=recordManualDecision(state(),{date:day,topic:"training",title:"Do not add intervals",rationale:"Already planned",disposition:"declined",observationIds:[]},now);
+    expect(()=>setDecisionReviewDate(declined,journalDecisions(declined)[0].id,day)).toThrow();
+    expect(()=>recordManualDecision(state(),{date:day,topic:"training",title:"Change",rationale:"Reason",disposition:"accepted",observationIds:[],reviewOn:"2026-12-05"},now)).toThrow();
+    expect(()=>parseBackup(JSON.stringify({...state(),coaching:{version:2,observations:[],decisions:[]}}))).toThrow();
+  });
+});

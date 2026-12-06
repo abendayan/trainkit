@@ -1,3 +1,4 @@
+import { recordPlanDecision, recordPlanUndo } from "../../coaching/journal";
 import type {
   AppState,
   ScheduledSession,
@@ -568,27 +569,21 @@ export function decideProposal(
         );
       alternatives[patch.sessionId] = { ...patch.after };
     }
-  return withPlanning(
+  const now = new Date();
+  const record: Adaptation = {
+    id: crypto.randomUUID(),
+    createdAt: now.toISOString(),
+    week: proposal.week,
+    reason: proposal.reason,
+    decision,
+    patches: proposal.patches,
+    ...(proposal.alternativePatches ? { alternativePatches: proposal.alternativePatches } : {}),
+  };
+  const next = withPlanning(
     { ...state, overrides },
-    {
-      ...p,
-      alternatives,
-      history: [
-        {
-          id: crypto.randomUUID(),
-          createdAt: new Date().toISOString(),
-          week: proposal.week,
-          reason: proposal.reason,
-          decision,
-          patches: proposal.patches,
-          ...(proposal.alternativePatches
-            ? { alternativePatches: proposal.alternativePatches }
-            : {}),
-        },
-        ...p.history,
-      ].slice(0, 1000),
-    },
+    { ...p, alternatives, history: [record, ...p.history].slice(0, 1000) },
   );
+  return recordPlanDecision(next, record, proposal, now);
 }
 export function undoAdaptation(
   state: AppState,
@@ -627,7 +622,7 @@ export function undoAdaptation(
     } else preserved++;
   }
   return {
-    state: withPlanning(
+    state: recordPlanUndo(withPlanning(
       { ...state, overrides },
       {
         ...p,
@@ -636,7 +631,7 @@ export function undoAdaptation(
           h.id === id ? { ...h, decision: "undone" } : h,
         ),
       },
-    ),
+    ), record, restored, preserved),
     restored,
     preserved,
   };

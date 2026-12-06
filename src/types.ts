@@ -1,3 +1,4 @@
+import type { CoachingJournal } from "./coaching/journal";
 import type { WorkoutFeedback } from "./coaching/feedback";
 import type { PlanningState } from "./features/planning";
 import type { WorkoutPrescription } from "./coaching/prescriptions";
@@ -144,6 +145,7 @@ export interface AppState {
   insights?: InsightsState;
   connections?: ConnectionsState;
   athlete?: AthleteState;
+  coaching?: CoachingJournal;
   version: 1;
   profile: Profile;
   enrollments: Enrollment[];

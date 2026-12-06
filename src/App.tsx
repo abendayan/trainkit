@@ -1,3 +1,5 @@
+import CoachingJournalPanel from "./features/planning/CoachingJournalPanel";
+import {dueJournalReviews,recordWorkoutObservation,recordRecoveryObservation} from "./coaching/journal";
 import WorkoutCloudPanel from "./features/connections/WorkoutCloudPanel";
 import {useCloudWorkoutTracks,refreshWorkoutCloud} from "./features/connections/useCloudWorkoutTracks";
 import {removeCloudCache,healthTrackId} from "./features/connections/trackCloud";
@@ -171,7 +173,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
   const [persistenceReady, setPersistenceReady] = useState(false);
   const [page, setPage] = useState<Page>("today");
   const [planWorkspace, setPlanWorkspace] = useState<
-    "calendar" | "availability" | "athlete"
+    "calendar" | "availability" | "athlete" | "journal"
   >("calendar");
   const [planningView, setPlanningView] = useState("week");
   const [toolkitSection, setToolkitSection] = useState("home");
@@ -200,6 +202,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
   const scopeEpoch = useRef(getAccountScopeEpoch());
   const accountIsCurrent = () => mounted.current && scopeEpoch.current === getAccountScopeEpoch();
   const state = demo ?? real;
+  const dueCoaching = useMemo(()=>dueJournalReviews(state,today),[state.coaching,state.planning,today]);
   const weekStartsOn = state.profile.weekStartsOn ?? 1;
   const previousWeek = useRef({ today, weekStartsOn });
   useEffect(() => {
@@ -672,6 +675,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                     <button className="button secondary" onClick={() => { setToolkitSection("review"); setPlanWorkspace("athlete"); navigate("plan"); }}>Review week</button>
                   </div>
                   <TodayWorkouts today={today} sessions={todayRows.sessions} unlinked={todayRows.unlinked} onSession={session=>setDialog({kind:"session",session})} onReport={workout=>setDialog({kind:"report",workoutId:workout.id})}/>
+                  {dueCoaching.length>0&&<section className="panel"><h3>Coaching follow-up</h3><p>{dueCoaching.length} training {dueCoaching.length===1?"decision is":"decisions are"} due for review.</p><button type="button" className="button secondary" onClick={()=>{setPlanWorkspace("journal");navigate("plan");}}>Review decisions</button></section>}
                   <div className="dashboard-columns">
                     <section className="week-section">
                       <SectionHeading
@@ -861,6 +865,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                         ["calendar", "Calendar"],
                         ["availability", "Fit my week"],
                         ["athlete", "Athlete toolkit"],
+                        ["journal", "Coaching journal"],
                       ] as const
                     ).map(([id, label]) => (
                       <button
@@ -898,6 +903,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                       onChange={(next) => update(() => next)}
                     />
                   ) : null}
+                  {planWorkspace === "journal" ? <CoachingJournalPanel state={state} today={today} onChange={next=>update(()=>next)} onReport={workoutId=>setDialog({kind:"report",workoutId})} onPlanHistory={()=>{if(confirmLeavePage()){setPlanningView("adjust");setPlanWorkspace("availability");}}}/> : null}
                   {planWorkspace === "calendar" ? (
                     <>
                       <div className="page-heading">
@@ -1200,6 +1206,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                 <Recovery
                   state={state}
                   onViewProgress={()=>navigate("progress")}
+                  onSaveObservation={context=>{update(st=>recordRecoveryObservation(st,context));setNotice("Recovery observation saved in Coaching journal.");}}
                   today={today}
                   onCheckIn={(date) => setDialog({ kind: "checkin", date })}
                   onDeleteCheckIn={(date) => {
@@ -1587,7 +1594,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
       ) : null}
       {dialog?.kind==="report" ? (
         <Modal key={"report:"+dialog.workoutId} title="Workout report" subtitle="Recorded evidence, athlete feedback and current plan context." wide onClose={()=>setDialog(null)}>
-          {reportWorkout?<><WorkoutCloudPanel state={state} workout={reportWorkout} disabled={!!demo} onManage={()=>{setDialog(null);navigate("data");}} onDeleteLocal={id=>update(st=>({...st,workouts:st.workouts.map(w=>w.id===id?{...w,cloudTrack:undefined,...(isCloudBacked(w)?{track:undefined,nativeDetailsDisabled:true}:{})}:w)}))}/><WorkoutReportPanel state={state} schedule={schedule} workoutId={reportWorkout.id} onEdit={()=>setDialog({kind:"edit",workout:reportWorkout})}/></>:<p>This activity is no longer available. Close this report and select another activity.</p>}
+          {reportWorkout?<><WorkoutCloudPanel state={state} workout={reportWorkout} disabled={!!demo} onManage={()=>{setDialog(null);navigate("data");}} onDeleteLocal={id=>update(st=>({...st,workouts:st.workouts.map(w=>w.id===id?{...w,cloudTrack:undefined,...(isCloudBacked(w)?{track:undefined,nativeDetailsDisabled:true}:{})}:w)}))}/><WorkoutReportPanel state={state} schedule={schedule} workoutId={reportWorkout.id} onSaveObservation={report=>{update(st=>recordWorkoutObservation(st,report));setNotice("Workout observation saved in Coaching journal.");}} onOpenJournal={()=>{setDialog(null);setPlanWorkspace("journal");navigate("plan");}} onEdit={()=>setDialog({kind:"edit",workout:reportWorkout})}/></>:<p>This activity is no longer available. Close this report and select another activity.</p>}
         </Modal>
       ):null}
       {dialog?.kind === "edit" ? (
