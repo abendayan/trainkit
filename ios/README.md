@@ -1,5 +1,7 @@
 # Trainkit iPhone companion
 
+Automatic builds from `main`/`master` to the existing internal TestFlight group are configured in GitHub Actions. See [TestFlight CI setup](TESTFLIGHT_CI.md) for the required signing secrets and first-run verification.
+
 This native iOS project bundles the full React training interface and includes native Clerk authentication plus read-only HealthKit and EventKit bridges. Native sign-in uses the same verified-email accounts as the website. Clerk credentials are held by its SDK in device-only Keychain storage. Login and session revalidation require connectivity. The app loads bundled assets, not a remote website inside a privileged web view, and has no Capacitor dependency.
 
 ## Build and run locally

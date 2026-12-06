@@ -1,5 +1,14 @@
 # Trainkit TestFlight release
 
+## Automatic TestFlight publishing, 6 December 2026
+
+- [x] Prepared `.github/workflows/testflight.yml` for app changes on `main` (the current default) or `master`, plus manual runs. It tests, bundles, signs, uploads, waits for Apple processing and distributes to the existing **Trainkit Internal** group.
+- [x] Workflow syntax validated with actionlint; 341 JavaScript tests, four native service check executables and the web/iOS preparation build passed locally.
+- [x] On 6 December 2026, configured and verified all six repository Actions secrets documented in [TESTFLIGHT_CI.md](TESTFLIGHT_CI.md). Secret values were passed directly to GitHub without printing them or committing them.
+- [x] Account holder accepted Apple's API access terms and explicitly approved CI credential creation. API access was approved; created **Trainkit GitHub Actions** team key with App Manager access and verified it can access the existing **Trainkit Internal** group. This team key covers all apps in the Apple account.
+- [x] Created a dedicated Apple Distribution identity and **Trainkit GitHub Actions App Store** profile for `app.trainkit.companion`; both expire 6 December 2027. Verified matching certificate, team, bundle ID, HealthKit/background entitlements, P12 password and valid signing private key using a temporary keychain. Protected backups are outside the repository in `~/.config/trainkit-ci`; temporary signing files/keychain were removed.
+- [ ] Merge/push the workflow, complete its first authenticated GitHub Actions run, verify the matching build in **Trainkit Internal**, and install through TestFlight for a device smoke test. No CI upload is claimed yet.
+
 Target: internal TestFlight beta, not public App Store submission. Updated 5 December 2026.
 
 ## Prepared locally

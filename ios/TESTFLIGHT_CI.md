@@ -1,0 +1,54 @@
+# Automatic TestFlight builds
+
+The [Publish to TestFlight workflow](../.github/workflows/testflight.yml) runs when app source, assets, dependencies, native code, build scripts or the workflow change on `main` or `master`. The repository currently uses `main`. Documentation-only changes outside these paths do not publish a build. You can also run it manually from GitHub Actions on either release branch.
+
+The workflow runs the JavaScript tests and four native service checks, typechecks and bundles the web interface with the native app's existing public Clerk key, regenerates the Xcode project, then signs and exports a Release archive with Xcode 26.3. Fastlane (included in GitHub's macOS 26 runner) uploads the IPA, waits up to 40 minutes for Apple processing, and adds the build to the existing **Trainkit Internal** group. This also works with the group's current manual distribution setting. It does not invite testers or submit an external beta review or public App Store release.
+
+## One-time repository setup
+
+All six repository secrets below were configured on 6 December 2026. API authentication, access to **Trainkit Internal**, the distribution signing identity and the profile's Trainkit/HealthKit entitlements were verified. The certificate and provisioning profile expire on 6 December 2027. Protected local backups are in `~/.config/trainkit-ci`, outside the repository. The first GitHub Actions upload remains to be verified after committing/pushing the workflow.
+
+Add these six **repository Actions secrets** in [GitHub settings](https://github.com/abendayan/trainkit/settings/secrets/actions):
+
+| Secret | Value |
+| --- | --- |
+| `IOS_DISTRIBUTION_P12_BASE64` | Base64-encoded Apple Distribution certificate **including its private key**, exported from Keychain as a password-protected `.p12`. |
+| `IOS_DISTRIBUTION_P12_PASSWORD` | Password used to export that `.p12`. |
+| `IOS_PROVISIONING_PROFILE_BASE64` | Base64-encoded **App Store Connect distribution** `.mobileprovision` for `app.trainkit.companion`, team `B39Q295P7G`, including HealthKit/background delivery and the exported distribution certificate. |
+| `ASC_KEY_ID` | App Store Connect team API key ID. |
+| `ASC_ISSUER_ID` | Issuer ID for that team API key. |
+| `ASC_PRIVATE_KEY` | Full contents of the downloaded `.p8` key, including the PEM header/footer and actual newlines. |
+
+Use an App Store Connect team API key with **App Manager** or **Admin** access so it can upload and assign builds to the existing group. Creating API keys and accepting any Apple agreements requires the account holder. The workflow reports missing secret names before building. No Apple ID password or interactive two-factor session is needed.
+
+If API access is disabled, the account holder must first open **Users and Access → Integrations → App Store Connect API → Request Access**, review Apple's internal-use terms, and submit the request. Apple must approve access before a key can be generated. Team API keys cover all apps in the Apple account, so use the narrower **App Manager** role for this workflow rather than Admin.
+
+For example, send files directly to GitHub without printing their contents (replace the example paths):
+
+```sh
+base64 -i /secure/path/distribution.p12 | gh secret set IOS_DISTRIBUTION_P12_BASE64
+gh secret set IOS_DISTRIBUTION_P12_PASSWORD
+base64 -i /secure/path/trainkit.mobileprovision | gh secret set IOS_PROVISIONING_PROFILE_BASE64
+gh secret set ASC_KEY_ID
+gh secret set ASC_ISSUER_ID
+gh secret set ASC_PRIVATE_KEY < /secure/path/AuthKey_YOUR_KEY_ID.p8
+```
+
+Keep signing material outside the checkout. Rotate the certificate/profile before expiry and update the corresponding secrets together. Credentials are installed in a temporary keychain and removed by an always-run cleanup step on the disposable hosted runner.
+
+## Build numbering and verification
+
+CI overrides `CURRENT_PROJECT_VERSION` with `1000 + github.run_number`, followed by `.github.run_attempt`: the first run is `1001.1`, its first rerun is `1001.2`, and the next run is `1002.1`. This starts above the existing manual build 7 and makes reruns distinct without committing generated version changes. Keep manual uploads below the next CI build number, and retain this workflow's run counter. The marketing version remains controlled by `ios/project.yml`.
+
+Uploads are serialized, including manual runs, and a new push does not cancel an upload in progress. GitHub may replace an older pending run with the newest pending run when pushes arrive faster than builds finish.
+
+Once secrets are configured and the workflow is on the default branch:
+
+```sh
+gh workflow run testflight.yml --ref main
+gh run list --workflow testflight.yml --limit 5
+```
+
+A successful upload alone is not success: the final Fastlane step must finish processing and group assignment. If Apple processing exceeds the timeout, check App Store Connect before rerunning; an uploaded build may still finish later. A rerun intentionally uploads a new build. Apple compliance or account blockers fail the run and require the account holder to resolve them. The existing encryption declaration is inherited from the app's Info.plist; changes to encryption must be reviewed before release. Builds are exported for internal TestFlight testing only.
+
+After the first successful run, verify the exact build appears under **Trainkit Internal**, then install it through TestFlight for the physical-device smoke checks in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
