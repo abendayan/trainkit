@@ -10,6 +10,7 @@
 <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
 <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
 <key>LSRequiresIPhoneOS</key><true/>
+<key>ITSAppUsesNonExemptEncryption</key><false/>
 <key>ClerkPublishableKey</key><string>pk_live_Y2xlcmsudHJhaW5raXQuZGV2JA</string>
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>app.trainkit.companion</string></array></dict></array>
 <key>NSHealthShareUsageDescription</key><string>With your permission, Trainkit reads running, cycling and swimming workouts and their recorded heart rate, power, distance, elevation and swimming measurements, plus sleep, resting heart rate and heart rate variability (SDNN), and automatically syncs these records to your private Trainkit account at trainkit.dev, including background updates when iOS allows. You can stop sync and delete synced records in Your data.</string>

@@ -123,3 +123,13 @@ This establishes a real authenticated upload to the production backend and nativ
 - [x] Apple processing completed for build 5 (`3c97550e-e2c8-43da-a2f8-91e4fdd3cdb7`); build-specific testing notes saved. Apple requests export compliance before adding a group.
 - [ ] Existing Trainkit Internal group associated after compliance.
 - [ ] Physical TestFlight install and account/Health/Calendar smoke tests complete.
+
+
+## Export-compliance metadata — 6 December 2026
+
+- [x] Added Boolean `ITSAppUsesNonExemptEncryption = false` to the source Info.plist for subsequent uploads. This records the same exempt-encryption classification already affirmed by the account holder for Trainkit 0.1.0: Apple-provided HTTPS, Keychain and WKWebView Web Crypto, with no separately bundled encryption implementation. The current code still uses Web Crypto for PBKDF2/AES-GCM encrypted backups; `false` does not mean that the app has no encryption.
+- [x] Checked Apple's current [key documentation](https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption) and [export guidance](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations). No Apple-issued documentation code is added.
+- [x] Source plist passes `plutil -lint`. An unsigned Release device build succeeds (`/tmp/trainkit-encryption-plist-build.log`); the built app plist contains the Boolean `false`. This verification build was not uploaded.
+- [ ] Verify the next distribution archive contains this Boolean before uploading it. Reassess classification whenever cryptography or dependencies change; this is not a blanket declaration for changed encryption behavior.
+
+The already uploaded build 5 predates this key and is unchanged. Its pending App Store Connect questionnaire cannot be cleared by editing the local plist; release ownership and the existing build-5 compliance/group steps remain in the UI release chat. A new upload needs a new build number.
