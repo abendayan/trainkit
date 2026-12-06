@@ -101,6 +101,15 @@ describe("account Health feed", () => {
     finishDownload(response(page([record()])));
     await expect(download).rejects.toThrow("sharing changed");
   });
+  it("preserves an explicitly saved native track during aggregate refresh", () => {
+    const sample = record();
+    const state = mergeHealthCloud(initialState(), { records:[sample], lastSyncedAt:null });
+    const startMs = Date.parse(sample.start);
+    state.workouts[0].track = {version:1,format:"healthkit",startMs,points:[{timeMs:startMs,segment:0,heartRate:140,sampleEndMs:startMs+1000}],laps:[],seriesSources:{heartRate:"associated:com.apple.health"}};
+    const refreshed = mergeHealthCloud(state,{records:[{...sample,avgHeartRate:145}],lastSyncedAt:null});
+    expect(refreshed.workouts[0].track).toEqual(state.workouts[0].track);
+    expect(parseBackup(JSON.stringify(refreshed)).workouts[0].track).toEqual(state.workouts[0].track);
+  });
   it("applies deletions only to cloud-owned records and preserves local annotations and manual logs", () => {
     const first = mergeHealthCloud(initialState(), { records: [record()], lastSyncedAt: null });
     first.workouts[0].notes = "Comfortable";

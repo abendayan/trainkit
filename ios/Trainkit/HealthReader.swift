@@ -1,5 +1,6 @@
 import Foundation
 import HealthKit
+import CoreLocation
 
 final class HealthReader {
     private let store = HKHealthStore()
@@ -294,4 +295,214 @@ final class HealthReader {
         return record
     }
 
+}
+
+
+// Explicit local raw import; the automatic aggregate uploader never calls this.
+extension HealthReader {
+    private struct TrackSpec {
+        let identifier: HKQuantityTypeIdentifier
+        let key: String
+        let unit: HKUnit
+        let range: ClosedRange<Double>
+        var cumulative = false
+    }
+    private static var rawPointLimit: Int { 60_000 }
+
+    private static func trackSpecifications(sport: String) -> [TrackSpec] {
+        let bpm = HKUnit.count().unitDivided(by: .minute())
+        let speed = HKUnit.meter().unitDivided(by: .second())
+        var specs = [
+            TrackSpec(identifier: .heartRate, key: "heartRate", unit: bpm, range: 0...1000),
+            TrackSpec(identifier: sport == "run" ? .distanceWalkingRunning : sport == "bike" ? .distanceCycling : .distanceSwimming,
+                      key: "distanceDeltaM", unit: .meter(), range: 0...10_000_000, cumulative: true),
+            TrackSpec(identifier: .activeEnergyBurned, key: "energyDeltaKcal", unit: .kilocalorie(), range: 0...100000, cumulative: true)
+        ]
+        if sport != "swim" {
+            specs += [
+                TrackSpec(identifier: sport == "run" ? .runningPower : .cyclingPower, key: "watts", unit: .watt(), range: 0...10000),
+                TrackSpec(identifier: sport == "run" ? .runningSpeed : .cyclingSpeed, key: "speedMps", unit: speed, range: 0...300)
+            ]
+        }
+        if sport == "run" {
+            specs += [
+                TrackSpec(identifier: .stepCount, key: "stepCount", unit: .count(), range: 0...1000000, cumulative: true),
+                TrackSpec(identifier: .runningStrideLength, key: "strideLengthM", unit: .meter(), range: 0...10),
+                TrackSpec(identifier: .runningGroundContactTime, key: "groundContactTimeMs", unit: .secondUnit(with: .milli), range: 0...2000),
+                TrackSpec(identifier: .runningVerticalOscillation, key: "verticalOscillationCm", unit: .meterUnit(with: .centi), range: 0...100)
+            ]
+        } else if sport == "bike" {
+            specs.append(TrackSpec(identifier: .cyclingCadence, key: "cadence", unit: bpm, range: 0...1000))
+        } else {
+            specs.append(TrackSpec(identifier: .swimmingStrokeCount, key: "swimStrokeCount", unit: .count(), range: 0...1000000, cumulative: true))
+        }
+        return specs
+    }
+    private static func milliseconds(_ date: Date) -> Int64 {
+        Int64((date.timeIntervalSince1970 * 1000).rounded())
+    }
+    private struct RawSeries {
+        var points: [[String: Any]] = []
+        var source: String?
+        var ambiguous = false
+    }
+
+    /// Expand condensed quantity samples to their original time intervals.
+    @MainActor
+    private func rawSeries(spec: TrackSpec, predicate: NSPredicate, workout: HKWorkout,
+                           verify: () throws -> Void) async throws -> RawSeries {
+        guard let type = HKObjectType.quantityType(forIdentifier: spec.identifier) else { return RawSeries() }
+        let descriptor = HKQuantitySeriesSampleQueryDescriptor(
+            predicate: .quantitySample(type: type, predicate: predicate),
+            options: [.includeSample, .orderByQuantitySampleStartDate])
+        var result = RawSeries()
+        do {
+            for try await entry in descriptor.results(for: store) {
+                try Task.checkCancellation()
+                try verify()
+                guard entry.dateInterval.start >= workout.startDate, entry.dateInterval.end <= workout.endDate,
+                      let owner = entry.sample else { continue }
+                let source = owner.sourceRevision.source.bundleIdentifier
+                guard !source.isEmpty, source.utf8.count <= 140 else { continue }
+                if let previous = result.source, previous != source { return RawSeries(ambiguous: true) }
+                let value = entry.quantity.doubleValue(for: spec.unit)
+                guard value.isFinite, spec.range.contains(value) else { continue }
+                result.source = source
+                guard result.points.count < Self.rawPointLimit else {
+                    throw CompanionError.message("This workout contains more raw samples than Trainkit can store locally. No partial track was saved.")
+                }
+                result.points.append([
+                    "timeMs": Self.milliseconds(entry.dateInterval.start),
+                    "sampleEndMs": Self.milliseconds(entry.dateInterval.end),
+                    spec.key: value
+                ])
+            }
+        } catch let error as HKError where error.code == .errorAuthorizationDenied || error.code == .errorNoData {
+            return RawSeries()
+        }
+        return result
+    }
+
+    @MainActor
+    func readWorkoutTrack(id: UUID, includeRoute: Bool, verify: () throws -> Void) async throws -> [String: Any] {
+        try verify()
+        guard HKHealthStore.isHealthDataAvailable() else { throw CompanionError.message("Apple Health is not available on this device.") }
+        var types = Set<HKObjectType>(Self.workoutQuantityTypes.map { $0 as HKObjectType })
+        types.insert(HKObjectType.workoutType())
+        if includeRoute { types.insert(HKSeriesType.workoutRoute()) }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            store.requestAuthorization(toShare: [], read: types) { success, error in
+                if let error { continuation.resume(throwing: error) }
+                else if success { continuation.resume() }
+                else { continuation.resume(throwing: CompanionError.message("The Health read request did not complete.")) }
+            }
+        }
+        try verify()
+        let descriptor = HKSampleQueryDescriptor(predicates: [.workout(HKQuery.predicateForObject(with: id))], sortDescriptors: [], limit: 2)
+        let matches = try await descriptor.result(for: store)
+        try verify()
+        guard matches.count == 1, let workout = matches.first, workout.uuid == id,
+              let summary = Self.record(for: workout), let sport = summary.sport else {
+            throw CompanionError.message("This workout is not readable in Apple Health on this iPhone. Check the workout and Health permissions.")
+        }
+        let associated = HKQuery.predicateForObjects(from: workout)
+        let window = HKQuery.predicateForSamples(withStart: workout.startDate, end: workout.endDate, options: [.strictStartDate, .strictEndDate])
+        let source = HKQuery.predicateForObjects(from: workout.sourceRevision.source)
+        let sourceIsolated = try await Self.isolatedWorkout(workout, store: store, identity: source)
+        try verify()
+        var deviceIdentity: NSPredicate?
+        if let identifier = workout.device?.localIdentifier, !identifier.isEmpty {
+            let device = HKDevice(name: nil, manufacturer: nil, model: nil, hardwareVersion: nil, firmwareVersion: nil, softwareVersion: nil, localIdentifier: identifier, udiDeviceIdentifier: nil)
+            let identity = HKQuery.predicateForObjects(from: Set([device]))
+            if try await Self.isolatedWorkout(workout, store: store, identity: identity) { deviceIdentity = identity }
+        }
+        try verify()
+        var points: [[String: Any]] = [], sources: [String: String] = [:], warnings: [String] = []
+        func append(_ incoming: [[String: Any]]) throws {
+            guard points.count + incoming.count <= Self.rawPointLimit else {
+                throw CompanionError.message("This workout exceeds the local raw sample limit. No partial track was saved.")
+            }
+            points.append(contentsOf: incoming)
+        }
+        for spec in Self.trackSpecifications(sport: sport) {
+            try verify()
+            var series = try await rawSeries(spec: spec, predicate: associated, workout: workout, verify: verify)
+            var provenance = "associated"
+            if !series.ambiguous, series.points.isEmpty, sourceIsolated, !spec.cumulative {
+                series = try await rawSeries(spec: spec, predicate: NSCompoundPredicate(andPredicateWithSubpredicates: [window, source]), workout: workout, verify: verify)
+                provenance = "source-window"
+            }
+            if !series.ambiguous, series.points.isEmpty, !spec.cumulative, let deviceIdentity {
+                series = try await rawSeries(spec: spec, predicate: NSCompoundPredicate(andPredicateWithSubpredicates: [window, deviceIdentity]), workout: workout, verify: verify)
+                provenance = "device-window"
+            }
+            if series.ambiguous {
+                warnings.append("Multiple recording sources for \(spec.key); that metric was not combined.")
+            } else if let source = series.source, !series.points.isEmpty {
+                sources[spec.key] = "\(provenance):\(source)"
+                try append(series.points)
+            }
+        }
+        if includeRoute {
+            do {
+                let routeDescriptor = HKSampleQueryDescriptor(predicates: [.workoutRoute(associated)], sortDescriptors: [], limit: 2)
+                let routes = try await routeDescriptor.result(for: store)
+                try verify()
+                if routes.count == 1, let route = routes.first {
+                    var routePoints: [[String: Any]] = []
+                    for try await location in HKWorkoutRouteQueryDescriptor(route).results(for: store) {
+                        try Task.checkCancellation()
+                        try verify()
+                        guard location.timestamp >= workout.startDate, location.timestamp <= workout.endDate,
+                              CLLocationCoordinate2DIsValid(location.coordinate),
+                              location.horizontalAccuracy.isFinite, location.horizontalAccuracy >= 0 else { continue }
+                        guard routePoints.count + points.count < Self.rawPointLimit else {
+                            throw CompanionError.message("This workout exceeds the local raw sample limit. No partial track was saved.")
+                        }
+                        var point: [String: Any] = ["timeMs": Self.milliseconds(location.timestamp), "latitude": location.coordinate.latitude, "longitude": location.coordinate.longitude]
+                        if location.horizontalAccuracy <= 100000 { point["horizontalAccuracyM"] = location.horizontalAccuracy }
+                        if location.verticalAccuracy.isFinite, location.verticalAccuracy >= 0,
+                           location.altitude.isFinite, (-12000...30000).contains(location.altitude) {
+                            point["altitudeM"] = location.altitude
+                            if location.verticalAccuracy <= 100000 { point["verticalAccuracyM"] = location.verticalAccuracy }
+                        }
+                        if location.speed.isFinite, (0...300).contains(location.speed),
+                           location.speedAccuracy.isFinite, location.speedAccuracy >= 0 {
+                            point["gpsSpeedMps"] = location.speed
+                        }
+                        routePoints.append(point)
+                    }
+                    if !routePoints.isEmpty {
+                        try append(routePoints)
+                        sources["gps"] = "associated:\(route.sourceRevision.source.bundleIdentifier)"
+                    }
+                } else if routes.count > 1 {
+                    warnings.append("Multiple route samples were found; the route was not combined.")
+                } else { warnings.append("No readable route was found. It may not have been recorded or shared.") }
+            } catch let error as HKError where error.code == .errorAuthorizationDenied || error.code == .errorNoData {
+                warnings.append("No readable route was found. Check Apple Health route access.")
+            }
+        }
+        try verify()
+        guard !points.isEmpty else { throw CompanionError.message("No raw samples are readable for this workout. Review Health permissions or import the original recording file.") }
+        let resumes = (workout.workoutEvents ?? []).filter { $0.type == .resume || $0.type == .motionResumed }
+            .map { Self.milliseconds($0.dateInterval.start) }.sorted()
+        points.sort { ($0["timeMs"] as! Int64) < ($1["timeMs"] as! Int64) }
+        var segment = 0
+        for index in points.indices {
+            let time = points[index]["timeMs"] as! Int64
+            while segment < resumes.count && resumes[segment] <= time { segment += 1 }
+            points[index]["segment"] = segment
+        }
+        let track: [String: Any] = [
+            "version": 1, "format": "healthkit", "startMs": Self.milliseconds(workout.startDate),
+            "points": points, "laps": [], "seriesSources": sources
+        ]
+        let result: [String: Any] = ["workoutId": "healthkit-\(id.uuidString.lowercased())", "sport": sport, "track": track, "warnings": warnings]
+        guard try JSONSerialization.data(withJSONObject: result).count <= 12 * 1024 * 1024 else {
+            throw CompanionError.message("This workout is too large for local raw import. No partial track was saved.")
+        }
+        try verify()
+        return result
+    }
 }

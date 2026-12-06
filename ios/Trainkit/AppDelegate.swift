@@ -274,6 +274,25 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
                     } catch { respond(nil, error) }
                 }
             } catch { respond(nil, error) }
+        case "readWorkoutTrack":
+            do {
+                let identity = try NativeAccount.shared.requireIdentity(body["payload"])
+                guard let payload = body["payload"] as? [String: Any],
+                      let raw = payload["workoutId"] as? String, raw.hasPrefix("healthkit-"),
+                      let uuid = UUID(uuidString: String(raw.dropFirst(10))),
+                      let includeRoute = payload["includeRoute"] as? Bool else {
+                    throw CompanionError.message("Choose one synced Apple Health workout.")
+                }
+                Task {
+                    do {
+                        let track = try await health.readWorkoutTrack(id: uuid, includeRoute: includeRoute) {
+                            try NativeAccount.shared.requireCurrent(identity)
+                        }
+                        try NativeAccount.shared.requireCurrent(identity)
+                        respond(AccountTrackReply(identity: identity, payload: track), nil)
+                    } catch { respond(nil, error) }
+                }
+            } catch { respond(nil, error) }
         case "authorize": health.authorize { error in respond(true, error) }
         case "readHealth": health.read { result, error in respond(result, error) }
         case "listCalendars": calendars.list { result, error in respond(result, error) }
@@ -312,10 +331,16 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
                 // Sign-out/account switching may have occurred between token
                 // retrieval and this queued delivery to the current document.
                 resolvedResult = NativeAccount.shared.userID == session.userId && NativeAccount.shared.sessionID == session.sessionId ? session.bridgeValue : NSNull()
+            } else if let track = result as? AccountTrackReply {
+                resolvedResult = track.identity.matches(userId: NativeAccount.shared.userID, sessionId: NativeAccount.shared.sessionID) ? track.payload : NSNull()
             } else { resolvedResult = result ?? NSNull() }
             self.webView.callAsyncJavaScript("window.__trainkitResolve?.(id, result, error);", arguments: ["id": id, "result": resolvedResult, "error": error?.localizedDescription ?? NSNull()], in: nil, in: .page, completionHandler: nil)
         }
     }
+}
+private struct AccountTrackReply {
+    let identity: NativeAccountIdentity
+    let payload: [String: Any]
 }
 enum CompanionError: LocalizedError {
     case message(String)

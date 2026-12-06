@@ -5,6 +5,18 @@ import type { AppState, Workout } from "../types";
 export interface TrackPoint {
   timeMs: number;
   segment: number;
+  /** HealthKit quantity intervals preserve their start and end. */
+  sampleEndMs?: number;
+  distanceDeltaM?: number;
+  stepCount?: number;
+  energyDeltaKcal?: number;
+  strideLengthM?: number;
+  groundContactTimeMs?: number;
+  verticalOscillationCm?: number;
+  swimStrokeCount?: number;
+  horizontalAccuracyM?: number;
+  verticalAccuracyM?: number;
+  gpsSpeedMps?: number;
   distanceM?: number;
   heartRate?: number;
   altitudeM?: number;
@@ -27,6 +39,8 @@ export interface WorkoutTrack {
   startMs: number;
   points: TrackPoint[];
   laps: TrackLap[];
+  /** Per-series source and association evidence for native samples. */
+  seriesSources?: Record<string, string>;
 }
 export const MAX_TRACK_POINTS = 60_000;
 // Temporary bound while tracks are part of the existing backup/state format.
@@ -41,17 +55,26 @@ export const pointRanges = {
   distanceM: [0, 10_000_000], heartRate: [0, 1000], altitudeM: [-12000, 30000],
   latitude: [-90, 90], longitude: [-180, 180], speedMps: [0, 300],
   watts: [0, 10000], cadence: [0, 1000], runCadence: [0, 1000],
+  distanceDeltaM: [0, 10_000_000], stepCount: [0, 1_000_000],
+  energyDeltaKcal: [0, 100000], strideLengthM: [0, 10],
+  groundContactTimeMs: [0, 2000], verticalOscillationCm: [0, 100],
+  swimStrokeCount: [0, 1_000_000], horizontalAccuracyM: [0, 100000],
+  verticalAccuracyM: [0, 100000], gpsSpeedMps: [0, 300],
 } as const;
 export function validWorkoutTrack(value: unknown): value is WorkoutTrack {
   if (!obj(value) || value.version !== 1 || !["tcx", "fit", "healthkit"].includes(String(value.format)) ||
       !stamp(value.startMs) || !Array.isArray(value.points) || !value.points.length ||
       value.points.length > MAX_TRACK_POINTS || !Array.isArray(value.laps) || value.laps.length > 2000) return false;
+  if (value.seriesSources !== undefined && (!obj(value.seriesSources) ||
+      Object.entries(value.seriesSources).some(([k,v]) => (!Object.hasOwn(pointRanges,k) && k !== "gps") ||
+        typeof v !== "string" || !v.length || v.length > 200))) return false;
   const start = value.startMs;
   let last = start, segment = -1;
   for (const p of value.points) {
     if (!obj(p) || !stamp(p.timeMs) || p.timeMs < last || p.timeMs > start + MAX_TRACK_DURATION_MS ||
         !n(p.segment, 0, MAX_TRACK_POINTS) || !Number.isInteger(p.segment) || p.segment < segment ||
-        Object.keys(p).some(k => k !== "timeMs" && k !== "segment" && !Object.hasOwn(pointRanges, k)) ||
+        (p.sampleEndMs !== undefined && (!stamp(p.sampleEndMs) || p.sampleEndMs < p.timeMs || p.sampleEndMs > start + MAX_TRACK_DURATION_MS)) ||
+        Object.keys(p).some(k => k !== "timeMs" && k !== "segment" && k !== "sampleEndMs" && !Object.hasOwn(pointRanges, k)) ||
         (p.latitude === undefined) !== (p.longitude === undefined) ||
         !Object.entries(pointRanges).every(([key, [lo, hi]]) => optional(p[key], lo, hi))) return false;
     last = p.timeMs; segment = p.segment;
@@ -70,10 +93,12 @@ export const trackCoverage = (track: WorkoutTrack) => ({
   heartRate: track.points.filter(p => p.heartRate !== undefined).length,
   gps: track.points.filter(p => p.latitude !== undefined && p.longitude !== undefined).length,
   elevation: track.points.filter(p => p.altitudeM !== undefined).length,
-  distance: track.points.filter(p => p.distanceM !== undefined).length,
+  distance: track.points.filter(p => p.distanceM !== undefined || p.distanceDeltaM !== undefined).length,
   power: track.points.filter(p => p.watts !== undefined).length,
   cadence: track.points.filter(p => p.cadence !== undefined || p.runCadence !== undefined).length,
-  speed: track.points.filter(p => p.speedMps !== undefined).length,
+  speed: track.points.filter(p => p.speedMps !== undefined || p.gpsSpeedMps !== undefined).length,
+  steps: track.points.filter(p => p.stepCount !== undefined).length,
+  runningForm: track.points.filter(p => p.strideLengthM !== undefined || p.groundContactTimeMs !== undefined || p.verticalOscillationCm !== undefined).length,
 });
 /** Broad candidate filter for explicit review, never an automatic merge.
  * Compare clocks when present; otherwise require the recorded calendar day. */
@@ -92,8 +117,7 @@ export function checkTrackBudget(workouts: Workout[]): boolean {
   let bytes = 0;
   for (const workout of workouts) {
     if (!workout.track) continue;
-    // Tracks contain numbers and ASCII keys, so character count equals UTF-8 bytes.
-    bytes += JSON.stringify(workout.track).length;
+    bytes += new TextEncoder().encode(JSON.stringify(workout.track)).length;
     if (bytes > TRACK_BUDGET_BYTES) return false;
   }
   return true;
@@ -118,6 +142,33 @@ export function applyTrackImport(state: AppState, incoming: Workout, targetId?: 
   } else {
     workouts = [...state.workouts, incoming];
   }
+  if (!checkTrackBudget(workouts)) throw new Error("The local workout track budget is full. Export a backup and remove an older track before importing more.");
+  return { ...state, workouts };
+}
+
+const nativeWorkoutId = /^healthkit-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+export const canReadNativeTrack = (workout: Workout) =>
+  workout.source === "apple-health" && nativeWorkoutId.test(workout.id) &&
+  !!workout.startDate && Number.isFinite(Date.parse(workout.startDate));
+export interface NativeTrackResult {
+  workoutId: string;
+  sport: Workout["sport"];
+  track: WorkoutTrack;
+  warnings: string[];
+}
+export function validateNativeTrackResult(workout: Workout, result: unknown): result is NativeTrackResult {
+  return canReadNativeTrack(workout) && obj(result) && typeof result.workoutId === "string" &&
+    result.workoutId.toLowerCase() === workout.id.toLowerCase() && result.sport === workout.sport &&
+    validWorkoutTrack(result.track) && result.track.format === "healthkit" &&
+    Math.abs(result.track.startMs - Date.parse(workout.startDate!)) <= 1500 &&
+    Array.isArray(result.warnings) && result.warnings.length <= 30 &&
+    result.warnings.every(w => typeof w === "string" && w.length <= 300);
+}
+export function attachNativeTrack(state: AppState, workoutId: string, result: unknown): AppState {
+  const workout = state.workouts.find(w => w.id === workoutId);
+  if (!workout || !validateNativeTrackResult(workout, result))
+    throw new Error("The raw HealthKit data no longer matches this workout. Nothing was changed.");
+  const workouts = state.workouts.map(w => w.id === workoutId ? { ...w, track: result.track } : w);
   if (!checkTrackBudget(workouts)) throw new Error("The local workout track budget is full. Export a backup and remove an older track before importing more.");
   return { ...state, workouts };
 }

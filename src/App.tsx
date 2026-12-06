@@ -1,4 +1,5 @@
 import WorkoutFileImport from "./features/connections/WorkoutFileImport";
+import NativeWorkoutTrackImport from "./features/connections/NativeWorkoutTrackImport";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import {
@@ -1549,6 +1550,9 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
           subtitle="Update the activity details or add a label to compare similar workouts."
           onClose={() => setDialog(null)}
         >
+          <NativeWorkoutTrackImport key={dialog.workout.id} state={state} workout={dialog.workout} disabled={!!demo} onChange={next => {
+            update(() => next); setDialog(null); setNotice("Original HealthKit workout samples saved locally.");
+          }} />
           {dialog.workout.track && <div className="info-strip">
             <p>{dialog.workout.track.points.length.toLocaleString()} raw samples are saved with this activity.</p>
             <button className="text-button danger" onClick={() => {

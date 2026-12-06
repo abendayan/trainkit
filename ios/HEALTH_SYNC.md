@@ -34,8 +34,7 @@ measurement Records are matched only to the same source name and a fully
 contained workout time window; duplicate samples are ignored, discrete values
 are weighted by sample duration, and explicit workout statistics take priority.
 Reimporting an existing workout enriches its measurements and preserves notes,
-intent, RPE and benchmark labels. Original sample series and GPS routes are not
-retained. The analysis displays every supported metric with coverage, totals or
+intent, RPE and benchmark labels. Original sample series and GPS routes are not retained by that XML/ZIP import or the automatic aggregate cloud feed. In the native app, edit an individual synced workout and choose **Read original Apple Health samples** to review and locally save associated quantity series, including condensed samples expanded to individual time intervals. Optionally select its exact GPS route. Standalone discrete readings require an isolated source/device window; ambiguous multi-source series and multiple routes are withheld. Native raw tracks are not uploaded by the background Health sync. The initial raw-track storage and point limits apply; oversized tracks are rejected rather than silently shortened. The analysis displays every supported metric with coverage, totals or
 duration-weighted workout averages, and ranges. Duplicate exclusions apply.
 
 Older connections keep their existing read/upload scope until the explicit

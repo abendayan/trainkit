@@ -26,6 +26,7 @@ export function nativeCall<T>(
   action:
     | "authorize"
     | "readHealth"
+    | "readWorkoutTrack"
     | "shareBackup"
     | "listCalendars"
     | "readBusyCalendar"
