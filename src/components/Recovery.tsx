@@ -1,3 +1,4 @@
+import RecoveryContextPanel from "./RecoveryContextPanel";
 import { useState } from "react";
 import { ArrowRight, CalendarDays, Plus } from "lucide-react";
 import type { AppState } from "../types";
@@ -6,7 +7,6 @@ import {
   compareRecovery,
   recoverySeries,
   recoverySources,
-  trainingLoad,
 } from "../lib/recovery";
 import type { RecoveryMetricKey, RecoveryPoint } from "../lib/recovery";
 import { SourceLink } from "./Primitives";
@@ -174,6 +174,7 @@ export default function Recovery({
   onViewPlan,
   onViewData,
   onLogActivity,
+  onViewProgress,
 }: {
   state: AppState;
   today: string;
@@ -182,48 +183,12 @@ export default function Recovery({
   onViewPlan: () => void;
   onViewData: () => void;
   onLogActivity: () => void;
+  onViewProgress?: () => void;
 }) {
   const [days, setDays] = useState(28);
-  const [workoutSource, setWorkoutSource] = useState("all");
-  const workoutSources = [
-    ...new Set(state.workouts.map((w) => w.sourceName)),
-  ].sort();
-  const recent = trainingLoad(
-    state.workouts,
-    addDays(today, -6),
-    today,
-    workoutSource,
-  );
-  const previous = trainingLoad(
-    state.workouts,
-    addDays(today, -13),
-    addDays(today, -7),
-    workoutSource,
-  );
   const distinctCheckins = [
     ...new Map(state.checkIns.map((c) => [c.date, c])).values(),
   ];
-  const subjectiveFields = [
-    ["fatigue", "Fatigue"],
-    ["stress", "Stress"],
-    ["soreness", "Soreness"],
-    ["sleepQuality", "Sleep quality"],
-    ["mood", "Mood"],
-    ["motivation", "Motivation"],
-  ] as const;
-  const subjectiveMean = (
-    key: (typeof subjectiveFields)[number][0],
-    start: string,
-    end: string,
-  ) => {
-    const values = distinctCheckins
-      .filter((c) => c.date >= start && c.date <= end)
-      .map((c) => c[key])
-      .filter((v): v is number => v !== undefined);
-    return values.length
-      ? `${fmt(values.reduce((sum, v) => sum + v, 0) / values.length)} / 5 · ${values.length} ${values.length === 1 ? "day" : "days"}`
-      : "No entries";
-  };
   const checkins = [...distinctCheckins]
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, 14);
@@ -302,108 +267,7 @@ export default function Recovery({
       </p>
       </details>
       </>}
-      <section className="panel recovery-training">
-        <div className="recovery-section-heading">
-          <div>
-            <p className="eyebrow">TRAINING CONTEXT</p>
-            <h2>Last 7 days</h2>
-            <p>
-              Compared with the previous 7 days, through {dateLabel(today)}.
-            </p>
-          </div>
-          <label className="recovery-range">
-            Source{" "}
-            <select
-              value={workoutSource}
-              onChange={(e) => setWorkoutSource(e.target.value)}
-            >
-              <option value="all">All sources</option>
-              {workoutSources.map((source) => (
-                <option key={source} value={source}>
-                  {source}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <div className="recovery-training-grid">
-          {[
-            [
-              "Training time",
-              `${fmt(recent.minutes)} min`,
-              `${fmt(previous.minutes)} min before`,
-            ],
-            [
-              "Training load (effort × minutes)",
-              recent.ratedCount ? `${fmt(recent.load)} AU` : "Not available",
-              previous.ratedCount
-                ? `${fmt(previous.load)} AU before`
-                : "Not available before",
-            ],
-            [
-              "Activities with an effort rating",
-              `${recent.ratedCount} of ${recent.totalCount} activities`,
-              `${previous.ratedCount} of ${previous.totalCount} before`,
-            ],
-          ].map(([label, value, detail]) => (
-            <div key={label}>
-              <span>{label}</span>
-              <strong>{value}</strong>
-              <small>{detail}</small>
-            </div>
-          ))}
-        </div>
-        <p className="recovery-method">
-          Training load adds up duration × perceived effort (RPE, 0–10) for activities with an effort rating. The result is shown in arbitrary units (AU). Activities without a rating are left out. Different sources may include the same activity, and a day with no record may have missing data.
-        </p>
-        <button className="button secondary" onClick={onLogActivity}>
-          Log activity <ArrowRight size={16} />
-        </button>
-      </section>
-      {!!distinctCheckins.length && <>
-      <section className="panel recovery-subjective">
-        <div className="recovery-section-heading">
-          <div>
-            <p className="eyebrow">HOW YOU FEEL</p>
-            <h2>Check-in trends</h2>
-            <p>
-              Mean of recorded days only, on a 1–5 scale. Missing days are
-              excluded.
-            </p>
-          </div>
-        </div>
-        <div className="recovery-table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Observation</th>
-                <th scope="col">Last 7 days</th>
-                <th scope="col">Prior 7 days</th>
-              </tr>
-            </thead>
-            <tbody>
-              {subjectiveFields.map(([key, label]) => (
-                <tr key={key}>
-                  <th scope="row">{label}</th>
-                  <td>{subjectiveMean(key, addDays(today, -6), today)}</td>
-                  <td>
-                    {subjectiveMean(
-                      key,
-                      addDays(today, -13),
-                      addDays(today, -7),
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="recovery-method">
-          Fatigue, stress and soreness: 1 very little, 5 very much. Sleep
-          quality, mood and motivation: 1 poor or low, 5 good or high.
-        </p>
-      </section>
-      </>}
+      <RecoveryContextPanel state={state} today={today} onViewProgress={onViewProgress??onLogActivity} onCheckIn={()=>onCheckIn(today)}/>
       <section className="recovery-history">
         <div className="recovery-section-heading">
           <div>

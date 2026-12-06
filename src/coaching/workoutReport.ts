@@ -1,3 +1,4 @@
+import {buildTrainingLoadContext} from "./trainingContext";
 import type { AppState, ScheduledSession, Workout } from "../types";
 import type { WorkoutPrescription } from "./prescriptions";
 import { validatePrescription } from "./prescriptions";
@@ -506,27 +507,22 @@ function recordedMetrics(w:Workout,f:WorkoutFeedback|undefined):ReportRow[]{
 /** Earlier recorded days only; no same-day recovery or later activity is
  * assumed to have happened before the selected workout. */
 function recentContext(state:AppState,w:Workout):ReportSection{
-  const cutoff=Date.parse(w.date+"T00:00:00Z");
-  const from=new Date(cutoff-7*86400000).toISOString().slice(0,10);
-  const excluded=new Set(state.insights?.excludedWorkoutIds??[]),seen=new Set<string>();
-  const prior=state.workouts.filter(x=>{
-    if(seen.has(x.id)||excluded.has(x.id)||x.date<from||x.date>=w.date)return false;
-    seen.add(x.id);return true;
-  });
-  const rated=prior.filter(x=>x.rpe!==undefined);
+  const context=buildTrainingLoadContext(state,w.date),prior=context.recent,from=prior.start;
   const rows:ReportRow[]=[
-    {label:"Recorded activity in preceding 7 calendar days",value:prior.length+" activities · "+reportClock(prior.reduce((s,x)=>s+x.durationMin*60,0)),note:from+" to the day before this workout; excludes ignored activities"},
-    {label:"Rated session load",value:rated.length?rated.reduce((s,x)=>s+x.durationMin*x.rpe!,0).toFixed(0)+" AU":"Not recorded",note:rated.length+" of "+prior.length+" activities rated"},
+    {label:"Recorded activity in preceding 7 calendar days",value:prior.sessions+" activities · "+reportClock(prior.minutes*60),note:from+" to the day before this workout; "+prior.recordedDays+"/7 days with records"},
+    {label:"Rated session load",value:prior.load===undefined?"Not recorded":prior.load.toFixed(0)+" AU",note:prior.ratedCount+" of "+prior.sessions+" activities rated; "+(prior.minutes?Math.round(prior.ratedMinutes/prior.minutes*100):0)+"% recorded minutes rated"},
   ];
-  for(const sport of ["run","bike","swim"] as const){
-    const entries=prior.filter(x=>x.sport===sport);
-    if(!entries.length)continue;
-    const withDistance=entries.filter(x=>x.distanceKm!==undefined);
-    rows.push({label:names[sport],value:entries.length+" activities · "+reportClock(entries.reduce((s,x)=>s+x.durationMin*60,0)),note:withDistance.length?distance(withDistance.reduce((s,x)=>s+x.distanceKm!*1000,0),sport)+" ("+withDistance.length+"/"+entries.length+" distances recorded)":"Distance not recorded"});
+  for(const s of prior.sports){
+    if(!s.sessions)continue;
+    rows.push({label:names[s.sport],value:s.sessions+" activities · "+reportClock(s.minutes*60),note:s.distanceKm!==undefined?distance(s.distanceKm*1000,s.sport)+" ("+s.distanceCount+"/"+s.sessions+" distances recorded)":"Distance not recorded"});
   }
+  if(prior.strengthBlocks)rows.push({label:"Strength marked completed",value:prior.strengthBlocks+" blocks",note:prior.strengthBookedMinutes+" booked minutes; separate from actual endurance load"});
+  if(context.earlierWeeklyMedianMinutes!==undefined)rows.push({label:"Earlier weekly median recorded time",value:reportClock(context.earlierWeeklyMedianMinutes*60),note:"Four disjoint weeks before the recent seven-day window"});
   const earlierCheck=state.checkIns.filter(x=>x.date>=from&&x.date<w.date).sort((a,b)=>b.date.localeCompare(a.date))[0];
   if(earlierCheck)rows.push({label:"Most recent earlier check-in",value:earlierCheck.date,note:"Fatigue "+earlierCheck.fatigue+"/5 · soreness "+earlierCheck.soreness+"/5 · stress "+earlierCheck.stress+"/5"+(earlierCheck.sleepHours===undefined?"":" · reported sleep "+earlierCheck.sleepHours+" h")});
-  return {id:"recent-context",title:"Recent recorded training context",rows,facts:[fact("recent-limit","limitation","This is recorded history, not a complete activity count or a recovery/readiness decision. Overlapping recordings not explicitly excluded may duplicate volume; missing days do not establish rest. Same-day and later data are not used here.")]};
+  const facts=[fact("recent-limit","limitation","This is recorded history, not a complete activity count or a recovery/readiness decision. Missing days do not establish rest. Same-day and later data are not used here.")];
+  if(prior.duplicateReview)facts.push(fact("recent-duplicates","limitation","Possible duplicate recordings may inflate earlier volume and load; review the activity log.","review"));
+  return {id:"recent-context",title:"Recent recorded training context",rows,facts};
 }
 
 /** One deterministic report. It is computed from current inputs, never persisted

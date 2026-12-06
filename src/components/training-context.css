@@ -1,0 +1,19 @@
+.training-context{display:grid;gap:14px;min-width:0}
+.context-section{display:grid;gap:12px;min-width:0;overflow-wrap:anywhere}
+.context-section h2,.context-section h3,.context-section p{margin:0}
+.context-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.context-grid>div{border:1px solid var(--line,#deded8);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:5px;min-width:0}
+.context-grid span,.context-grid small{font-size:.8rem;line-height:1.4}
+.context-grid strong{font-size:1.15rem;font-variant-numeric:tabular-nums}
+.context-load-chart{margin:0;border:1px solid var(--line,#deded8);border-radius:10px;padding:10px}
+.context-load-chart figcaption{font-size:.85rem;font-weight:650}
+.context-load-chart svg{width:100%;display:block;max-height:180px}
+.context-table-scroll{overflow-x:auto;max-width:100%;border:1px solid var(--line,#deded8);border-radius:8px}
+.context-table-scroll table{width:100%;border-collapse:collapse;text-align:left;font-size:.83rem}
+.context-table-scroll th,.context-table-scroll td{min-width:86px;padding:10px;border-bottom:1px solid var(--line,#deded8);vertical-align:top}
+.context-table-scroll small{display:block;font-size:.75rem;font-weight:400;line-height:1.4;margin:4px 0}
+.context-review ul{padding:0;list-style:none;display:grid;gap:8px;margin:10px 0}
+.context-review li{border-inline-start:3px solid #b87938;padding-inline-start:10px;font-size:.87rem;line-height:1.45}
+.context-review small{display:block;opacity:.75;font-size:.72rem;text-transform:uppercase;letter-spacing:.02em}
+.context-section details>summary{cursor:pointer;font-weight:650;min-height:44px;padding:12px 0}
+@media(max-width:430px){.context-grid>div{padding:8px}.context-section .button{justify-content:center}}

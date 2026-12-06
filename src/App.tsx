@@ -1197,7 +1197,8 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
               ) : null}
               {page === "recovery" ? (
                 <Recovery
-                  state={analysisState}
+                  state={state}
+                  onViewProgress={()=>navigate("progress")}
                   today={today}
                   onCheckIn={(date) => setDialog({ kind: "checkin", date })}
                   onDeleteCheckIn={(date) => {
