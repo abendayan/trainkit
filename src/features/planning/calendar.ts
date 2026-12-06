@@ -1,3 +1,4 @@
+import {fuelPlanCalendarText} from "../../coaching/fueling";
 import {setupText,strengthBookingTitle} from "../../coaching/strengthTraining";
 import type { ScheduledSession } from "../../types";
 import { civilDay } from "../../lib/planner";
@@ -72,8 +73,9 @@ export function exportCalendar(
         `DTSTART;VALUE=DATE:${compact(s.date)}`,
         `DTEND;VALUE=DATE:${compact(addCivilDays(s.date, 1))}`,
       );
-    const fuel = (options.fuel ?? [])
-      .filter((f) => f.kind === "plan" && f.sessionId === s.id)
+    const linkedFuel=(options.fuel??[]).filter(f=>f.kind==="plan"&&f.sessionId===s.id);
+    const structured=linkedFuel.find(f=>!!f.detail);
+    const fuel = structured?fuelPlanCalendarText(structured,s):linkedFuel
       .map(
         (f) =>
           `Personal fueling plan: ${f.foods}${f.carbsG === undefined ? "" : `; carbohydrate ${f.carbsG} g`}${f.fluidMl === undefined ? "" : `; fluid ${f.fluidMl} ml`}${f.notes ? `; ${f.notes}` : ""}`,

@@ -912,6 +912,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                   ) : null}
                   {planWorkspace === "athlete" ? (
                     <AthleteHub
+                      key={toolkitSection+":"+(toolkitSessionId??"")}
                       initialTab={toolkitSection}
                       onBeforeNavigate={confirmLeavePage}
                       onTabChange={tab => { setToolkitSection(tab); setToolkitSessionId(undefined); }}
@@ -1631,7 +1632,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
       ) : null}
       {dialog?.kind==="report" ? (
         <Modal key={"report:"+dialog.workoutId} title="Workout report" subtitle="Recorded evidence, athlete feedback and current plan context." wide onClose={()=>setDialog(null)}>
-          {reportWorkout?<><WorkoutCloudPanel state={state} workout={reportWorkout} disabled={!!demo} onManage={()=>{setDialog(null);navigate("data");}} onDeleteLocal={id=>update(st=>({...st,workouts:st.workouts.map(w=>w.id===id?{...w,cloudTrack:undefined,...(isCloudBacked(w)?{track:undefined,nativeDetailsDisabled:true}:{})}:w)}))}/><WorkoutReportPanel state={state} schedule={schedule} workoutId={reportWorkout.id} onSaveObservation={report=>{update(st=>recordWorkoutObservation(st,report));setNotice("Workout observation saved in Coaching journal.");}} onOpenJournal={()=>{setDialog(null);setPlanWorkspace("journal");navigate("plan");}} onEdit={()=>setDialog({kind:"edit",workout:reportWorkout})}/></>:<p>This activity is no longer available. Close this report and select another activity.</p>}
+          {reportWorkout?<><WorkoutCloudPanel state={state} workout={reportWorkout} disabled={!!demo} onManage={()=>{setDialog(null);navigate("data");}} onDeleteLocal={id=>update(st=>({...st,workouts:st.workouts.map(w=>w.id===id?{...w,cloudTrack:undefined,...(isCloudBacked(w)?{track:undefined,nativeDetailsDisabled:true}:{})}:w)}))}/><section className="panel"><h3>Fueling and hydration</h3><button className="button secondary" type="button" onClick={()=>{setDialog(null);setToolkitSessionId(reportWorkout.id);setToolkitSection("fuel");setPlanWorkspace("athlete");navigate("plan");}}>Log or review actual intake</button></section><WorkoutReportPanel state={state} schedule={schedule} workoutId={reportWorkout.id} onSaveObservation={report=>{update(st=>recordWorkoutObservation(st,report));setNotice("Workout observation saved in Coaching journal.");}} onOpenJournal={()=>{setDialog(null);setPlanWorkspace("journal");navigate("plan");}} onEdit={()=>setDialog({kind:"edit",workout:reportWorkout})}/></>:<p>This activity is no longer available. Close this report and select another activity.</p>}
         </Modal>
       ):null}
       {dialog?.kind === "edit" ? (

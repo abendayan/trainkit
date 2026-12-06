@@ -58,3 +58,5 @@ Deterministic coaching recommendations are generated locally from saved data, wi
 Custom strength routines, actual set measurements, perceived reserve, progression evidence and session notes are local training state included in backups/transfer. They are not uploaded by the Apple Health recording synchronization. Exported strength calendar events include booked prescriptions, not actual set logs or session feedback.
 
 Concurrent-training analysis is computed locally from current training state. Optional strength body focus and whole-session RPE are saved with routine snapshots or actual logs in local state and backups. These are not part of HealthKit uploads.
+
+Structured fueling plans, food/drink serving amounts, timing, actual coverage confirmations and tolerance ratings are local training state and backups. Calendar export includes only planned preparation, not actual fueling or feedback. No nutrition database, medical calculation or remote coaching service receives these records.

@@ -1,0 +1,17 @@
+.fueling-workspace,.fuel-section,.fuel-item{display:grid;gap:12px;min-width:0;overflow-wrap:anywhere}
+.fueling-workspace header{display:grid;gap:5px}
+.fueling-workspace h1,.fueling-workspace h3,.fueling-workspace h4,.fueling-workspace p{margin:0}
+.fueling-workspace p{line-height:1.5}
+.fuel-section,.fuel-item{padding:12px;border:1px solid var(--line,#deded8);border-radius:12px}
+.fuel-fields,.fuel-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.fuel-fields label,.fuel-fields input,.fuel-fields select{min-width:0;width:100%}
+.fuel-totals>div{display:flex;flex-direction:column;gap:5px;min-width:0;padding:10px;border:1px solid var(--line,#deded8);border-radius:9px}
+.fuel-totals strong{font-size:1.1rem;font-variant-numeric:tabular-nums}
+.fuel-totals small{font-size:.76rem;line-height:1.4}
+.fuel-row{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+.fuel-reference{border-inline-start:3px solid #548b77;padding-inline-start:10px}
+.fueling-workspace table{width:100%;border-collapse:collapse;text-align:left;font-size:.84rem}
+.fueling-workspace td,.fueling-workspace th{padding:8px;vertical-align:top;border-bottom:1px solid var(--line,#deded8)}
+.fueling-workspace table small{display:block;font-size:.75rem;font-weight:400;margin-top:5px}
+.fueling-workspace summary{cursor:pointer;font-weight:650;min-height:40px;padding:10px 0}
+.fueling-workspace .button-row{flex-wrap:wrap}

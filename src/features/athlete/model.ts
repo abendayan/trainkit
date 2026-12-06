@@ -1,3 +1,5 @@
+import {validFuelDetail,validFuelDetailUniqueness} from "../../coaching/fueling";
+import type {FuelDetail} from "../../coaching/fueling";
 import { validateStrengthRoutine,validateStrengthRoutines,validateStrengthLog,validateStrengthProgression } from "../../coaching/strengthTraining";
 import type {StrengthRoutine,StrengthSessionLog,StrengthProgressionRecord} from "../../coaching/strengthTraining";
 import type { AppState, Sport, Workout } from "../../types";
@@ -40,6 +42,8 @@ export interface StrengthBooking {
   progression?: StrengthProgressionRecord[];
 }
 export interface FuelEntry {
+  /** Optional structured record; legacy unscoped notes remain unchanged. */
+  detail?: FuelDetail;
   id: string;
   date: string;
   sessionId?: string;
@@ -162,8 +166,10 @@ export function validateAthlete(v: unknown): v is AthleteState {
         optional(f.carbsG, (x) => number(x, 3000)) &&
         optional(f.fluidMl, (x) => number(x, 30000)) &&
         optional(f.durationMin, (x) => number(x, 10080, 1)) &&
-        optional(f.tolerance, (x) => number(x, 5, 1) && Number.isInteger(x)),
+        optional(f.tolerance, (x) => number(x, 5, 1) && Number.isInteger(x)) &&
+        (f.detail===undefined||validFuelDetail(f)),
     ) &&
+    validFuelDetailUniqueness(v.fuel) &&
     array(
       v.context,
       (c) =>

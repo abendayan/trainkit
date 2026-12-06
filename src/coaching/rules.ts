@@ -1,3 +1,4 @@
+import {fuelReview} from "./fueling";
 import {buildConcurrentContext} from "./concurrentTraining";
 import type {AppState,ScheduledSession,Workout} from "../types";
 import type {JournalEvidence,JournalTopic,RuleDecisionReference} from "./journal";
@@ -151,14 +152,16 @@ export function evaluateCoachingRules(state:AppState,schedule:ScheduledSession[]
         recommendation:conflict?"Resolve the disagreement between the actual workout and its accepted plan link before using it to adapt training.":"Review why the workout ended early before deciding whether later training needs an adjustment. Do not automatically make up the missed work.",
         limitations:"Reported execution does not establish why the workout was changed or whether its physiological goal was achieved.",workoutId:w.id,sessionId:session?.id,reviewOn:add(today,1),evidence:items});
     }
-    if(fueling<P.maxWorkoutRules&&f&&(f.energy==="dipped"||f.energy==="low-throughout"||f.gut==="mild-issues"||f.gut==="significant-issues")){
+    const nutrition=fuelReview(state,w);
+    if(fueling<P.maxWorkoutRules&&nutrition.concern){
       fueling++;
       const items:JournalEvidence[]=[];
-      if(f.energy)items.push(evidence("athlete","Reported energy",f.energy.replace(/-/g," "),workRef(w)));
-      if(f.gut)items.push(evidence("athlete","Reported fueling tolerance",f.gut.replace(/-/g," "),workRef(w)));
-      const actual=(state.athlete?.fuel??[]).filter(x=>x.kind==="actual"&&x.workoutId===w.id);
-      const known=actual.filter(x=>x.carbsG!==undefined),sum=known.reduce((n,x)=>n+x.carbsG!,0);
-      items.push(evidence(actual.length?"recorded":"limitation","Linked actual fueling",actual.length?known.length+" of "+actual.length+" entries have carbohydrate values"+(known.length?"; "+Math.round(sum)+" g recorded":"")+".":"No actual fueling entry linked; intake unknown.",workRef(w)));
+      if(f?.energy)items.push(evidence("athlete","Reported energy",f.energy.replace(/-/g," "),workRef(w)));
+      if(f?.gut)items.push(evidence("athlete","Reported fueling tolerance",f.gut.replace(/-/g," "),workRef(w)));
+      if(nutrition.validActual&&nutrition.actual?.tolerance!==undefined)items.push(evidence("athlete","Recorded intake tolerance",nutrition.actual.tolerance+"/5",workRef(w)));
+      if(nutrition.totals){
+        for(const [k,label,unit] of [["carbsG","During-workout carbohydrate","g"],["fluidMl","During-workout fluid","ml"]] as const){const t=nutrition.totals[k];items.push(evidence("derived",label,t.known===undefined?"Unknown":t.known+" "+unit+(t.complete?" reported complete":" partial known subtotal")+(t.perHour===undefined?"":"; "+t.perHour+" "+unit+"/h"),workRef(w),1));}
+      }else items.push(evidence("limitation","Linked actual fueling",nutrition.legacy.length?"Older unscoped intake notes exist; during-workout intake unknown.":"No valid structured actual fueling entry linked; intake unknown.",workRef(w)));
       push({ruleId:"fueling",subject:w.id,title:"Review workout fueling and tolerance",recommendation:"Review the actual intake and reported energy or stomach tolerance before repeating similar work. Record missing intake if known and consider practical adjustments to your fueling plan.",limitations:"The report does not establish underfueling, dehydration, a medical cause or a required carbohydrate/fluid dose.",workoutId:w.id,reviewOn:add(today,1),evidence:items});
     }
     if(sensors>=P.maxWorkoutRules)continue;

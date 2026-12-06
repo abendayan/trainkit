@@ -1,3 +1,4 @@
+import {fuelReview,fuelTotals,itemDescription} from "./fueling";
 import {strengthRecordedSummary} from "./strengthTraining";
 import {buildTrainingLoadContext} from "./trainingContext";
 import type { AppState, ScheduledSession, Workout } from "../types";
@@ -270,25 +271,58 @@ function contextSection(w:Workout,f:WorkoutFeedback|undefined,state:AppState):Re
   return {id:"feedback",title:"Effort and context",facts,rows};
 }
 function fuelSection(state:AppState,w:Workout,p:PlanContext):ReportSection{
-  const actual=(state.athlete?.fuel??[]).filter(f=>f.kind==="actual"&&f.workoutId===w.id);
-  const planned=p.session?(state.athlete?.fuel??[]).filter(f=>f.kind==="plan"&&f.sessionId===p.session!.id):[];
+  const f=feedbackOf(w);
+  const contradictory=f?.execution==="unplanned"||f?.execution==="stopped-early"||f?.execution==="modified";
+  const matched=p.session&&p.outcome==="full"&&!p.stale&&!p.differentSport&&!contradictory?p.session:undefined;
+  const review=fuelReview(state,w,matched);
+  const actual=(state.athlete?.fuel??[]).filter(f=>!f.detail&&f.kind==="actual"&&f.workoutId===w.id);
+  const planned=p.session?(state.athlete?.fuel??[]).filter(f=>!f.detail&&f.kind==="plan"&&f.sessionId===p.session!.id):[];
   const facts:ReportFact[]=[],rows:ReportRow[]=[];
-  if(!actual.length)facts.push(fact("fuel-unknown","limitation","No actual fueling entry is linked to this workout. Intake is unknown, not zero."));
+  if(review.actual){
+    if(!review.validActual||!review.totals)facts.push(fact("fuel-stale","limitation","Workout date or sport changed; the structured intake needs review."));
+    else{
+      for(const [key,label,unit] of [["carbsG","Carbohydrate","g"],["fluidMl","Fluid","ml"],["sodiumMg","Sodium","mg"]] as const){
+        const total=review.totals[key];rows.push({label:label+" during exercise",value:total.known===undefined?"Unknown":total.known+" "+unit,note:total.complete?"Reported complete intake":"Partial known subtotal; completeness not confirmed"});
+        if(total.perHour!==undefined)rows.push({label:label+" per recorded hour",value:total.perHour+" "+unit+"/h",note:"Complete reported during-workout total / recorded workout duration; not a dose recommendation"});
+      }
+      rows.push(...review.actual.detail!.items.slice(0,20).map((i,n)=>({label:"Actual item "+(n+1),value:itemDescription(i)})));
+      if(review.actual.detail!.items.length>20)facts.push(fact("fuel-limit","limitation","Showing the first 20 items; totals include all linked items."));
+      if(review.actual.tolerance!==undefined)rows.push({label:"Reported gut tolerance",value:review.actual.tolerance+"/5"});
+      if(review.actual.durationMin!==w.durationMin)facts.push(fact("fuel-duration","limitation","Workout duration changed; rates use the current recorded duration only where timing still fits."));
+    }
+    if(actual.length)facts.push(fact("fuel-legacy","limitation",actual.length+" older unscoped actual entries retained separately; not added to structured totals."));
+    if(review.actual.notes)rows.push({label:"Intake notes",value:review.actual.notes});
+  }else if(!actual.length)facts.push(fact("fuel-unknown","limitation","No actual fueling entry is linked to this workout. Intake is unknown, not zero."));
   else{
     for(const [key,label,unit] of [["carbsG","Carbohydrate","g"],["fluidMl","Fluid","ml"]] as const){
       const knownEntries=actual.filter(x=>x[key]!==undefined),sum=knownEntries.reduce((n,x)=>n+x[key]!,0);
       rows.push({label,value:knownEntries.length?sum.toFixed(0)+" "+unit:"Not recorded",note:knownEntries.length+" of "+actual.length+" actual entries supplied a value"+(knownEntries.length<actual.length?"; partial total":"")});
-      if(knownEntries.length===actual.length&&w.durationMin>0)rows.push({label:label+" per recorded hour",value:(sum/(w.durationMin/60)).toFixed(0)+" "+unit+"/h",note:"Recorded total / recorded workout duration; not a prescribed target"});
+      // Older entries do not identify before/during/after intake. Keep their known totals, not a during-workout rate.
     }
+    facts.push(fact("legacy-fuel-scope","limitation","Older intake entries have no explicit phase or completeness; hourly during-workout rates are withheld."));
     rows.push(...actual.slice(0,20).map((e,i)=>({label:"Actual entry "+(i+1),value:e.foods||"Unspecified foods",note:e.notes||undefined})));
     if(actual.length>20)facts.push(fact("fuel-limit","limitation","Showing the first 20 actual entries; totals include all linked entries."));
   }
-  if(planned.length){
+  if(review.plan){
+    facts.push(fact("fuel-plan","plan","Structured fueling preparation linked to the current accepted full-session match; it is not consumed intake."));
+    if(!review.currentPlan)facts.push(fact("fuel-plan-stale","limitation","The source workout changed. Target comparison withheld."));
+    else{
+      const d=review.plan.detail!,totals=fuelTotals(review.plan);
+      if(d.carbTargetGph!==undefined)rows.push({label:"Your saved carbohydrate target",value:d.carbTargetGph+" g/h"});
+      if(d.fluidTargetMlph!==undefined)rows.push({label:"Your saved fluid planning rate",value:d.fluidTargetMlph+" ml/h"});
+      if(totals.carbsG.known!==undefined)rows.push({label:"Planned during-workout carbohydrate",value:totals.carbsG.known+" g",note:totals.carbsG.complete?"All listed items have amounts":"Partial known subtotal"});
+      if(totals.fluidMl.known!==undefined)rows.push({label:"Planned during-workout fluid",value:totals.fluidMl.known+" ml",note:totals.fluidMl.complete?"All listed items have amounts":"Partial known subtotal"});
+      if(review.comparison)rows.push({label:"Actual versus saved carbohydrate target",value:review.comparison.actualGph+" vs "+review.comparison.targetGph+" g/h",note:"Difference "+review.comparison.difference+" g/h; descriptive, not evidence of adequate or inadequate fueling"});
+      if(review.fluidComparison)rows.push({label:"Actual versus saved fluid planning rate",value:review.fluidComparison.actualMlph+" vs "+review.fluidComparison.targetMlph+" ml/h",note:"Difference "+review.fluidComparison.difference+" ml/h; not a hydration-status measurement"});
+    }
+    if(planned.length)facts.push(fact("fuel-legacy-plan","limitation","Older plan notes are retained separately, not added to the structured plan."));
+  }else if(planned.length){
     facts.push(fact("fuel-plan","plan",planned.length+" planned fueling "+(planned.length===1?"entry":"entries")+" linked to the currently saved session. These are not counted as consumed."));
     for(const [key,label,unit] of [["carbsG","Planned carbohydrate","g"],["fluidMl","Planned fluid","ml"]] as const){
       const n=planned.filter(x=>x[key]!==undefined);rows.push({label,value:n.length?n.reduce((s,x)=>s+x[key]!,0).toFixed(0)+" "+unit:"Not recorded",note:n.length+" of "+planned.length+" plan entries supplied a value"});
     }
   }
+  if(review.concern)facts.push(fact("fuel-review","athlete","Reported energy or gut-tolerance concern; review recorded intake and conditions before changing the next plan. The cause is unknown.","review"));
   return {id:"fuel",title:"Fueling recorded",facts,rows};
 }
 function historicalSection(state:AppState,w:Workout,scanRoutes:boolean,excluded:boolean):ReportSection{

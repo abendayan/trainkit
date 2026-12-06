@@ -1,3 +1,4 @@
+import FuelingPanel from "./FuelingPanel";
 import StrengthTrainingPanel from "./StrengthTrainingPanel";
 import {strengthRecordedSummary} from "../../coaching/strengthTraining";
 import { useState } from "react";
@@ -267,13 +268,8 @@ export default function AthleteHub({
         </>
       ) : null}
       {tab === "fuel" ? (
-        <FuelTools
-          initialSessionId={sessionId}
-          athlete={athlete}
-          state={state}
-          schedule={schedule}
-          onSave={save}
-        />
+        <><FuelingPanel key={sessionId??"fuel"} initialId={sessionId} athlete={athlete} state={state} schedule={schedule} today={today()} onSave={save} onBeforeNavigate={onBeforeNavigate}/>
+        <details><summary>Older / general fueling notes</summary><FuelTools athlete={athlete} state={state} schedule={schedule} onSave={save}/></details></>
       ) : null}
       {tab === "gear" ? (
         <GearTools athlete={athlete} state={state} onSave={save} />
@@ -626,7 +622,8 @@ function FuelTools({
   const duration = session?.durationMin ?? workout?.durationMin;
   return (
     <>
-      <h1>Practice your fueling</h1>
+      <h3>General fueling notes (legacy format)</h3>
+      <p className="tiny muted">These notes have no explicit during-workout coverage. Use the structured workspace for hourly intake and plan comparisons. Do not enter the same consumed food in both formats.</p>
       <p>
         AIS guidance describes 30–60 g carbohydrate/hour for endurance exercise
         of 1–2.5 hours, and up to 90 g/hour for longer events. Practice
@@ -765,7 +762,7 @@ function FuelTools({
       </form>
 </details>
       <div className="athlete-records">
-        {[...athlete.fuel]
+        {athlete.fuel.filter(f=>!f.detail)
           .sort((a, b) => b.date.localeCompare(a.date))
           .map((f) => (
             <article key={f.id}>
