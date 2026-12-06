@@ -111,7 +111,7 @@ export function applyTrackImport(state: AppState, incoming: Workout, targetId?: 
     // Do not replace the HealthKit identity, annotations, plan link, or recorded totals.
     // Only fill missing summary readings from the imported file.
     const fill: Partial<Workout> = {};
-    for (const k of ["avgHeartRate", "minHeartRate", "maxHeartRate", "activeEnergyKcal"] as const) {
+    for (const k of ["avgHeartRate", "minHeartRate", "maxHeartRate", "activeEnergyKcal", "avgPowerWatts", "maxPowerWatts", "elevationM", "elevationDescentM", "avgCadence"] as const) {
       if (target[k] === undefined && incoming[k] !== undefined) fill[k] = incoming[k];
     }
     workouts = state.workouts.map(w => w.id === targetId ? { ...w, ...fill, track: incoming.track } : w);

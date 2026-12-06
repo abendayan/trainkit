@@ -3,6 +3,7 @@ import type { AppState, Workout } from "../../types";
 import { getAccountScopeEpoch } from "../../lib/accountScope";
 import { applyTrackImport, trackCoverage, trackMatches } from "../../coaching/tracks";
 import { importTcxFile } from "../../lib/tcx";
+import { importFitFile } from "../../lib/fit";
 import { FileUp } from "lucide-react";
 
 const label = (w: Workout) => w.date + " · " + w.sport + " · " + w.durationMin.toFixed(1) + " min" + (w.distanceKm === undefined ? "" : " · " + w.distanceKm.toFixed(2) + " km") + " · " + w.sourceName;
@@ -21,10 +22,10 @@ export default function WorkoutFileImport({ state, onChange, disabled }: {
   const read = async (file: File) => {
     setBusy(true); setError(""); setNotice(""); setCandidate(undefined); setTarget("");
     try {
-      const workout = await importTcxFile(file);
+      const workout = await (/\.fit$/i.test(file.name) ? importFitFile(file) : importTcxFile(file));
       if (getAccountScopeEpoch() === epoch.current) setCandidate(workout);
     } catch (e) {
-      if (getAccountScopeEpoch() === epoch.current) setError(e instanceof Error ? e.message : "Could not read the TCX file.");
+      if (getAccountScopeEpoch() === epoch.current) setError(e instanceof Error ? e.message : "Could not read the workout file.");
     } finally {
       if (getAccountScopeEpoch() === epoch.current) setBusy(false);
     }
@@ -41,10 +42,10 @@ export default function WorkoutFileImport({ state, onChange, disabled }: {
     } catch (e) { setError(e instanceof Error ? e.message : "Could not save the workout track."); }
   };
   return <section className="panel form">
-    <h3>Import a recorded workout (TCX)</h3>
+    <h3>Import a recorded workout (TCX or FIT)</h3>
     <p>Keep original timestamped heart rate, location, elevation, distance, speed, power and cadence when recorded. Review the match before attaching to an existing Apple Health activity to avoid duplicate mileage.</p>
-    <label className="button secondary file-button"><FileUp size={16} /> {busy ? "Reading locally…" : "Choose TCX file"}
-      <input type="file" accept=".tcx,application/xml,text/xml" disabled={disabled || busy} onChange={e => {
+    <label className="button secondary file-button"><FileUp size={16} /> {busy ? "Reading locally…" : "Choose TCX or FIT file"}
+      <input type="file" accept=".tcx,.fit,application/xml,text/xml,application/octet-stream" disabled={disabled || busy} onChange={e => {
         const file = e.target.files?.[0]; e.currentTarget.value = ""; if (file) void read(file);
       }} />
     </label>
@@ -66,6 +67,7 @@ export default function WorkoutFileImport({ state, onChange, disabled }: {
     </div>}
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
-    <p className="tiny muted">TCX data stays in your account-scoped local training data, including raw GPS coordinates. Your chosen backups and encrypted device transfers include it. It is not automatically sent to the Apple Health cloud feed. The initial raw-track storage budget is 15 MB; no samples are silently downsampled.</p>
+    <p className="tiny muted">FIT import supports standard single-session activity files. Developer-specific fields and multi-session files are not imported. FIT dates use the recorded local clock offset when present, otherwise UTC.</p>
+    <p className="tiny muted">Imported track data stays in your account-scoped local training data, including raw GPS coordinates. Your chosen backups and encrypted device transfers include it. It is not automatically sent to the Apple Health cloud feed. The initial raw-track storage budget is 15 MB; no samples are silently downsampled.</p>
   </section>;
 }
