@@ -60,8 +60,8 @@ export function assertCoachingRemote(x:unknown):CoachingRemote{
   if(r.enabled&&!validateCoachingData(r.snapshot))throw new Error("Cloud coaching data is unsupported or invalid. No local changes were made.");
   return r;
 }
-export function captureCoachingState(state:AppState):CoachingSnapshot{
-  const local=state.coachingSync,healthWorkouts=state.workouts.filter(health);
+export function captureCoachingState(state:AppState,includeBaseline=true):CoachingSnapshot{
+  const local=includeBaseline?state.coachingSync:undefined,healthWorkouts=state.workouts.filter(health);
   const annotations=new Map((local?.base.healthAnnotations??[]).map(a=>[a.id,a]));
   const pending=new Set(local?.pendingHealthIds??[]);
   for(const w of healthWorkouts){
@@ -79,6 +79,7 @@ export function captureCoachingState(state:AppState):CoachingSnapshot{
   return clean;
 }
 export function mergeCoachingState(state:AppState,device:CoachingSnapshot,remote:CoachingSnapshot,base:CoachingSnapshot|undefined,choices:Record<string,ConflictChoice>={}):CoachingMerge{
+  if(base&&!validateCoachingData(base))throw new Error("The local coaching baseline is invalid. Pause and review a backup before reconnecting.");
   const before=base??captureCoachingState(initialState()),conflicts:CoachingConflict[]=[];
   function pick<T>(key:string,label:string,l:T,r:T,b:T,forced?:string):T{
     if(sameCoachingValue(l,r))return l;
@@ -109,7 +110,10 @@ export function mergeCoachingState(state:AppState,device:CoachingSnapshot,remote
     checkIns:records("Check-in",device.checkIns,remote.checkIns,before.checkIns,c=>c.date),
     workouts:records("Workout",device.workouts,remote.workouts,before.workouts,w=>w.id,(id,l,r)=>{
       const old=byId.get(id);
-      return old&&(old.track||old.cloudTrack||old.segmentReview)&&l&&!r&&base?.workouts.some(w=>w.id===id)?"Cloud deletion would also remove a locally attached recording. Review before removing it.":undefined;
+      if(!old||!(old.track||old.cloudTrack||old.segmentReview)||!l)return undefined;
+      if(!r&&base?.workouts.some(w=>w.id===id))return "Cloud deletion would also remove a locally attached recording. Review before removing it.";
+      if(r&&(l.sport!==r.sport||l.date!==r.date||l.startDate!==r.startDate))return "The cloud workout identity differs from a locally attached recording. Review before combining these records.";
+      return undefined;
     }),
     healthAnnotations:records("Health workout feedback",device.healthAnnotations,remote.healthAnnotations,before.healthAnnotations,a=>a.id,(id,l,r)=>{
       const old=byId.get(id);
@@ -133,11 +137,15 @@ export function applyCoachingState(state:AppState,snapshot:CoachingSnapshot,remo
   const workouts=snapshot.workouts.map(w=>{
     const old=current.get(w.id);
     if(old&&!shared(old))throw new Error("A coaching workout identifier conflicts with a local Health recording. No data was changed.");
-    return {...w,track:old?.track,cloudTrack:old?.cloudTrack,nativeDetailsDisabled:old?.nativeDetailsDisabled,segmentReview:old?.segmentReview};
+    // Retain this device's recording and reviewed details only when they
+    // belong to the same workout identity. An explicitly accepted identity
+    // change detaches the old recording; conflict resolution saved a backup.
+    const compatible=old&&old.sport===w.sport&&old.date===w.date&&old.startDate===w.startDate;
+    return {...w,track:compatible?old.track:undefined,cloudTrack:compatible?old.cloudTrack:undefined,nativeDetailsDisabled:old?.nativeDetailsDisabled,segmentReview:compatible?old.segmentReview:undefined};
   });
   const present=new Set(other.filter(health).map(w=>w.id));
   const local:CoachingSyncLocal={version:1,enabled:true,generation:remote.generation,revision:remote.revision,updatedAt:remote.updatedAt,base:clone(snapshot),pendingHealthIds:snapshot.healthAnnotations.filter(a=>!present.has(a.id)).map(a=>a.id)};
-  const next:AppState={...state,...snapshot.plan,athlete:snapshot.athlete,coaching:snapshot.journal,insights:snapshot.insights,checkIns:snapshot.checkIns,
+  const next:AppState={...state,...snapshot.plan,planning:snapshot.plan.planning,personalPlans:snapshot.plan.personalPlans??[],athlete:snapshot.athlete,coaching:snapshot.journal,insights:snapshot.insights,checkIns:snapshot.checkIns,
     workouts:[...other,...workouts],coachingSync:local};
   if(!validCoachingLocal(local)||!validateTrainingState(next))throw new Error("Received coaching data cannot be safely combined with this device. No data was changed.");
   return next;

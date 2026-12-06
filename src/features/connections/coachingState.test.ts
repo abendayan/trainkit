@@ -1,6 +1,6 @@
 import {describe,it,expect} from "vitest";
 import {initialState,parseBackup,withoutCoachingSync} from "../../lib/storage";
-import type {AppState,Workout} from "../../types";
+import type {Workout} from "../../types";
 import {captureCoachingState,mergeCoachingState,applyCoachingState,validateCoachingData} from "./coachingState";
 import type {CoachingSnapshot,CoachingRemote} from "./coachingState";
 import {buildFeedback} from "../../coaching/feedback";
@@ -44,6 +44,21 @@ describe("coaching state reconciliation",()=>{
     const applied=applyCoachingState(imported,snap,remote(snap));expect(applied.workouts[0].rpe).toBe(4);expect(applied.coachingSync?.pendingHealthIds).toEqual([]);
     const cleared={...applied,workouts:[w("h","apple-health")]};expect(captureCoachingState(cleared).healthAnnotations).toEqual([]);
     expect(captureCoachingState({...applied,workouts:[]}).healthAnnotations).toEqual(snap.healthAnnotations);
+  });
+  it("does not recreate cached feedback after an explicit new account generation",()=>{
+    const snap=captureCoachingState({...initialState(),workouts:[{...w("h","apple-health"),rpe:4}]});
+    const device=applyCoachingState(initialState(),snap,remote(snap));
+    expect(captureCoachingState(device).healthAnnotations).toHaveLength(1);
+    expect(captureCoachingState(device,false).healthAnnotations).toHaveLength(0);
+  });
+  it("requires review before changing the identity of a locally attached workout",()=>{
+    // Suppression/pointer state is local; a reviewed identity change must not
+    // silently retain a recording belonging to another date.
+    const base=captureCoachingState({...initialState(),workouts:[w("a")]});
+    const local={...initialState(),workouts:[{...w("a"),segmentReview:{}} as Workout]};
+    const cloud={...base,workouts:[{...base.workouts[0],date:"2026-12-05"}]};
+    const merged=mergeCoachingState(local,captureCoachingState(local),cloud,base);
+    expect(merged.conflicts.map(c=>c.key)).toEqual(["Workout:a"]);
   });
   it("does not restore device-local consent from a backup and keeps unrelated device records",()=>{
     const st={...initialState(),dailyMetrics:[{date,restingHeartRate:50,source:"Watch"}],workouts:[w("h","apple-health")]};

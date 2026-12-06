@@ -42,6 +42,7 @@ describe("coaching state API",()=>{
     const enable={generation:null,revision:null,action:"enable",snapshot};
     expect((await request("PUT",{...enable,action:"replace"})).status).toBe(409);
     expect((await request("PUT",{...enable,snapshot:{...snapshot,connections:{}}})).status).toBe(400);
+    expect((await request("PUT",{...enable,snapshot:{...snapshot,athlete:{...snapshot.athlete,track:{points:[]}}}})).status).toBe(400);
     const created=await request("PUT",enable);expect(created.status).toBe(200);
     expect((await request("GET",undefined,"b")).data.snapshot).toBeNull();
     const change={generation:created.data.generation,revision:created.data.revision,action:"replace",snapshot:{...snapshot,checkIns:[{date:"2026-12-06",fatigue:2,soreness:2,stress:2}]}};

@@ -7,7 +7,7 @@ export const coachingUuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{
 export const coachingSections=["plan","athlete","journal","insights","checkIns","workouts","healthAnnotations"];
 /** @param {unknown} x @returns {x is Record<string,any>} */
 export const coachingObject=x=>!!x&&typeof x==="object"&&!Array.isArray(x);
-/** @param {unknown} x @param {string[]} keys */
+/** @param {unknown} x @param {string[]} keys @returns {x is Record<string,any>} */
 export const coachingExact=(x,keys)=>coachingObject(x)&&Object.keys(x).every(k=>keys.includes(k));
 /** @param {unknown} x */
 export const coachingId=x=>typeof x==="string"&&x.length>0&&x.length<=200&&!["__proto__","constructor","prototype"].includes(x);
@@ -17,13 +17,14 @@ export const coachingDate=x=>typeof x==="string"&&/^\d{4}-\d\d-\d\d$/.test(x)&&N
 export const coachingToken=x=>typeof x==="string"&&coachingUuid.test(x);
 /** @param {unknown} x */
 const iso=x=>typeof x==="string"&&x.length<=30&&Number.isFinite(Date.parse(x));
+const forbiddenKeys=new Set(["__proto__","constructor","prototype","track","cloudTrack","nativeDetailsDisabled","segmentReview","connections","dailyMetrics","recoveryMetrics","coachingSync"]);
 /** @param {unknown} x @param {number} depth @param {{nodes:number}} budget */
 function safeJson(x,depth,budget){
   if(++budget.nodes>600000||depth>30)return false;
   if(x===null||x===undefined||typeof x==="boolean"||typeof x==="string")return x===undefined||typeof x!=="string"||x.length<=100000;
   if(typeof x==="number")return Number.isFinite(x);
   if(Array.isArray(x))return x.length<=100000&&x.every(v=>safeJson(v,depth+1,budget));
-  return coachingObject(x)&&Object.keys(x).length<=100000&&Object.entries(x).every(([k,v])=>k.length<=500&&!["__proto__","constructor","prototype"].includes(k)&&safeJson(v,depth+1,budget));
+  return coachingObject(x)&&Object.keys(x).length<=100000&&Object.entries(x).every(([k,v])=>k.length<=500&&!forbiddenKeys.has(k)&&safeJson(v,depth+1,budget));
 }
 /** @param {unknown} x @param {string} key @param {(x:any)=>boolean} item */
 const unique=(x,key,item)=>Array.isArray(x)&&x.length<=100000&&x.every(item)&&new Set(x.map(v=>v[key])).size===x.length;
@@ -49,10 +50,11 @@ export function validCoachingSnapshot(x){
 }
 /** @param {unknown} x */
 export function validCoachingLocal(x){
-  return coachingExact(x,["version","enabled","generation","revision","base","pendingHealthIds","updatedAt"])&&x.version===1&&typeof x.enabled==="boolean"&&
-    coachingToken(x.generation)&&coachingToken(x.revision)&&validCoachingSnapshot(x.base)&&iso(x.updatedAt)&&
-    Array.isArray(x.pendingHealthIds)&&x.pendingHealthIds.length<=100000&&x.pendingHealthIds.every(coachingId)&&new Set(x.pendingHealthIds).size===x.pendingHealthIds.length&&
-    x.pendingHealthIds.every(id=>x.base.healthAnnotations.some((a)=>a.id===id));
+  if(!coachingExact(x,["version","enabled","generation","revision","base","pendingHealthIds","updatedAt"])||x.version!==1||typeof x.enabled!=="boolean"||
+    !coachingToken(x.generation)||!coachingToken(x.revision)||!validCoachingSnapshot(x.base)||!iso(x.updatedAt)||
+    !Array.isArray(x.pendingHealthIds)||x.pendingHealthIds.length>100000||!x.pendingHealthIds.every(coachingId)||new Set(x.pendingHealthIds).size!==x.pendingHealthIds.length)return false;
+  const ids=new Set(/** @type {{id:string}[]} */(x.base.healthAnnotations).map(a=>a.id));
+  return x.pendingHealthIds.every(id=>ids.has(id))&&new TextEncoder().encode(JSON.stringify(x.base)).length<=COACHING_MAX_BYTES;
 }
 /** @param {unknown} x */
 export function validCoachingRemote(x){
