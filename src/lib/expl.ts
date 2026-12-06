@@ -1,4 +1,5 @@
 import type { Enrollment, PlanDefinition, PlanTemplate } from "../types";
+import { explPrescription } from "../coaching/prescriptions";
 
 const SOURCE = "https://www.expl.space/plan";
 const MILES_TO_KM = 1.609344;
@@ -136,6 +137,7 @@ export function buildExplPlan(
     counts.set(week, sequence);
     const combined = /\bam\b/i.test(description) && /\bpm\b/i.test(description);
     const detail = `${rendered.text}${combined ? " (Day total; see full details.)" : ""}`;
+    const prescription = combined || rendered.unknown ? undefined : explPrescription(description, item.totalDistance);
     sessions.push({
       id: `day-${index + 1}`,
       week,
@@ -146,6 +148,7 @@ export function buildExplPlan(
         : rendered.text.slice(0, 120),
       detail,
       sourceUrl: SOURCE,
+      ...(prescription ? { prescription } : {}),
       ...(item.totalDistance > 0
         ? { distanceKm: item.totalDistance * MILES_TO_KM }
         : {}),

@@ -1,4 +1,5 @@
 import type { PlanningState } from "./features/planning";
+import type { WorkoutPrescription } from "./coaching/prescriptions";
 import type { InsightsState } from "./features/insights";
 import type { ConnectionsState } from "./features/connections";
 import type { AthleteState } from "./features/athlete/model";
@@ -42,6 +43,8 @@ export interface PlanTemplate {
   detail: string;
   sourceUrl: string;
   dayOffset?: number;
+  /** Original source blocks; a calendar time override is not a prescription change. */
+  prescription?: WorkoutPrescription;
 }
 export interface PlanDefinition {
   multiSport?: boolean;

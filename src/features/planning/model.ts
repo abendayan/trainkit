@@ -753,6 +753,7 @@ export function applyAlternatives(
       durationMin: template.durationMin,
       distanceKm: template.distanceKm,
       sourceUrl: template.sourceUrl,
+      prescription: template.prescription,
       substitutionSource: { ...reference },
       modified: true,
     };

@@ -1,3 +1,4 @@
+import { validatePrescription } from "../coaching/prescriptions";
 import { validWorkoutMetrics } from "../../server/workout-metrics.js";
 import { get, set } from "idb-keyval";
 import type { AppState, Workout } from "../types";
@@ -242,7 +243,8 @@ function validate(v: unknown): v is AppState {
                 finite(x, 0.000001, 10000),
               ) ||
               !str(session.detail, 10000) ||
-              !safeUrl(session.sourceUrl)
+              !safeUrl(session.sourceUrl) ||
+              !optional(session.prescription, p => validatePrescription(p, { distanceKm: session.distanceKm as number | undefined, durationMin: session.durationMin as number | undefined }))
             )
               return false;
             if (fixed) {
