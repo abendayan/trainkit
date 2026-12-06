@@ -1,3 +1,5 @@
+import WorkoutFeedbackPanel from "./features/insights/WorkoutFeedbackPanel";
+import {saveWorkoutFeedback} from "./coaching/feedback";
 import HistoryComparisonPanel from "./features/insights/HistoryComparisonPanel";
 import TerrainPanel from "./features/insights/TerrainPanel";
 import SegmentPanel from "./features/insights/SegmentPanel";
@@ -1556,6 +1558,11 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
         >
           <NativeWorkoutTrackImport key={dialog.workout.id} state={state} workout={dialog.workout} disabled={!!demo} onChange={next => {
             update(() => next); setDialog(null); setNotice("Original HealthKit workout samples saved locally.");
+          }} />
+          <WorkoutFeedbackPanel key={dialog.workout.id} state={state} schedule={schedule} workout={dialog.workout} onSave={(feedback,rpe)=>{
+            const id=dialog.workout.id;
+            update(st=>saveWorkoutFeedback(st,id,feedback,rpe));
+            setDialog(null);setNotice("Workout feedback saved.");
           }} />
           <HistoryComparisonPanel key={dialog.workout.id} state={state} workout={dialog.workout} />
           {dialog.workout.track && <TrackQualityPanel track={dialog.workout.track} sport={dialog.workout.sport} />}

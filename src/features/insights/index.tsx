@@ -1,3 +1,5 @@
+import WorkoutFeedbackPanel from "./WorkoutFeedbackPanel";
+import {saveWorkoutFeedback} from "../../coaching/feedback";
 import HistoryComparisonPanel from "./HistoryComparisonPanel";
 import TerrainPanel from "./TerrainPanel";
 import SegmentPanel from "./SegmentPanel";
@@ -209,41 +211,7 @@ export default function InsightsHub({
               onSave={save}
               onError={setError}
             />
-            <form
-              className="tk-quick-rpe"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const rpe = inputNumber(new FormData(e.currentTarget), "rpe");
-                if (
-                  rpe != null &&
-                  (!Number.isFinite(rpe) || rpe < 0 || rpe > 10)
-                ) {
-                  setError("RPE must be between 0 and 10.");
-                  return;
-                }
-                onChange({
-                  ...state,
-                  workouts: state.workouts.map((w) =>
-                    w.id === selected.id ? { ...w, rpe } : w,
-                  ),
-                });
-                setError("");
-                setMessage("Perceived effort updated.");
-              }}
-            >
-              <label>
-                How hard did it feel? (RPE, 0–10)
-                <input
-                  name="rpe"
-                  type="number"
-                  min="0"
-                  max="10"
-                  step="0.5"
-                  defaultValue={selected.rpe ?? ""}
-                />
-              </label>
-              <button type="submit">Save effort rating</button>
-            </form>
+            <WorkoutFeedbackPanel key={selected.id} state={state} schedule={schedule} workout={selected} onSave={(feedback,rpe)=>onChange(saveWorkoutFeedback(state,selected.id,feedback,rpe))} />
             <details>
               <summary>Record sport measurements and context</summary>
               <DetailEditor

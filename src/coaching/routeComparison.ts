@@ -135,6 +135,9 @@ export function compareWorkoutContext(state:AppState,a:Workout,b:Workout):Contex
     contextField("HR series source",a.track?.seriesSources?.heartRate,b.track?.seriesSources?.heartRate),
     contextField("Route label",x?.route,y?.route),contextField("Environment",x?.environment,y?.environment),
     contextField("Conditions",x?.conditions,y?.conditions),contextField("Equipment",x?.equipment,y?.equipment),
+    contextField("Reported wind",a.feedback?.wind,b.feedback?.wind),
+    contextField("Reported terrain impact",a.feedback?.terrain,b.feedback?.terrain),
+    contextField("Reported weather",a.feedback?.weather?.slice().sort().join(", "),b.feedback?.weather?.slice().sort().join(", ")),
     contextField("Trainer",a.sport==="bike"?x?.trainer:undefined,b.sport==="bike"?y?.trainer:undefined)].filter(c=>c.field!=="Trainer"||a.sport==="bike");
 }
 const earlier=(a:Workout,b:Workout)=>{

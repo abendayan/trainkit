@@ -1,3 +1,4 @@
+import { validateWorkoutFeedback } from "../coaching/feedback";
 import { validateSegmentReview } from "../coaching/segmentation";
 import { validWorkoutTrack, checkTrackBudget } from "../coaching/tracks";
 import { validatePrescription } from "../coaching/prescriptions";
@@ -84,7 +85,8 @@ const workout = (v: unknown): v is Workout =>
   optional(v.notes, (x) => str(x, 10000)) &&
   optional(v.benchmark, (x) => str(x, 300)) &&
   optional(v.track, validWorkoutTrack) &&
-  optional(v.segmentReview, validateSegmentReview);
+  optional(v.segmentReview, validateSegmentReview) &&
+  optional(v.feedback, validateWorkoutFeedback);
 function validate(v: unknown): v is AppState {
   if (
     !obj(v) ||
