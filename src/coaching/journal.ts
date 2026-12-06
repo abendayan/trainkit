@@ -22,10 +22,11 @@ export interface DecisionReview {
   id:string;date:string;createdAt:string;outcome:"helpful"|"mixed"|"not-helpful"|"unclear";note:string;
   evidence:JournalEvidence[];
 }
+export interface RuleDecisionReference {id:string;version:number;key:string;signature:string}
 export interface CoachingDecision {
   id:string;date:string;createdAt:string;topic:JournalTopic;title:string;rationale:string;
-  origin:"athlete"|"plan-proposal"|"legacy-plan";disposition:"accepted"|"declined"|"undone";
-  adaptationId?:string;observationIds:string[];evidence:JournalEvidence[];
+  origin:"athlete"|"plan-proposal"|"legacy-plan"|"rule-review";disposition:"accepted"|"declined"|"undone";
+  adaptationId?:string;rule?:RuleDecisionReference;observationIds:string[];evidence:JournalEvidence[];
   reviewOn?:string;reviews:DecisionReview[];
   undo?:{at:string;restored:number;preserved:number};
   closedAt?:string;
@@ -61,10 +62,11 @@ function validReview(v:unknown):v is DecisionReview{
     one(v.outcome,["helpful","mixed","not-helpful","unclear"])&&str(v.note,4000,1)&&list(v.evidence,60,validEvidence);
 }
 function validDecision(v:unknown):v is CoachingDecision{
-  return obj(v)&&keys(v,["id","date","createdAt","topic","title","rationale","origin","disposition","adaptationId","observationIds","evidence","reviewOn","reviews","undo","closedAt"])&&
+  return obj(v)&&keys(v,["id","date","createdAt","topic","title","rationale","origin","disposition","adaptationId","rule","observationIds","evidence","reviewOn","reviews","undo","closedAt"])&&
     str(v.id,500,1)&&day(v.date)&&iso(v.createdAt)&&topic(v.topic)&&str(v.title,200,1)&&str(v.rationale,4000)&&
-    one(v.origin,["athlete","plan-proposal","legacy-plan"])&&one(v.disposition,["accepted","declined","undone"])&&
-    (v.origin==="athlete"?v.adaptationId===undefined&&v.disposition!=="undone":str(v.adaptationId,500,1))&&
+    one(v.origin,["athlete","plan-proposal","legacy-plan","rule-review"])&&one(v.disposition,["accepted","declined","undone"])&&
+    (v.origin==="athlete"||v.origin==="rule-review"?v.adaptationId===undefined&&v.disposition!=="undone":str(v.adaptationId,500,1))&&
+    (v.origin==="rule-review"?obj(v.rule)&&keys(v.rule,["id","version","key","signature"])&&str(v.rule.id,100,1)&&int(v.rule.version,1,100000)&&str(v.rule.key,500,1)&&typeof v.rule.signature==="string"&&/^[0-9a-f]{16}-\d+$/.test(v.rule.signature):v.rule===undefined)&&
     idList(v.observationIds,20)&&list(v.evidence,60,validEvidence)&&optional(v.reviewOn,x=>day(x)&&x>=(v.date as string))&&
     list(v.reviews,200,validReview)&&distinct((v.reviews as DecisionReview[]).map(x=>x.id))&&
     (v.reviews as DecisionReview[]).every(x=>x.date>=(v.date as string))&&
@@ -149,6 +151,21 @@ export function recordManualDecision(state:AppState,input:{date:string;topic:Jou
     disposition:input.disposition,origin:"athlete",observationIds:ids,evidence:selectedEvidence(state,ids),reviews:[],...(input.reviewOn?{reviewOn:input.reviewOn}:{})};
   return save(state,{...j,decisions:[record,...j.decisions]});
 }
+/** Persist an explicit acknowledgement of a deterministic recommendation.
+ * The source evidence is copied, not a plan patch or training clearance. */
+export function recordRuleDecision(state:AppState,input:{date:string;topic:JournalTopic;title:string;rationale:string;disposition:"accepted"|"declined";evidence:JournalEvidence[];rule:RuleDecisionReference;reviewOn?:string},now=new Date()){
+  if(input.date!==localDay(now))throw new Error("The coaching day changed. Refresh the recommendation.");
+  const record:CoachingDecision={...input,id:crypto.randomUUID(),createdAt:now.toISOString(),origin:"rule-review",observationIds:[],reviews:[]};
+  return appendReviewedRule(state,record);
+}
+/** Preserve other concurrently saved journal entries while recording the
+ * exact rendered evidence. New evidence can trigger a new recommendation. */
+export function appendReviewedRule(state:AppState,record:CoachingDecision){
+  if(!validDecision(record)||record.origin!=="rule-review"||!record.rule)throw new Error("Invalid rule review.");
+  const j=journalFor(state),ref=record.rule;
+  if(j.decisions.some(d=>d.rule?.id===ref.id&&d.rule.version===ref.version&&d.rule.key===ref.key&&d.rule.signature===ref.signature&&d.title===record.title&&JSON.stringify(d.evidence)===JSON.stringify(record.evidence)))return state;
+  return save(state,{...j,decisions:[record,...j.decisions]});
+}
 function planSnapshot(record:Adaptation,notes:string[],origin:CoachingDecision["origin"],decisionDate:string):CoachingDecision{
   const ref:EvidenceReference={kind:"adaptation",id:record.id,date:record.week};
   const entries:JournalEvidence[]=[evidence("plan","Original proposal",record.reason||"Plan adjustment",ref)];
@@ -211,6 +228,6 @@ export function closeJournalDecision(state:AppState,id:string,now=new Date()){
 }
 export function removeManualDecision(state:AppState,id:string){
   const j=journalFor(state);
-  if(!j.decisions.some(d=>d.id===id&&d.origin==="athlete"))return state;
+  if(!j.decisions.some(d=>d.id===id&&(d.origin==="athlete"||d.origin==="rule-review")))return state;
   return save(state,{...j,decisions:j.decisions.filter(d=>d.id!==id)});
 }

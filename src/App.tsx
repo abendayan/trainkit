@@ -1,5 +1,7 @@
+import {evaluateCoachingRules,decideCoachingRule,pendingCoachingRules} from "./coaching/rules";
+import type {CoachingRecommendation} from "./coaching/rules";
 import CoachingJournalPanel from "./features/planning/CoachingJournalPanel";
-import {dueJournalReviews,recordWorkoutObservation,recordRecoveryObservation} from "./coaching/journal";
+import {dueJournalReviews,recordWorkoutObservation,recordRecoveryObservation,appendReviewedRule} from "./coaching/journal";
 import WorkoutCloudPanel from "./features/connections/WorkoutCloudPanel";
 import {useCloudWorkoutTracks,refreshWorkoutCloud} from "./features/connections/useCloudWorkoutTracks";
 import {removeCloudCache,healthTrackId} from "./features/connections/trackCloud";
@@ -273,6 +275,8 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
   const completion = useMemo(()=>completionIndex(state,baseSchedule,today),[state,baseSchedule,today]);
   const schedule = useMemo(()=>displayCompletionSchedule(baseSchedule,completion),[baseSchedule,completion]);
   const todayRows = useMemo(()=>todayCompletionRows(state,baseSchedule,completion,today),[state,baseSchedule,completion,today]);
+  const coachingRecommendations=useMemo(()=>page==="today"||page==="plan"&&planWorkspace==="journal"?evaluateCoachingRules(state,baseSchedule,today):[],[state,baseSchedule,today,page,planWorkspace]);
+  const pendingRecommendations=pendingCoachingRules(coachingRecommendations);
   const sessionCompletion = dialog?.kind==="session"?completion.get(dialog.session.id):undefined;
   const editSession = dialog?.kind==="session"?(sessionCompletion?.session??dialog.session):undefined;
   const update = (fn: (s: AppState) => AppState) => {
@@ -675,6 +679,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                     <button className="button secondary" onClick={() => { setToolkitSection("review"); setPlanWorkspace("athlete"); navigate("plan"); }}>Review week</button>
                   </div>
                   <TodayWorkouts today={today} sessions={todayRows.sessions} unlinked={todayRows.unlinked} onSession={session=>setDialog({kind:"session",session})} onReport={workout=>setDialog({kind:"report",workoutId:workout.id})}/>
+                  {(pendingRecommendations.length>0||coachingRecommendations.some(r=>r.ruleId==="symptoms"))&&<section className="panel"><p className="eyebrow">COACHING REVIEW</p><h3>{pendingRecommendations.length?pendingRecommendations.length+" "+(pendingRecommendations.length===1?"recommendation":"recommendations")+" to review":"Current symptom report"}</h3><p>{(coachingRecommendations.find(r=>r.ruleId==="symptoms")??pendingRecommendations[0])?.title}. Review the recorded evidence before making changes.</p><button type="button" className="button secondary" onClick={()=>{setPlanWorkspace("journal");navigate("plan");}}>Review coaching recommendations</button></section>}
                   {dueCoaching.length>0&&<section className="panel"><h3>Coaching follow-up</h3><p>{dueCoaching.length} training {dueCoaching.length===1?"decision is":"decisions are"} due for review.</p><button type="button" className="button secondary" onClick={()=>{setPlanWorkspace("journal");navigate("plan");}}>Review decisions</button></section>}
                   <div className="dashboard-columns">
                     <section className="week-section">
@@ -903,7 +908,16 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                       onChange={(next) => update(() => next)}
                     />
                   ) : null}
-                  {planWorkspace === "journal" ? <CoachingJournalPanel state={state} today={today} onChange={next=>update(()=>next)} onReport={workoutId=>setDialog({kind:"report",workoutId})} onPlanHistory={()=>{if(confirmLeavePage()){setPlanningView("adjust");setPlanWorkspace("availability");}}}/> : null}
+                  {planWorkspace === "journal" ? <CoachingJournalPanel state={state} today={today} recommendations={coachingRecommendations} onRuleReview={(recommendation,input)=>{
+                    const next=decideCoachingRule(state,baseSchedule,today,recommendation,input.disposition,input.note);
+                    if(next!==state){const record=next.coaching!.decisions[0];update(current=>current===state?next:appendReviewedRule(current,record));}setNotice("Coaching review recorded. No schedule changes made.");
+                  }} onRuleAction={(r:CoachingRecommendation)=>{
+                    if(r.action==="workout"&&r.workoutId){setDialog({kind:"report",workoutId:r.workoutId});return;}
+                    if(r.action==="checkin"){setDialog({kind:"checkin",date:today});return;}
+                    if(r.action==="recovery"){navigate("recovery");return;}
+                    if(r.action==="progress"){setProgressWorkspace("overview");navigate("progress");return;}
+                    if(r.action==="planning"&&confirmLeavePage()){setPlanningView("adjust");setPlanWorkspace("availability");}
+                  }} onChange={next=>update(()=>next)} onReport={workoutId=>setDialog({kind:"report",workoutId})} onPlanHistory={()=>{if(confirmLeavePage()){setPlanningView("adjust");setPlanWorkspace("availability");}}}/> : null}
                   {planWorkspace === "calendar" ? (
                     <>
                       <div className="page-heading">

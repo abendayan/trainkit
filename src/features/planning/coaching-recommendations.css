@@ -1,0 +1,13 @@
+.coaching-recommendations{display:grid;gap:14px;min-width:0;overflow-wrap:anywhere}
+.coaching-recommendations h2,.coaching-recommendations h3,.coaching-recommendations p{margin:0}
+.coaching-recommendations header{display:grid;gap:8px}
+.coaching-rule{display:grid;gap:12px;border-top:1px solid var(--line,#deded8);padding-top:14px;min-width:0}
+.coaching-rule header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.coaching-rule header>div{display:grid;gap:5px}
+.coaching-rule p{line-height:1.5}
+.coaching-rule details>summary{cursor:pointer;font-weight:650;min-height:40px;padding:10px 0}
+.coaching-rule-evidence{display:grid;gap:9px;list-style:none;padding:0;margin:6px 0 10px}
+.coaching-rule-evidence li,.coaching-rule-source{display:grid;gap:4px;border-bottom:1px solid var(--line,#deded8);padding:8px 0}
+.coaching-rule small{font-size:.78rem;line-height:1.4}
+.coaching-rule-source a{font-weight:600;text-decoration:underline}
+.coaching-rule .button-row{flex-wrap:wrap}

@@ -52,3 +52,5 @@ The unified Apple Health screen presents a single explicit data-scope choice wit
 
 ### Coaching journal
 Saved coaching observations, decisions, evidence excerpts and review notes are part of local account training state and its backup/transfer flow, not Apple Health cloud sync. Evidence snapshots remain historical even if the source workout or check-in is changed or removed. The journal allows removal of manual decisions and observations; plan-linked decisions retain the plan audit history. A review date is an in-app follow-up, not a push notification.
+
+Deterministic coaching recommendations are generated locally from saved data, without a remote coaching service. Only explicitly recorded decisions persist their dated evidence snapshots in the coaching journal. Accepting a review does not change Health sharing or training plans.

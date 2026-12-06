@@ -1,3 +1,5 @@
+import CoachingRecommendationsPanel from "./CoachingRecommendationsPanel";
+import type {CoachingRecommendation,RuleReviewInput} from "../../coaching/rules";
 import {useMemo,useState} from "react";
 import type {AppState} from "../../types";
 import {archiveObservation,closeJournalDecision,dueJournalReviews,journalDecisions,journalFor,journalTopics,recordManualDecision,recordManualObservation,removeManualDecision,removeObservation,reviewJournalDecision,setDecisionReviewDate} from "../../coaching/journal";
@@ -15,7 +17,7 @@ function Evidence({items,onReport,state}:{items:JournalEvidence[];onReport:(id:s
     {e.ref?.kind==="workout"&&!state.workouts.some(w=>w.id===e.ref!.id)&&<small>Original workout no longer available.</small>}
   </li>)}</ul></details>;
 }
-export default function CoachingJournalPanel({state,today,onChange,onReport,onPlanHistory}:{state:AppState;today:string;onChange:(s:AppState)=>void;onReport:(id:string)=>void;onPlanHistory:()=>void}){
+export default function CoachingJournalPanel({state,today,onChange,onReport,onPlanHistory,recommendations,onRuleReview,onRuleAction}:{state:AppState;today:string;onChange:(s:AppState)=>void;onReport:(id:string)=>void;onPlanHistory:()=>void;recommendations?:CoachingRecommendation[];onRuleReview?:(r:CoachingRecommendation,input:RuleReviewInput)=>void;onRuleAction?:(r:CoachingRecommendation)=>void}){
   const j=journalFor(state),all=useMemo(()=>journalDecisions(state),[state]),due=useMemo(()=>dueJournalReviews(state,today),[state,today]);
   const [view,setView]=useState<"decisions"|"observations">("decisions"),[filter,setFilter]=useState<"open"|"due"|"all">("open");
   const [includeArchived,setIncludeArchived]=useState(false),[count,setCount]=useState(20);
@@ -53,6 +55,7 @@ export default function CoachingJournalPanel({state,today,onChange,onReport,onPl
       <div className="journal-counts"><div><strong>{due.length}</strong><small>Reviews due</small></div><div><strong>{all.filter(d=>d.disposition==="accepted"&&!d.closedAt).length}</strong><small>Open decisions</small></div><div><strong>{active.length}</strong><small>Saved observations</small></div></div>
       <div className="button-row"><button className="button primary" type="button" onClick={()=>reset("decision")}>Record a decision</button><button className="button secondary" type="button" onClick={()=>reset("observation")}>Add observation</button></div>
     </section>
+    {recommendations&&onRuleReview&&onRuleAction&&<CoachingRecommendationsPanel recommendations={recommendations} onReview={onRuleReview} onAction={onRuleAction}/>}
     {form&&<section className="panel journal-form" aria-label="Journal editor">
       <h2>{form==="observation"?"New observation":form==="decision"?"New decision":form==="review"?"Review decision":"Schedule a review"}</h2>
       {selectedDecision&&(form==="review"||form==="date")&&<p>{selectedDecision.title}</p>}
@@ -79,14 +82,14 @@ export default function CoachingJournalPanel({state,today,onChange,onReport,onPl
       {decisions.slice(0,count).map(d=><article className="panel journal-entry" key={d.id}>
         <header><div><p className="eyebrow">{d.date} · {labels[d.topic]}</p><h3>{d.title}</h3></div><span className="journal-status">{decisionStatus(d)}</span></header>
         <p>{d.rationale}</p>
-        <small>{d.origin==="athlete"?"Athlete decision":d.origin==="legacy-plan"?"Earlier plan history":"Accepted / declined plan proposal"}{d.reviewOn&&!d.closedAt&&d.disposition==="accepted"?" · Review "+d.reviewOn+(d.reviewOn<=today?" (due)":""):""}</small>
+        <small>{d.origin==="athlete"?"Athlete decision":d.origin==="rule-review"?"Coaching rule · "+d.rule?.id+" v"+d.rule?.version:d.origin==="legacy-plan"?"Earlier plan history":"Accepted / declined plan proposal"}{d.reviewOn&&!d.closedAt&&d.disposition==="accepted"?" · Review "+d.reviewOn+(d.reviewOn<=today?" (due)":""):""}</small>
         {d.undo&&<p className="tiny muted">Undo: {d.undo.restored} changes restored, {d.undo.preserved} later changes preserved.</p>}
         <Evidence items={d.evidence} onReport={onReport} state={state}/>
         {!!d.reviews.length&&<details open><summary>Follow-up history ({d.reviews.length})</summary>{d.reviews.slice().reverse().map(r=><div className="journal-review" key={r.id}><strong>{r.date} · {outcomes[r.outcome]}</strong><p>{r.note}</p><Evidence items={r.evidence} onReport={onReport} state={state}/></div>)}</details>}
         <div className="button-row">
           {d.disposition==="accepted"&&!d.closedAt&&<><button type="button" className="button secondary" onClick={()=>reset("review",d.id)}>Record outcome</button><button type="button" className="text-button" onClick={()=>reset("date",d.id)}>Review date</button><button type="button" className="text-button" onClick={()=>{if(window.confirm("Close this journal follow-up? The plan itself will not change."))act(()=>closeJournalDecision(state,d.id),"Follow-up closed.");}}>Close follow-up</button></>}
           {d.adaptationId&&state.planning?.history.some(h=>h.id===d.adaptationId)&&<button type="button" className="text-button" onClick={onPlanHistory}>View plan decision / undo</button>}
-          {d.origin==="athlete"&&<button type="button" className="text-button danger" onClick={()=>{if(window.confirm("Delete this journal decision and its reviews? Training plans will not change."))act(()=>removeManualDecision(state,d.id),"Decision removed.");}}>Delete decision</button>}
+          {(d.origin==="athlete"||d.origin==="rule-review")&&<button type="button" className="text-button danger" onClick={()=>{if(window.confirm("Delete this journal decision and its reviews? Training plans will not change."))act(()=>removeManualDecision(state,d.id),"Decision removed.");}}>Delete decision</button>}
         </div>
       </article>)}
       {decisions.length>count&&<button className="button secondary" type="button" onClick={()=>setCount(n=>n+20)}>Show more decisions</button>}
