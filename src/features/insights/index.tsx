@@ -51,12 +51,14 @@ export default function InsightsHub({
   state,
   schedule,
   onChange,
+  onReport,
   sportFilter = "all",
 }: {
   sportFilter?: Sport | "all";
   state: AppState;
   schedule: ScheduledSession[];
   onChange: (next: AppState) => void;
+  onReport?: (workout:Workout)=>void;
 }) {
   const insights = state.insights ?? emptyInsights();
   const [selectedId, setSelectedId] = useState("");
@@ -182,6 +184,7 @@ export default function InsightsHub({
         {!workouts.length && <p>Log or import an activity to get started.</p>}
         {selected && (
           <div key={selected.id} className="tk-activity-editor">
+            {onReport&&<button type="button" onClick={()=>onReport(selected)}>View complete workout report</button>}
             <HistoryComparisonPanel key={selected.id} state={state} workout={selected} />
             {selected.track && <TrackQualityPanel track={selected.track} sport={selected.sport} />}
             {selected.track && <TerrainPanel workout={selected} />}

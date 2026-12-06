@@ -1,3 +1,4 @@
+import WorkoutReportPanel from "./features/insights/WorkoutReportPanel";
 import WorkoutFeedbackPanel from "./features/insights/WorkoutFeedbackPanel";
 import {saveWorkoutFeedback} from "./coaching/feedback";
 import HistoryComparisonPanel from "./features/insights/HistoryComparisonPanel";
@@ -105,6 +106,7 @@ type Dialog =
   | { kind: "weekdays"; plan: PlanDefinition; enrollment: Enrollment }
   | { kind: "session"; session: ScheduledSession }
   | { kind: "edit"; workout: Workout }
+  | { kind: "report"; workoutId: string }
   | { kind: "profile" }
   | { kind: "checkin"; date?: string }
   | { kind: "personal" }
@@ -207,6 +209,8 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
     }),
     [state],
   );
+  const latestWorkout = useMemo(()=>[...analysisState.workouts].filter(w=>w.date<=today).sort((a,b)=>b.date.localeCompare(a.date)||(b.startDate??"").localeCompare(a.startDate??"")||a.id.localeCompare(b.id))[0],[analysisState.workouts,today]);
+  const reportWorkout = dialog?.kind==="report" ? state.workouts.find(w=>w.id===dialog.workoutId) : undefined;
   const allPlans = useMemo(
     () => [...plans, ...(state.personalPlans ?? [])],
     [state.personalPlans],
@@ -814,6 +818,11 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                       </button>
                     </section>
                   </div>
+                  {latestWorkout&&<section className="panel report-latest">
+                    <div><span className="eyebrow">POST-WORKOUT REVIEW</span><h3>{sportNames[latestWorkout.sport]} · {prettyDate(latestWorkout.date)}</h3>
+                      <p>{minutes(latestWorkout.durationMin)}{latestWorkout.distanceKm===undefined?"":" · "+distanceLabel(latestWorkout.distanceKm,latestWorkout.sport)}. Review your latest dated activity.</p></div>
+                    <button type="button" className="button primary" onClick={()=>setDialog({kind:"report",workoutId:latestWorkout.id})}>View workout report <ArrowRight size={16}/></button>
+                  </section>}
                   <div className="page-footnote">
                     <span>YOUR PLAN CAN CHANGE.</span>
                     <span>
@@ -1214,6 +1223,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                     sportFilter={sportFilter}
                     schedule={schedule}
                     onChange={(next) => update(() => next)}
+                    onReport={w=>setDialog({kind:"report",workoutId:w.id})}
                   />
                   </details>
                     </>}
@@ -1221,6 +1231,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                     sport={sportFilter}
                     onRecovery={() => navigate("recovery")}
                     onEdit={(w) => setDialog({ kind: "edit", workout: w })}
+                    onReport={w=>setDialog({kind:"report",workoutId:w.id})}
                     onDelete={(w) => {
                       if (
                         window.confirm(
@@ -1544,25 +1555,31 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
               update((s) => dialog.session
                 ? recordSessionActivity(s, dialog.session, w, outcome ?? "full")
                 : ({ ...s, workouts: mergeWorkouts(s.workouts, [w]) }));
-              setDialog(null);
+              setDialog({kind:"report",workoutId:w.id});
               setNotice("Activity saved.");
             }}
           />
         </Modal>
       ) : null}
+      {dialog?.kind==="report" ? (
+        <Modal key={"report:"+dialog.workoutId} title="Workout report" subtitle="Recorded evidence, athlete feedback and current plan context." wide onClose={()=>setDialog(null)}>
+          {reportWorkout?<WorkoutReportPanel state={state} schedule={schedule} workoutId={reportWorkout.id} onEdit={()=>setDialog({kind:"edit",workout:reportWorkout})}/>:<p>This activity is no longer available. Close this report and select another activity.</p>}
+        </Modal>
+      ):null}
       {dialog?.kind === "edit" ? (
         <Modal
           title="Edit your activity."
           subtitle="Update the activity details or add a label to compare similar workouts."
           onClose={() => setDialog(null)}
         >
+          {guard=><><button type="button" className="button secondary" onClick={()=>guard(()=>setDialog({kind:"report",workoutId:dialog.workout.id}))}>View complete workout report <ArrowRight size={16}/></button>
           <NativeWorkoutTrackImport key={dialog.workout.id} state={state} workout={dialog.workout} disabled={!!demo} onChange={next => {
-            update(() => next); setDialog(null); setNotice("Original HealthKit workout samples saved locally.");
+            update(() => next); setDialog({kind:"report",workoutId:dialog.workout.id}); setNotice("Original HealthKit workout samples saved locally.");
           }} />
           <WorkoutFeedbackPanel key={dialog.workout.id} state={state} schedule={schedule} workout={dialog.workout} onSave={(feedback,rpe)=>{
             const id=dialog.workout.id;
             update(st=>saveWorkoutFeedback(st,id,feedback,rpe));
-            setDialog(null);setNotice("Workout feedback saved.");
+            setDialog({kind:"report",workoutId:id});setNotice("Workout feedback saved.");
           }} />
           <HistoryComparisonPanel key={dialog.workout.id} state={state} workout={dialog.workout} />
           {dialog.workout.track && <TrackQualityPanel track={dialog.workout.track} sport={dialog.workout.sport} />}
@@ -1570,7 +1587,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
           {dialog.workout.track && <SegmentPanel state={state} schedule={schedule} workout={dialog.workout} onSave={segmentReview=>{
             const id=dialog.workout.id;
             update(st=>({...st,workouts:st.workouts.map(w=>w.id===id?{...w,segmentReview}:w)}));
-            setDialog(null);setNotice("Reviewed workout blocks saved.");
+            setDialog({kind:"report",workoutId:id});setNotice("Reviewed workout blocks saved.");
           }} />}
           {dialog.workout.track && <div className="info-strip">
             <p>{dialog.workout.track.points.length.toLocaleString()} raw samples are saved with this activity.</p>
@@ -1592,7 +1609,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
               setDialog(null);
               setNotice("Activity updated.");
             }}
-          />
+          /></>}
         </Modal>
       ) : null}
       {dialog?.kind === "enroll" ? (
@@ -2137,6 +2154,7 @@ function Progress({
   state,
   sport,
   onEdit,
+  onReport,
   onDelete,
   onRecovery,
   activityTools,
@@ -2145,6 +2163,7 @@ function Progress({
   state: AppState;
   sport: Sport | "all";
   onEdit: (w: Workout) => void;
+  onReport: (w: Workout) => void;
   onDelete: (w: Workout) => void;
   onRecovery: () => void;
 }) {
@@ -2355,6 +2374,7 @@ function Progress({
                 {w.rpe !== undefined ? <span>Effort {w.rpe}/10</span> : null}
               </div>
               <div className="activity-actions">
+                <button className="icon-button" type="button" aria-label={`View workout report for ${sportNames[w.sport]} on ${prettyDate(w.date)}`} title="Workout report" onClick={()=>onReport(w)}><ChartNoAxesColumnIncreasing size={17}/></button>
                 <button
                   className="icon-button"
                   aria-label={`Edit ${sportNames[w.sport]} activity on ${prettyDate(w.date)}`}
