@@ -1,3 +1,5 @@
+import {decideAdaptiveOption} from "./features/planning/adaptivePlanning";
+import type {AdaptiveIntent} from "./features/planning/adaptivePlanning";
 import {evaluateCoachingRules,decideCoachingRule,pendingCoachingRules} from "./coaching/rules";
 import type {CoachingRecommendation} from "./coaching/rules";
 import CoachingJournalPanel from "./features/planning/CoachingJournalPanel";
@@ -178,6 +180,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
     "calendar" | "availability" | "athlete" | "journal"
   >("calendar");
   const [planningView, setPlanningView] = useState("week");
+  const [adaptiveTarget,setAdaptiveTarget]=useState<{id:string;intent:AdaptiveIntent}>();
   const [toolkitSection, setToolkitSection] = useState("home");
   const [toolkitSessionId, setToolkitSessionId] = useState<string>();
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -886,6 +889,12 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                   {planWorkspace === "availability" ? (
                     <PlanningHub
                       initialView={planningView}
+                      adaptiveSessionId={adaptiveTarget?.id}
+                      adaptiveIntent={adaptiveTarget?.intent}
+                      onAdaptiveDecision={(option,decision,day)=>{
+                        const next=decideAdaptiveOption(state,option,decision,day);
+                        update(current=>{if(current===state)return next;try{return decideAdaptiveOption(current,option,decision,day);}catch{return current;}});
+                      }}
                       onViewChange={setPlanningView}
                       selectedWeek={week}
                       onWeekChange={setWeek}
@@ -916,7 +925,12 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                     if(r.action==="checkin"){setDialog({kind:"checkin",date:today});return;}
                     if(r.action==="recovery"){navigate("recovery");return;}
                     if(r.action==="progress"){setProgressWorkspace("overview");navigate("progress");return;}
-                    if(r.action==="planning"&&confirmLeavePage()){setPlanningView("adjust");setPlanWorkspace("availability");}
+                    if(r.action==="planning"&&confirmLeavePage()){
+                      const target=baseSchedule.find(s=>s.id===r.sessionId);
+                      setAdaptiveTarget(target?{id:target.id,intent:r.ruleId==="symptoms"?"hold":r.ruleId==="recovery"?"recovery":"move"}:undefined);
+                      if(target)setWeek(getWeekStart(target.date,weekStartsOn));
+                      setPlanningView("adjust");setPlanWorkspace("availability");
+                    }
                   }} onChange={next=>update(()=>next)} onReport={workoutId=>setDialog({kind:"report",workoutId})} onPlanHistory={()=>{if(confirmLeavePage()){setPlanningView("adjust");setPlanWorkspace("availability");}}}/> : null}
                   {planWorkspace === "calendar" ? (
                     <>

@@ -1,0 +1,10 @@
+.adaptive-planning,.adaptive-preview,.adaptive-option{display:grid;gap:12px;min-width:0;overflow-wrap:anywhere}
+.adaptive-planning h2,.adaptive-planning h3,.adaptive-planning p{margin:0}
+.adaptive-option{border:1px solid var(--line,#deded8);border-radius:12px;padding:12px}
+.adaptive-option p,.adaptive-preview p{line-height:1.5}
+.adaptive-option .table-scroll{overflow:auto}
+.adaptive-option table{width:100%;border-collapse:collapse;text-align:left;font-size:.84rem}
+.adaptive-option th,.adaptive-option td{padding:8px;vertical-align:top;border-bottom:1px solid var(--line,#deded8)}
+.adaptive-option details>summary,.adaptive-preview details>summary{cursor:pointer;font-weight:650;min-height:40px;padding:10px 0}
+.adaptive-option details p{padding:6px 0}
+.adaptive-option .button-row{flex-wrap:wrap}

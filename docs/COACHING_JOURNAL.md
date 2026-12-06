@@ -11,3 +11,5 @@ Storage is an optional, validated version-1 coaching field in the account's exis
 ## Rule-based recommendations
 
 The journal now includes local, deterministic review recommendations. The same input state, schedule and civil date produce the same ordered results. Each rule has a version, evidence references, research links, limits and an explicit review action. Accept for review or decline; acceptance records a decision, not an applied schedule patch. Unchanged evidence already reviewed is labeled reviewed; new evidence can reopen the recommendation. Current symptom prompts remain visible even after acknowledgement. See [rule registry and decision boundaries](COACHING_RULES.md).
+
+Adaptive calendar options are recorded as plan decisions, with typed recommendation evidence and the exact calendar patches. Accepting a coaching review alone still makes no calendar change. Review the separate before/after plan preview and explicitly accept an option. A calendar swap is an atomic decision; later changes or linked workouts can prevent an automatic undo.

@@ -1,3 +1,5 @@
+import AdaptivePlanPanel from "./AdaptivePlanPanel";
+import type {AdaptiveIntent,AdaptiveOption} from "./adaptivePlanning";
 import { useState } from "react";
 import type { AppState, ScheduledSession, Sport } from "../../types";
 import { civilDay } from "../../lib/planner";
@@ -37,6 +39,9 @@ export interface PlanningHubProps {
   onWeekChange?: (week: string) => void;
   initialView?: string;
   onViewChange?: (view: string) => void;
+  adaptiveSessionId?:string;
+  adaptiveIntent?:AdaptiveIntent;
+  onAdaptiveDecision?:(option:AdaptiveOption,decision:"accepted"|"declined",today:string)=>void;
 }
 const label = (d: string) =>
   new Date(`${d}T12:00:00`).toLocaleDateString(undefined, {
@@ -65,6 +70,7 @@ export default function PlanningHub({
   onWeekChange,
   initialView = "week",
   onViewChange,
+  adaptiveSessionId,adaptiveIntent,onAdaptiveDecision,
 }: PlanningHubProps) {
   const today = dateKey(new Date()),
     p = planningFor(state);
@@ -607,8 +613,9 @@ export default function PlanningHub({
       </section>
       </>}
       {view === "adjust" && <>
+      <AdaptivePlanPanel key={week+":"+(adaptiveSessionId??"")+":"+(adaptiveIntent??"")} state={state} today={today} week={week} initialSessionId={adaptiveSessionId} initialIntent={adaptiveIntent} onChange={onChange} onDecide={onAdaptiveDecision} onOpenSession={onOpenSession}/>
       <section className="panel planning-section">
-        <h2>Adjust a busy week or return after a break</h2>
+        <h2>Manual time-budget and source workout options</h2>
         <p>
           Choose sessions to skip, or look for a shorter workout below. Trainkit keeps completed sessions, skills lessons, linked bike-to-run sessions (bricks) and goal sessions out of these suggestions.
         </p>
@@ -1086,7 +1093,7 @@ export default function PlanningHub({
                     >
                       {patch.date ? label(patch.date) : "Recorded session"} ·{" "}
                       {patch.title ?? patch.sessionId} ·{" "}
-                      {patch.before?.status ?? "planned"} → {patch.after.status}
+                      {patch.before?.date??patch.date??"Original date"} → {patch.after.date??patch.date??"Same date"} · {patch.before?.status??"planned"} → {patch.after.status??"planned"}{patch.after.durationMin!==patch.before?.durationMin&&patch.after.durationMin!==undefined?" · "+patch.after.durationMin+" min booking":""}
                     </span>
                   ))}
                   {h.alternativePatches?.map((patch) => (
@@ -1105,11 +1112,11 @@ export default function PlanningHub({
                   <button
                     className="button secondary"
                     onClick={() => {
-                      const result = undoAdaptation(state, h.id);
+                      const result = undoAdaptation(state, h.id,today);
                       onChange(result.state);
                       setPreview(null);
                       setMessage(
-                        `Undid ${result.restored} change${result.restored === 1 ? "" : "s"}; preserved ${result.preserved} subsequently changed statuses or substitutions. Later date and duration edits were preserved.`,
+                        h.adaptive&&result.restored===0&&result.preserved>0?"The adaptive decision cannot be safely undone as a whole. Later edits, linked/completed work or calendar conflicts were preserved.":`Undid ${result.restored} change${result.restored === 1 ? "" : "s"}; preserved ${result.preserved} subsequently changed entries. Later independent edits were preserved.`,
                       );
                     }}
                   >

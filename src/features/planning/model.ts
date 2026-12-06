@@ -7,7 +7,8 @@ import type {
   PlanDefinition,
   PlanTemplate,
 } from "../../types";
-import { civilDay, dateString } from "../../lib/planner";
+import { buildSchedule, civilDay, dateString } from "../../lib/planner";
+import type {JournalEvidence} from "../../coaching/journal";
 import { plans } from "../../data/plans";
 import { getWeekStart } from "../../lib/week";
 
@@ -51,12 +52,14 @@ export interface AlternativePatch {
   before?: AlternativeReference;
   after: AlternativeReference;
 }
+export interface AdaptiveDecisionMetadata {version:1;key:string;kind:"move"|"swap"|"skip"}
 export interface Adaptation {
   id: string;
   createdAt: string;
   week: string;
   reason: string;
   decision: "accepted" | "declined" | "undone";
+  adaptive?: AdaptiveDecisionMetadata;
   patches: OverridePatch[];
   alternativePatches?: AlternativePatch[];
 }
@@ -81,6 +84,8 @@ export interface Proposal {
   patches: OverridePatch[];
   alternativePatches?: AlternativePatch[];
   notes: string[];
+  evidence?: JournalEvidence[];
+  adaptive?: AdaptiveDecisionMetadata;
 }
 export type AdaptationAction =
   | "cap"
@@ -232,6 +237,7 @@ export function validatePlanning(value: unknown): value is PlanningState {
         date(h.week) &&
         text(h.reason, 1000) &&
         choice(h.decision, ["accepted", "declined", "undone"]) &&
+        (h.adaptive===undefined||object(h.adaptive)&&h.adaptive.version===1&&text(h.adaptive.key,100,1)&&choice(h.adaptive.kind,["move","swap","skip"])) &&
         list(
           h.patches,
           10000,
@@ -414,7 +420,8 @@ function protectedSession(state: AppState, s: ScheduledSession): boolean {
     s.beforeContinuation ||
     s.progression === "skills" ||
     s.status !== "planned" ||
-    state.overrides[s.id]?.status === "done"
+    state.overrides[s.id]?.status === "done" ||
+    state.insights?.matches.some(m=>m.sessionId===s.id)
   )
     return true;
   const enrollment = state.enrollments.find((e) => e.id === s.enrollmentId);
@@ -545,6 +552,7 @@ export function decideProposal(
     alternatives = { ...p.alternatives };
   if (decision === "accepted")
     for (const patch of proposal.patches) {
+      if(state.insights?.matches.some(m=>m.sessionId===patch.sessionId))throw new Error("A recording is linked to this session. Review its match before changing the plan.");
       if (
         JSON.stringify(overrides[patch.sessionId]) !==
         JSON.stringify(patch.before)
@@ -556,6 +564,7 @@ export function decideProposal(
     }
   if (decision === "accepted")
     for (const patch of proposal.alternativePatches ?? []) {
+      if(state.insights?.matches.some(m=>m.sessionId===patch.sessionId))throw new Error("A recording is linked to this session. Review its match before changing the plan.");
       if (
         state.overrides[patch.sessionId]?.status === "done" ||
         state.overrides[patch.sessionId]?.status === "skipped"
@@ -576,6 +585,7 @@ export function decideProposal(
     week: proposal.week,
     reason: proposal.reason,
     decision,
+    ...(proposal.adaptive?{adaptive:{...proposal.adaptive}}:{}),
     patches: proposal.patches,
     ...(proposal.alternativePatches ? { alternativePatches: proposal.alternativePatches } : {}),
   };
@@ -588,6 +598,7 @@ export function decideProposal(
 export function undoAdaptation(
   state: AppState,
   id: string,
+  today?:string,
 ): { state: AppState; restored: number; preserved: number } {
   const p = planningFor(state),
     record = p.history.find((h) => h.id === id),
@@ -597,10 +608,48 @@ export function undoAdaptation(
     preserved = 0;
   if (!record || record.decision !== "accepted")
     return { state, restored, preserved };
+  if(record.adaptive){
+    // A move/swap is one atomic calendar decision. Never partly undo a
+    // swap or restore a booking into completed/linked work or a new conflict.
+    const local=new Date();
+    const currentDay=today??local.getFullYear()+"-"+String(local.getMonth()+1).padStart(2,"0")+"-"+String(local.getDate()).padStart(2,"0");
+    const changes=record.patches;
+    const cannot=()=>({state,restored:0,preserved:changes.length});
+    if(changes.some(p=>state.insights?.matches.some(m=>m.sessionId===p.sessionId)||state.overrides[p.sessionId]?.status==="done"))return cannot();
+    for(const patch of changes){
+      const current=overrides[patch.sessionId];
+      const fields=(["date","durationMin","status"] as const).filter(k=>patch.before?.[k]!==patch.after[k]);
+      if(!fields.length||fields.some(k=>current?.[k]!==patch.after[k]))return cannot();
+      const next={...current};
+      for(const field of fields){
+        if(patch.before?.[field]===undefined)delete next[field];
+        else if(field==="date")next.date=patch.before.date;
+        else if(field==="durationMin")next.durationMin=patch.before.durationMin;
+        else next.status=patch.before.status;
+      }
+      if(Object.keys(next).length)overrides[patch.sessionId]=next;else delete overrides[patch.sessionId];
+    }
+    if(record.adaptive.kind!=="skip"){
+      const restoredSchedule=applyAlternatives(buildSchedule(state.enrollments,overrides,state.personalPlans),p,state.personalPlans);
+      const ids=new Set(changes.map(c=>c.sessionId));
+      for(const patch of changes){
+        const session=restoredSchedule.find(s=>s.id===patch.sessionId);
+        if(!session||session.date<currentDay||session.status!=="planned"||session.beforeContinuation||session.date!==(patch.before?.date??patch.date)||
+           restoredSchedule.some(s=>s.id!==session.id&&s.date===session.date&&s.status!=="skipped"&&!s.beforeContinuation)||
+           state.workouts.some(w=>w.date===session.date&&w.date<=currentDay)||
+           (state.athlete?.strength??[]).some(s=>s.date===session.date&&s.status!=="skipped"))return cannot();
+        if(conflicts(restoredSchedule,p,session.date,state.athlete?.strength)[0].messages.length)return cannot();
+        const later=restoredSchedule.some(s=>!ids.has(s.id)&&s.enrollmentId===session.enrollmentId&&s.status!=="skipped"&&!s.beforeContinuation&&
+          (s.week<session.week&&s.date>=session.date||s.week>session.week&&s.date<=session.date));
+        if(later)return cannot();
+      }
+    }
+    return {state:recordPlanUndo(withPlanning({...state,overrides},{...p,history:p.history.map(h=>h.id===id?{...h,decision:"undone"}:h)}),record,changes.length,0),restored:changes.length,preserved:0};
+  }
   for (const patch of record.patches) {
     const current = overrides[patch.sessionId];
     // Undo only the field changed by this feature, preserving later date/duration edits.
-    if (current?.status === patch.after.status) {
+    if (!state.insights?.matches.some(m=>m.sessionId===patch.sessionId) && current?.status === patch.after.status) {
       const next = { ...current };
       if (patch.before?.status === undefined) delete next.status;
       else next.status = patch.before.status;
@@ -614,6 +663,7 @@ export function undoAdaptation(
     if (
       status !== "done" &&
       status !== "skipped" &&
+      !state.insights?.matches.some(m=>m.sessionId===patch.sessionId) &&
       sameAlternative(alternatives[patch.sessionId], patch.after)
     ) {
       if (patch.before) alternatives[patch.sessionId] = { ...patch.before };

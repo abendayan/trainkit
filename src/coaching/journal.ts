@@ -166,9 +166,10 @@ export function appendReviewedRule(state:AppState,record:CoachingDecision){
   if(j.decisions.some(d=>d.rule?.id===ref.id&&d.rule.version===ref.version&&d.rule.key===ref.key&&d.rule.signature===ref.signature&&d.title===record.title&&JSON.stringify(d.evidence)===JSON.stringify(record.evidence)))return state;
   return save(state,{...j,decisions:[record,...j.decisions]});
 }
-function planSnapshot(record:Adaptation,notes:string[],origin:CoachingDecision["origin"],decisionDate:string):CoachingDecision{
+function planSnapshot(record:Adaptation,notes:string[],origin:CoachingDecision["origin"],decisionDate:string,context:JournalEvidence[]=[]):CoachingDecision{
   const ref:EvidenceReference={kind:"adaptation",id:record.id,date:record.week};
   const entries:JournalEvidence[]=[evidence("plan","Original proposal",record.reason||"Plan adjustment",ref)];
+  entries.push(...context.slice(0,30));
   entries.push(...notes.filter(Boolean).slice(0,12).map(n=>evidence("plan","Proposal context",n,ref)));
   for(const patch of record.patches.slice(0,30))entries.push(evidence("plan","Session change",(patch.title??patch.sessionId)+": "+JSON.stringify(patch.before??{})+" → "+JSON.stringify(patch.after),{kind:"plan-session",id:patch.sessionId,date:patch.date??record.week}));
   for(const patch of (record.alternativePatches??[]).slice(0,15))entries.push(evidence("plan","Source substitution",patch.title+": "+JSON.stringify(patch.before??{})+" → "+JSON.stringify(patch.after),{kind:"plan-session",id:patch.sessionId,date:patch.date}));
@@ -181,7 +182,7 @@ function planSnapshot(record:Adaptation,notes:string[],origin:CoachingDecision["
 export function recordPlanDecision(state:AppState,record:Adaptation,proposal:Proposal,now=new Date()){
   const j=journalFor(state);
   if(j.decisions.some(d=>d.adaptationId===record.id))return state;
-  return save(state,{...j,decisions:[planSnapshot(record,proposal.notes,"plan-proposal",localDay(now)),...j.decisions]});
+  return save(state,{...j,decisions:[planSnapshot(record,proposal.notes,"plan-proposal",localDay(now),proposal.evidence),...j.decisions]});
 }
 export function recordPlanUndo(state:AppState,record:Adaptation,restored:number,preserved:number,now=new Date()){
   const j=journalFor(state);

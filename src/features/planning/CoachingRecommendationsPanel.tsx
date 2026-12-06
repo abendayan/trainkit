@@ -41,6 +41,7 @@ export default function CoachingRecommendationsPanel({recommendations,onReview,o
           {r.sources.map(id=>{const s=RULE_SOURCES[id];return <div key={id} className="coaching-rule-source"><a href={s.url} target="_blank" rel="noreferrer">{s.title}</a><small>{s.strength}. {s.limit}</small></div>;})}
         </details>
         <div className="button-row"><button type="button" className="button secondary" onClick={()=>onAction(r)}>{actions[r.action]}</button>
+          {r.sessionId&&r.action!=="planning"&&(r.ruleId==="recovery"||r.ruleId==="symptoms")&&<button type="button" className="button secondary" onClick={()=>onAction({...r,action:"planning"})}>Preview plan options</button>}
           {!r.reviewed&&editing!==id&&<button type="button" className="button secondary" onClick={()=>{setEditing(id);setNote("");setMessage("");}}>Record decision</button>}</div>
         {!r.reviewed&&editing===id&&<div className="form"><label>Reason or follow-up note (optional)<textarea rows={3} maxLength={1000} value={note} onChange={e=>setNote(e.target.value)}/></label>
           {r.reviewOn&&<p className="tiny muted">Accepting for review adds a journal follow-up on {r.reviewOn}. You can change or close it in the journal.</p>}
