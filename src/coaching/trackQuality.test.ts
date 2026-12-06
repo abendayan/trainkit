@@ -11,6 +11,7 @@ describe("raw track quality",()=>{
     const report=analyzeTrackQuality(track,"run");
     expect(report.flags).toEqual(expect.arrayContaining([expect.objectContaining({code:"hr-spike",pointIndex:1,level:"suspect"}),expect.objectContaining({code:"outside-hr-bounds",pointIndex:3,level:"invalid"})]));
     expect(report.metrics.heartRate.invalidSamples).toBe(1);
+    expect(report.flags.some(f=>f.metric==="heartRate"&&f.pointIndex===2)).toBe(false);
     expect(report.metrics.gps.samples).toBe(0);
     expect(JSON.stringify(track)).toBe(original);
   });

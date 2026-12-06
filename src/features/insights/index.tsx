@@ -1,3 +1,4 @@
+import SegmentPanel from "./SegmentPanel";
 import TrackQualityPanel from "./TrackQualityPanel";
 import { useState } from "react";
 import type { FormEvent } from "react";
@@ -178,6 +179,7 @@ export default function InsightsHub({
         {selected && (
           <div key={selected.id} className="tk-activity-editor">
             {selected.track && <TrackQualityPanel track={selected.track} sport={selected.sport} />}
+            {selected.track && <SegmentPanel state={state} schedule={schedule} workout={selected} onSave={segmentReview=>onChange({...state,workouts:state.workouts.map(w=>w.id===selected.id?{...w,segmentReview}:w)})} />}
             {detailError(insights.perWorkout[selected.id] ?? {}, selected) && (
               <p className="tk-error" role="status">
                 Saved measurements need review after this activity’s totals

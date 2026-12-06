@@ -1,3 +1,4 @@
+import SegmentPanel from "./features/insights/SegmentPanel";
 import TrackQualityPanel from "./features/insights/TrackQualityPanel";
 import WorkoutFileImport from "./features/connections/WorkoutFileImport";
 import NativeWorkoutTrackImport from "./features/connections/NativeWorkoutTrackImport";
@@ -1555,6 +1556,11 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
             update(() => next); setDialog(null); setNotice("Original HealthKit workout samples saved locally.");
           }} />
           {dialog.workout.track && <TrackQualityPanel track={dialog.workout.track} sport={dialog.workout.sport} />}
+          {dialog.workout.track && <SegmentPanel state={state} schedule={schedule} workout={dialog.workout} onSave={segmentReview=>{
+            const id=dialog.workout.id;
+            update(st=>({...st,workouts:st.workouts.map(w=>w.id===id?{...w,segmentReview}:w)}));
+            setDialog(null);setNotice("Reviewed workout blocks saved.");
+          }} />}
           {dialog.workout.track && <div className="info-strip">
             <p>{dialog.workout.track.points.length.toLocaleString()} raw samples are saved with this activity.</p>
             <button className="text-button danger" onClick={() => {

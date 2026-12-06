@@ -1,3 +1,4 @@
+import { validateSegmentReview } from "../coaching/segmentation";
 import { validWorkoutTrack, checkTrackBudget } from "../coaching/tracks";
 import { validatePrescription } from "../coaching/prescriptions";
 import { validWorkoutMetrics } from "../../server/workout-metrics.js";
@@ -82,7 +83,8 @@ const workout = (v: unknown): v is Workout =>
   str(v.sourceName, 300) &&
   optional(v.notes, (x) => str(x, 10000)) &&
   optional(v.benchmark, (x) => str(x, 300)) &&
-  optional(v.track, validWorkoutTrack);
+  optional(v.track, validWorkoutTrack) &&
+  optional(v.segmentReview, validateSegmentReview);
 function validate(v: unknown): v is AppState {
   if (
     !obj(v) ||

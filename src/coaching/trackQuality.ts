@@ -80,7 +80,7 @@ export function analyzeTrackQuality(track: WorkoutTrack, sport: Sport): TrackQua
   const indexed = track.points.map((point,index)=>({point,index}));
   for (const metric of ["heartRate","gps","distance","power","speed"] as const) {
     const samples = indexed.filter(({point})=>has(point,metric));
-    const invalid = new Set<number>(), suspect = new Set<number>();
+    const invalid = new Set<number>(), suspect = new Set<number>(), isolatedSpikes = new Set<number>();
     let gaps = 0, largestGap: number | undefined;
     const flag = (s: Indexed, code: QualityCode, level: QualityFlag["level"], observed?: number, threshold?: number, previous?: Indexed) => {
       flags.push({metric,code,level,pointIndex:s.index,timeMs:s.point.timeMs,
@@ -116,8 +116,9 @@ export function analyzeTrackQuality(track: WorkoutTrack, sport: Sport): TrackQua
           Math.abs(prev.point.heartRate!-next.point.heartRate!)<=P.returnHrBpm &&
           Math.min(Math.abs(p.heartRate!-prev.point.heartRate!),Math.abs(p.heartRate!-next.point.heartRate!))>=P.isolatedHrBpm;
         if (isolated) {
+          isolatedSpikes.add(s.index);
           flag(s,"hr-spike","suspect",Math.abs(p.heartRate!-(prev.point.heartRate!+next.point.heartRate!)/2),P.isolatedHrBpm,prev);
-        } else if (prev && sameSegment(prev,s) && validHr(prev.point)) {
+        } else if (prev && sameSegment(prev,s) && validHr(prev.point) && !isolatedSpikes.has(prev.index)) {
           const dt=seconds(prev,s), change=Math.abs(p.heartRate!-prev.point.heartRate!);
           if (dt===0 && change>10) flag(s,"hr-clock-conflict","suspect",change,10,prev);
           else if (dt>0 && dt<=P.abruptHrSeconds && change>=P.abruptHrBpm) flag(s,"hr-abrupt-change","suspect",change,P.abruptHrBpm,prev);

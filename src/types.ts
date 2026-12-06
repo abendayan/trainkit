@@ -1,6 +1,7 @@
 import type { PlanningState } from "./features/planning";
 import type { WorkoutPrescription } from "./coaching/prescriptions";
 import type { WorkoutTrack } from "./coaching/tracks";
+import type { SegmentReview } from "./coaching/segmentation";
 import type { InsightsState } from "./features/insights";
 import type { ConnectionsState } from "./features/connections";
 import type { AthleteState } from "./features/athlete/model";
@@ -22,6 +23,7 @@ export interface Workout extends WorkoutMetrics {
   notes?: string;
   benchmark?: string;
   track?: WorkoutTrack;
+  segmentReview?: SegmentReview;
 }
 export interface DailyMetric {
   date: string;
