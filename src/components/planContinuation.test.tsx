@@ -58,7 +58,7 @@ describe("rendered continuation form", () => {
     expect(selectedArticle).not.toContain("<details");
     expect(markup).toContain('type="date" required="" value="2027-01-20"');
     expect(markup).toContain("3 earlier workouts");
-    expect(markup).toContain("No earlier workout is automatically marked complete.");
+    expect(markup).toContain("Earlier workouts are not marked complete automatically.");
     const calendar = markup.match(/<ol class="continuation-calendar">([\s\S]*?)<\/ol>/)?.[1] ?? "";
     expect(calendar).toContain("Jan 20, 2027");
     expect(calendar.match(/<li>/g)).toHaveLength(7);
@@ -97,9 +97,9 @@ describe("rendered prior Health review", () => {
     const markup = renderReview(state);
     expect(markup).toContain("Unverified");
     expect(markup).toContain("No available Apple Health activity of the same sport within two days");
-    expect(markup).toContain("sync delay");
-    expect(markup).toContain("Health permission gap");
-    expect(markup).toContain("They do not establish completion or non-completion");
+    expect(markup).toMatch(/sync delay|sync or permission gap/);
+    expect(markup).toMatch(/limited Health permissions|permission gap/);
+    expect(markup).toMatch(/It does not tell us whether you completed the workout|stay unconfirmed until you review/);
     expect(markup).not.toContain("Confirm full workout</button>");
     expect(state.overrides).toEqual({});
     expect(state.insights?.matches).toEqual([]);
@@ -130,7 +130,7 @@ describe("rendered prior Health review", () => {
     state.overrides = { [`${enrollmentId}:source-1`]: { status: "done" } };
     const markup = renderReview(state);
     expect(markup).toContain("Confirmed full workout");
-    expect(markup).toContain("Confirmed partial workout — full prescription uncompleted");
+    expect(markup).toContain("Partially completed · not marked complete");
     expect(markup).toContain("Average heart rate: 146 bpm");
     expect(markup).toContain("Heart rate not recorded");
     expect(markup).toContain("Distance not recorded");
@@ -139,7 +139,7 @@ describe("rendered prior Health review", () => {
     expect(markup).toContain("2 linked");
     expect(markup).toContain("Manual log · Earlier manual record");
     expect(markup).not.toContain("Apple Health · Earlier manual record");
-    expect(markup).toContain("Manage or unlink an existing match in Activity insights");
+    expect(markup).toMatch(/Manage or unlink an existing match in Activity insights|Manage or remove this link in Progress/);
   });
 
   it("bounds long prior history to eight accessible review rows per page", () => {

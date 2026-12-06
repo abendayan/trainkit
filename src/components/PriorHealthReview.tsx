@@ -40,7 +40,7 @@ export default function PriorHealthReview({ state, schedule, enrollment, onChang
     try {
       onChange(confirmPriorHealthMatch(state, { session, workout }, outcome, true));
       setError("");
-      setMessage(`${session.title}: ${outcome === "full" ? "full workout confirmed and marked complete" : "partial workout confirmed; the full workout remains uncompleted"}.`);
+      setMessage(`${session.title}: ${outcome === "full" ? "full workout confirmed and marked complete" : "partial workout confirmed; the workout is not marked complete"}.`);
     } catch (cause) {
       setMessage("");
       setError(cause instanceof Error ? cause.message : "Could not confirm this activity. Review the latest data and try again.");
@@ -48,8 +48,8 @@ export default function PriorHealthReview({ state, schedule, enrollment, onChang
   };
 
   return <section className="form prior-health-review" aria-label="Review earlier Apple Health activity matches">
-    <p>Review earlier workouts against your recorded Apple Health activities. A similar date and sport only suggest a possible match; confirm whether you completed the full prescription or part of it.</p>
-    <p className="muted">Earlier planned workouts without a confirmed match remain unverified. Missing activities can reflect a sync delay, incomplete export, recording gap, or Health permission gap. They do not establish completion or non-completion.</p>
+    <p>Compare each planned workout with your Apple Health activities. Check the details, then confirm whether you completed all or part of the workout.</p>
+    <p className="muted">A missing activity may mean a recording gap, a sync delay or limited Health permissions. It does not tell us whether you completed the workout. Earlier workouts stay unconfirmed until you review them.</p>
     <p role="status">{rows.length} earlier {rows.length === 1 ? "workout" : "workouts"} · {confirmedCount} linked · {rows.length - confirmedCount} without an activity link</p>
     {error && <p className="alert error" role="alert">{error}</p>}
     {message && <p className="alert" role="status">{message}</p>}
@@ -60,7 +60,7 @@ export default function PriorHealthReview({ state, schedule, enrollment, onChang
         <option value="all">All ({rows.length})</option>
       </select>
     </label>}
-    {!rows.length && <p className="alert">There are no earlier eligible workouts before this continuation point.</p>}
+    {!rows.length && <p className="alert">There are no earlier workouts to review.</p>}
     {!!rows.length && !filtered.length && <p>No workouts in this view. Use the filter to review the other entries.</p>}
     <div className="prior-health-list">{visible.map(({ session, suggestions }) => {
       const match = matchFor(session.id);
@@ -71,11 +71,11 @@ export default function PriorHealthReview({ state, schedule, enrollment, onChang
       return <article key={session.id} className="prior-health-row">
         <h3>Week {session.week} · Workout {session.sequence}: {session.title}</h3>
         <p className="muted">Plan date: {session.date} · {sportNames[session.sport]} · {session.durationMin === undefined ? "Duration not specified" : `${session.durationMin} min`}{session.distanceKm === undefined ? "" : ` · ${session.distanceKm} km`}</p>
-        <details><summary>Read workout prescription</summary><p className="workout-prescription">{session.detail}</p></details>
+        <details><summary>Read planned workout</summary><p className="workout-prescription">{session.detail}</p></details>
         {match ? <>
-          <p><strong>{match.outcome === "full" ? "Confirmed full workout" : match.outcome === "partial" ? "Confirmed partial workout — full prescription uncompleted" : "Linked substitution"}</strong></p>
+          <p><strong>{match.outcome === "full" ? "Confirmed full workout" : match.outcome === "partial" ? "Partially completed · not marked complete" : "Linked substitution"}</strong></p>
           {linked ? <ActivityRecord workout={linked} /> : <p className="muted">The linked activity is no longer available.</p>}
-          <p className="tiny muted">Manage or unlink an existing match in Activity insights.</p>
+          <p className="tiny muted">Manage or remove this link in Progress → Workout details & plan matches.</p>
         </> : <>
           <p><strong>{session.status === "done" ? "Previously marked complete · no activity link" : session.status === "skipped" ? "Previously skipped · no activity link" : "Unverified"}</strong></p>
           {suggestions.length ? <>
@@ -94,7 +94,7 @@ export default function PriorHealthReview({ state, schedule, enrollment, onChang
                 <button type="button" className="button primary" onClick={() => confirm(session, selected, "full")}>Confirm full workout</button>
                 <button type="button" className="button" onClick={() => confirm(session, selected, "partial")}>Confirm partial workout</button>
               </div>
-              <p className="tiny muted">Full marks this workout complete. Partial links the activity and leaves the full workout uncompleted.</p>
+              <p className="tiny muted">Confirm full workout marks the session complete. Confirm partial workout links the activity without marking the session complete.</p>
             </>}
           </> : <p className="muted">No available Apple Health activity of the same sport within two days. An activity may already be linked or excluded. Import or sync Health data and review this workout again; its current status is preserved.</p>}
         </>}

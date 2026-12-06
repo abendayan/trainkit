@@ -45,7 +45,7 @@ export default function NativeCalendar({
       <section className="panel">
         <h2>Apple Calendar connection</h2>
         <p>
-          Direct calendar access requires the native iPhone companion. Use the
+          Direct calendar access requires the Trainkit iPhone app. Use the
           .ics import/export in My plan → Fit my week for Apple or Google
           Calendar in this browser. Google account authorization and live Google
           Calendar sync are not connected.
@@ -107,7 +107,7 @@ export default function NativeCalendar({
           });
         }}
       >
-        Connect Apple Calendar & choose calendars
+        Choose Apple calendars
       </button>
       {!!calendars.length && (
         <>
@@ -159,11 +159,10 @@ export default function NativeCalendar({
             ))}
           </fieldset>
           <p className="tiny">
-            Recurring instances and timezones are resolved by Apple Calendar.
+            Apple Calendar supplies recurring events and their time zones.
             Free, cancelled, and previously exported Trainkit events are
             excluded. Only busy dates/times are retained; your event titles are
-            not imported. This replaces previous native busy blocks within the
-            chosen range. Imported .ics blocks remain.
+            not imported. This replaces busy times previously read from Apple Calendar for these dates. Busy times imported from .ics files are kept.
           </p>
           <button
             className="button secondary"
@@ -184,7 +183,7 @@ export default function NativeCalendar({
               });
             }}
           >
-            Read selected busy time
+            Import busy times
           </button>
           <label>
             Add Trainkit sessions to
@@ -196,7 +195,7 @@ export default function NativeCalendar({
                 setPreview(undefined);
               }}
             >
-              <option value="">Choose a writable calendar</option>
+              <option value="">Choose a calendar you can add events to</option>
               {calendars
                 .filter((c) => c.writable)
                 .map((c) => (
@@ -214,7 +213,7 @@ export default function NativeCalendar({
                 const calendar = calendars.find(
                   (c) => c.id === target && c.writable,
                 );
-                if (!calendar) throw new Error("Choose a writable calendar.");
+                if (!calendar) throw new Error("Choose a calendar you can add events to.");
                 const events = plannedCalendarEvents(latest.current, from, to);
                 setPreview({
                   events,
@@ -224,7 +223,7 @@ export default function NativeCalendar({
               });
             }}
           >
-            Preview planned calendar export
+            Preview sessions to add
           </button>
         </>
       )}
@@ -274,7 +273,7 @@ export default function NativeCalendar({
               });
             }}
           >
-            Confirm add to Apple Calendar
+            Add sessions to Apple Calendar
           </button>
           <button
             className="button secondary"
@@ -287,7 +286,7 @@ export default function NativeCalendar({
       )}
       <p className="tiny">
         Apple may sync your chosen calendar through its own account. Exported
-        training prescriptions, source links, and saved fueling plans become
+        workout instructions, source links and saved fueling plans become
         calendar event notes. Choose a private destination calendar. Manage or
         revoke access in iPhone Settings → Privacy & Security → Calendars.
       </p>

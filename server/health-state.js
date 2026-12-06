@@ -1,10 +1,11 @@
+import { workoutMetricKeys, validWorkoutMetrics } from "./workout-metrics.js";
 import { createHash, randomUUID } from "node:crypto";
 
 export const HEALTH_LIMITS = Object.freeze({ maxRecordsPerBatch: 500, maxDeletedIdsPerBatch: 500, maxBodyBytes: 512 * 1024 });
 export const MAX_STATE_BYTES = 24 * 1024 * 1024;
 const MAX_RECORDS = 50000, MAX_TOMBSTONES = 100000, MAX_DEVICES = 20;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-/** @typedef {{id:string,type:'workout'|'sleep'|'restingHeartRate'|'hrv',sourceName:string,sourceBundle:string,start:string,end:string,day:string,sport?:'run'|'bike'|'swim',durationMin?:number,distanceKm?:number,value?:number,avgHeartRate?:number,avgPowerWatts?:number,elevationM?:number,swimStrokeCount?:number,poolLengthM?:number}} HealthRecord */
+/** @typedef {{id:string,type:'workout'|'sleep'|'restingHeartRate'|'hrv',sourceName:string,sourceBundle:string,start:string,end:string,day:string,sport?:'run'|'bike'|'swim',durationMin?:number,distanceKm?:number,value?:number,avgHeartRate?:number,avgPowerWatts?:number,elevationM?:number,swimStrokeCount?:number,poolLengthM?:number} & Partial<Record<import("./workout-metrics.js").WorkoutMetricKey,number>>} HealthRecord */
 /** @typedef {{revision:number,consentId:string,enabled:boolean,consent:{version:number,grantedAt:string},sequence:number,batchId:string|null,batchHash:string|null}} Device */
 /** @typedef {{format:1,generation:string,revision:string,devices:Record<string,Device>,records:Record<string,HealthRecord>,tombstones:Record<string,true>,lastSyncedAt:string|null}} HealthState */
 export class HealthError extends Error {
@@ -31,7 +32,6 @@ function timestamp(value) {
 const text = (value, limit) => typeof value === 'string' && value.length > 0 && value.length <= limit && !/[\u0000-\u001f\u007f]/.test(value);
 /** @param {unknown} value @param {number} low @param {number} high */
 const finite = (value, low, high) => typeof value === 'number' && Number.isFinite(value) && value >= low && value <= high;
-const workoutMetricKeys = /** @type {const} */ (['avgHeartRate','avgPowerWatts','elevationM','swimStrokeCount','poolLengthM']);
 /** @param {unknown} input @returns {HealthRecord} */
 export function validateHealthRecord(input) {
   if (!object(input)) throw new HealthError(400, 'Invalid health record.');
@@ -45,11 +45,7 @@ export function validateHealthRecord(input) {
   if (input.type === 'workout') {
     if (!['run','bike','swim'].includes(input.sport) || !finite(input.durationMin, 0.001, 10080) || input.durationMin > (end-start)/60000 + 1 || (input.distanceKm !== undefined && (!finite(input.distanceKm,Number.MIN_VALUE,10000))) || input.value !== undefined)
       throw new HealthError(400, 'Invalid workout.');
-    if ((input.avgHeartRate !== undefined && !finite(input.avgHeartRate,20,250)) ||
-        (input.avgPowerWatts !== undefined && (input.sport === 'swim' || !finite(input.avgPowerWatts,Number.MIN_VALUE,3000))) ||
-        (input.elevationM !== undefined && (input.sport === 'swim' || !finite(input.elevationM,0,100000))) ||
-        (input.swimStrokeCount !== undefined && (input.sport !== 'swim' || !Number.isSafeInteger(input.swimStrokeCount) || !finite(input.swimStrokeCount,1,1000000))) ||
-        (input.poolLengthM !== undefined && (input.sport !== 'swim' || !finite(input.poolLengthM,Number.MIN_VALUE,1000))))
+    if (!validWorkoutMetrics(input, input.sport))
       throw new HealthError(400, 'Invalid workout measurements.');
   } else if (input.type === 'sleep') {
     if (end <= start || end-start > 86400000 || input.sport !== undefined || input.durationMin !== undefined || input.distanceKm !== undefined || input.value !== undefined)
@@ -76,7 +72,8 @@ export function healthStatus(state, deviceId) {
  * @param {HealthRecord} record
  */
 function sampleContent(record) {
-  const { day: _day, sourceName: _sourceName, distanceKm: _distance, avgHeartRate: _heartRate, avgPowerWatts: _power, elevationM: _elevation, swimStrokeCount: _strokes, poolLengthM: _pool, ...content } = record;
+  const content = Object.fromEntries(Object.entries(record).filter(([key]) =>
+    !['day', 'sourceName', 'distanceKm', ...workoutMetricKeys].includes(key)));
   return JSON.stringify(content);
 }
 /** Validate before any storage mutation. @param {unknown} body @returns {Record<string,any>} */

@@ -33,6 +33,8 @@ export interface PlanningHubProps {
   schedule: ScheduledSession[];
   onChange: (next: AppState) => void;
   onOpenSession?: (session: ScheduledSession) => void;
+  selectedWeek?: string;
+  onWeekChange?: (week: string) => void;
   initialView?: string;
   onViewChange?: (view: string) => void;
 }
@@ -59,6 +61,8 @@ export default function PlanningHub({
   schedule,
   onChange,
   onOpenSession,
+  selectedWeek: requestedWeek,
+  onWeekChange,
   initialView = "week",
   onViewChange,
 }: PlanningHubProps) {
@@ -66,8 +70,10 @@ export default function PlanningHub({
     p = planningFor(state);
   const weekStartsOn = state.profile.weekStartsOn ?? 1;
   const [view, setView] = useState(initialView);
-  const [selectedWeek, setWeek] = useState(today),
-    [action, setAction] = useState<AdaptationAction>("cap"),
+  const [localWeek, setLocalWeek] = useState(today);
+  const selectedWeek = requestedWeek ?? localWeek;
+  const setWeek = (next: string) => { setLocalWeek(next); onWeekChange?.(next); };
+  const [action, setAction] = useState<AdaptationAction>("cap"),
     [cap, setCap] = useState(state.profile.weeklyBudgetMin),
     [selected, setSelected] = useState("");
   const [windowMinutes, setWindowMinutes] = useState(30),
@@ -148,7 +154,7 @@ export default function PlanningHub({
         )
       )
         throw new Error(
-          "A session changed since this preview. Generate a fresh proposal.",
+          "A session changed since this preview. Preview the changes again.",
         );
       if (
         decision === "accepted" &&
@@ -162,14 +168,14 @@ export default function PlanningHub({
         )
       )
         throw new Error(
-          "The source alternative is no longer available. Generate a fresh proposal.",
+          "This replacement workout is no longer available. Preview the changes again.",
         );
       onChange(decideProposal(state, preview, decision));
       setPreview(null);
       setMessage(
         decision === "accepted"
-          ? "Proposal accepted. Original workout prescriptions remain available."
-          : "Proposal declined; schedule unchanged.",
+          ? "Changes saved. You can still view the original workouts."
+          : "Changes dismissed. Your schedule is unchanged.",
       );
     } catch (e) {
       setMessage((e as Error).message);
@@ -191,6 +197,43 @@ export default function PlanningHub({
       <div className="section-switcher" role="group" aria-label="Weekly planning sections">
         {[["week", "This week"], ["availability", "Availability"], ["adjust", "Adjust week"], ["calendar", "Calendar"]].map(([id, label]) => <button key={id} aria-pressed={view === id} onClick={() => { setView(id); onViewChange?.(id); }}>{label}</button>)}
       </div>
+      {(view === "week" || view === "adjust") && <section className="panel planning-section planning-week-controls" aria-label="Planning week">
+        <p><strong>{label(week)} – {label(addCivilDays(week, 6))}</strong></p>
+          <label>
+            Week containing
+            <input
+              type="date"
+              min="1900-01-08"
+              max="2200-12-24"
+              value={week}
+              onChange={(e) => {
+                if (e.target.value) navigateWeek(e.target.value);
+              }}
+            />
+          </label>
+        <div className="planning-actions">
+          <button
+            className="button secondary"
+            disabled={civilDay(addCivilDays(week, -7)) === null}
+            onClick={() => navigateWeek(addCivilDays(week, -7))}
+          >
+            Previous week
+          </button>
+          <button
+            className="button secondary"
+            onClick={() => navigateWeek(today)}
+          >
+            This week
+          </button>
+          <button
+            className="button secondary"
+            disabled={civilDay(addCivilDays(week, 13)) === null}
+            onClick={() => navigateWeek(addCivilDays(week, 7))}
+          >
+            Next week
+          </button>
+        </div>
+      </section>}
       {view === "availability" && <><p className="muted">Changes save automatically. Daily time includes training, setup and travel; your weekly budget remains the overall limit.</p>
       <section className="panel planning-section">
         <h2>Goal & supporting sports</h2>
@@ -248,8 +291,7 @@ export default function PlanningHub({
           </fieldset>
         </div>
         <p className="muted">
-          The time-cap proposal offers skips from supporting sports first. It
-          never rewrites a publisher workout or moves a goal date.
+          When you set a weekly time limit, Trainkit suggests skipping sessions from supporting sports first. Your original workout instructions and goal dates stay the same.
         </p>
       </section>
       <section className="panel planning-section">
@@ -445,54 +487,17 @@ export default function PlanningHub({
       <section className="panel planning-section" id="planning-weekly-review">
         <div className="planning-heading">
           <div>
-            <h2>Combined weekly review</h2>
+            <h2>Your week at a glance</h2>
             <p>
-              Workout, setup and travel time against your availability. Missing durations stay unknown.
+              See how workout, setup and travel time fit your availability. Sessions without a duration are left out of the time totals.
             </p>
           </div>
-          <label>
-            Week containing
-            <input
-              type="date"
-              min="1900-01-08"
-              max="2200-12-24"
-              value={week}
-              onChange={(e) => {
-                if (e.target.value) {
-                  setWeek(weekStart(e.target.value, weekStartsOn));
-                  setPreview(null);
-                }
-              }}
-            />
-          </label>
-        </div>
-        <div className="planning-actions">
-          <button
-            className="button secondary"
-            disabled={civilDay(addCivilDays(week, -7)) === null}
-            onClick={() => navigateWeek(addCivilDays(week, -7))}
-          >
-            Previous week
-          </button>
-          <button
-            className="button secondary"
-            onClick={() => navigateWeek(today)}
-          >
-            This week
-          </button>
-          <button
-            className="button secondary"
-            disabled={civilDay(addCivilDays(week, 13)) === null}
-            onClick={() => navigateWeek(addCivilDays(week, 7))}
-          >
-            Next week
-          </button>
         </div>
         <p>
           <strong>
-            {display(days.reduce((n, d) => n + d.knownMinutes, 0))} min known
+            {display(days.reduce((n, d) => n + d.knownMinutes, 0))} min scheduled
           </strong>{" "}
-          · {days.reduce((n, d) => n + d.unknown, 0)} unspecified durations ·{" "}
+          · {days.reduce((n, d) => n + d.unknown, 0)} sessions without a duration ·{" "}
           {sessions.filter((s) => s.status === "planned").length} planned
           endurance sessions
         </p>
@@ -506,7 +511,7 @@ export default function PlanningHub({
             >
               <h3>{label(d.date)}</h3>
               <p>
-                {display(d.knownMinutes)} known min /{" "}
+                {display(d.knownMinutes)} min scheduled /{" "}
                 {p.days[new Date(`${d.date}T12:00:00Z`).getUTCDay()].minutes}{" "}
                 available
               </p>
@@ -521,7 +526,7 @@ export default function PlanningHub({
                     {s.distanceKm !== undefined ? ` · ${s.distanceKm} km` : ""}
                   </span>
                   <label>
-                    Confirmed start
+                    Start time
                     <input
                       type="time"
                       value={p.sessionTimes[s.id] ?? ""}
@@ -555,7 +560,7 @@ export default function PlanningHub({
                       </button>
                     )}
                   <label>
-                    Your effort label
+                    Planned effort
                     <select
                       value={p.sessionEffort[s.id] ?? "unknown"}
                       onChange={(e) =>
@@ -572,7 +577,7 @@ export default function PlanningHub({
                         })
                       }
                     >
-                      <option value="unknown">Unknown / unclassified</option>
+                      <option value="unknown">Not set</option>
                       <option value="easy">Easy</option>
                       <option value="moderate">Moderate</option>
                       <option value="hard">Hard</option>
@@ -583,7 +588,7 @@ export default function PlanningHub({
                       className="button ghost"
                       onClick={() => onOpenSession(s)}
                     >
-                      Review source workout
+                      View original workout
                     </button>
                   )}
                 </div>
@@ -603,11 +608,9 @@ export default function PlanningHub({
       </>}
       {view === "adjust" && <>
       <section className="panel planning-section">
-        <h2>Busy week & return decisions</h2>
+        <h2>Adjust a busy week or return after a break</h2>
         <p>
-          Preview an optional skip. Completed sessions, skill lessons, linked
-          bricks and goal sessions are protected. No catch-up workout is
-          invented. Complete source alternatives can be selected below.
+          Choose sessions to skip, or look for a shorter workout below. Trainkit keeps completed sessions, skills lessons, linked bike-to-run sessions (bricks) and goal sessions out of these suggestions.
         </p>
         <div className="planning-fields">
           <label>
@@ -619,7 +622,7 @@ export default function PlanningHub({
                 setPreview(null);
               }}
             >
-              <option value="cap">Weekly time cap</option>
+              <option value="cap">Weekly time limit</option>
               <option value="travel">Travel / unavailable dates</option>
               <option value="missed">Record a missed session</option>
               <option value="return">Return after a break</option>
@@ -628,7 +631,7 @@ export default function PlanningHub({
           </label>
           {action === "cap" ? (
             <label>
-              Total week cap (min)
+              Weekly time limit (minutes)
               <input
                 type="number"
                 min="0"
@@ -661,23 +664,20 @@ export default function PlanningHub({
               </select>
             </label>
           ) : (
-            <p>Add travel dates above, then preview this week.</p>
+            <p>Add travel dates in Availability, then return here to preview this week.</p>
           )}
           <button className="button primary" onClick={build}>
-            Preview dated proposal
+            Preview changes
           </button>
         </div>
         <div className="planning-substitute">
           <h3>I have a shorter window</h3>
           <p>
-            Choose a complete workout from another embedded source plan. This is
-            an explicit substitution, with its own publisher requirements; it
-            does not promise equivalent training. Linked bricks, races and skill
-            lessons are protected.
+            Choose a shorter workout from another plan in the library. Read its requirements before swapping; it may have a different training purpose. Linked bike-to-run sessions, races and skills lessons cannot be swapped here.
           </p>
           <div className="planning-fields">
             <label>
-              Session to substitute
+              Session to replace
               <select
                 value={alternativeSession}
                 onChange={(e) => {
@@ -697,7 +697,7 @@ export default function PlanningHub({
               </select>
             </label>
             <label>
-              Available total minutes
+              Time available (minutes)
               <input
                 type="number"
                 min="1"
@@ -713,7 +713,7 @@ export default function PlanningHub({
               />
             </label>
             <label>
-              Complete source alternative
+              Replacement workout
               <select
                 value={alternativeKey}
                 onChange={(e) => {
@@ -721,7 +721,7 @@ export default function PlanningHub({
                   setPreview(null);
                 }}
               >
-                <option value="">Choose a source workout</option>
+                <option value="">Choose a replacement workout</option>
                 {alternatives.map((a) => (
                   <option
                     key={`${a.reference.planId}:${a.reference.templateId}`}
@@ -736,9 +736,7 @@ export default function PlanningHub({
           </div>
           {windowSession && !alternatives.length && (
             <p>
-              No eligible complete same-sport workout fits this window including
-              setup and travel. No shortened workout will be invented. Review
-              the full source workout or consider an explicit skip above.
+              No workout in this sport fits the time available, including setup and travel. You can keep the original workout or preview skipping it above.
             </p>
           )}
           {chosenAlternative && (
@@ -751,17 +749,17 @@ export default function PlanningHub({
                 {chosenAlternative.template.durationMin} min workout +{" "}
                 {p.overhead[windowSession!.sport].setup +
                   p.overhead[windowSession!.sport].travel}{" "}
-                min overhead = {chosenAlternative.totalMinutes} min total.
+                min setup and travel = {chosenAlternative.totalMinutes} min total.
               </p>
               <p className="planning-prescription">
                 {chosenAlternative.template.detail}
               </p>
               <p>
-                <strong>Publisher prerequisite:</strong>{" "}
+                <strong>Before you start:</strong>{" "}
                 {chosenAlternative.plan.prerequisite}
               </p>
               <details>
-                <summary>Optional source reference</summary>
+                <summary>Original workout source</summary>
                 <SourceLink href={chosenAlternative.template.sourceUrl} />
               </details>
               <button
@@ -784,7 +782,7 @@ export default function PlanningHub({
                   }
                 }}
               >
-                Preview source substitution
+                Preview workout swap
               </button>
             </div>
           )}
@@ -818,8 +816,7 @@ export default function PlanningHub({
                       {s.durationMin === undefined
                         ? "duration unspecified"
                         : `${s.durationMin} min`}
-                      . After: skipped on {label(s.date)}. Original prescription
-                      retained.
+                      . After: skipped on {label(s.date)}. You can still view the original workout.
                     </li>
                   );
                 })}
@@ -836,7 +833,7 @@ export default function PlanningHub({
                 before = schedule.find((s) => s.id === patch.sessionId);
               return (
                 <article key={patch.sessionId}>
-                  <h4>{label(patch.date)} · source substitution</h4>
+                  <h4>{label(patch.date)} · workout swap</h4>
                   <p>
                     <strong>Before:</strong> {patch.title} ·{" "}
                     {before?.durationMin === undefined
@@ -854,7 +851,7 @@ export default function PlanningHub({
                   </p>
                   {candidate && (
                     <details>
-                      <summary>Optional source reference</summary>
+                      <summary>Original workout source</summary>
                       <SourceLink href={candidate.template.sourceUrl} />
                     </details>
                   )}
@@ -878,24 +875,22 @@ export default function PlanningHub({
                 }
                 onClick={() => decide("accepted")}
               >
-                Accept proposal
+                Save changes
               </button>
               <button
                 className="button secondary"
                 onClick={() => decide("declined")}
               >
-                Decline proposal
+                Dismiss changes
               </button>
             </div>
           </div>
         )}
       </section>
       <section className="panel planning-section">
-        <h2>Recovery context alongside your plan</h2>
+        <h2>Your latest recovery records</h2>
         <p>
-          These are your recorded observations. No single score clears you to
-          train; the optional decision above only records a session you choose
-          to skip.
+          Review how you have been feeling alongside your schedule. You choose whether to keep or skip a session.
         </p>
         <div className="planning-context">
           <div>
@@ -944,10 +939,7 @@ export default function PlanningHub({
           </div>
         </div>
         <p>
-          Review upcoming sessions in the combined week above. For a lighter
-          return or a difficult check-in, choose “Recovery context” or “Return
-          after a break”, pick a session, then inspect the dated proposal. This
-          is a scheduling choice, not a medical recommendation.
+          To review a session you may want to skip, choose “Recovery context” or “Return after a break” above, then preview the changes. These options help you adjust your schedule; they do not assess whether you are ready to train.
         </p>
         <button
           className="button secondary"
@@ -959,7 +951,7 @@ export default function PlanningHub({
               ?.scrollIntoView({ behavior: "smooth" });
           }}
         >
-          Review this week with recovery context
+          Choose a session to review
         </button>
       </section>
       </>}
@@ -968,10 +960,9 @@ export default function PlanningHub({
         <h2>Apple & Google calendar</h2>
         <p>
           Export an .ics file and import it in Apple Calendar or Google
-          Calendar. Confirmed starts use floating local time; unconfirmed
-          sessions are all-day placeholders. Saved personal fueling plans are
+          Calendar. Sessions with a start time use local time. Sessions without a start time appear as all-day events. Saved personal fueling plans are
           included for their linked sessions. Weekly review reminders follow
-          your Athlete toolkit preference ({weekStartsOn === 0 ? "Saturday" : "Sunday"}{" "}
+          your Weekly review preference ({weekStartsOn === 0 ? "Saturday" : "Sunday"}{" "}
           18:00 local, editable in your calendar). Importing again may duplicate
           events; this is a one-time
           file exchange, not live sync.

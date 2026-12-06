@@ -119,3 +119,82 @@ The final activity-source label correction is commit `096ee21371d3b326ee31b1edf3
 - Exercised activity save, keep-editing discard guard with value retained, partial scheduled recording without completion, equipment-type-specific fields, profile links and connection sections. Native Health/Calendar access and real-account sign-in were not simulated as passed.
 - Full combined suite: 331 tests, 47 files. TypeScript, production build, Release Simulator build and signed device archive succeed. Build 5 archive HTML matches prepared assets exactly and excludes the service worker. Health history/measurement tests include prior-format journal replay, fair scan progress, permission backfill, snapshot stability and enrichment.
 - Physical TestFlight installation, permission upgrade and live Health/Calendar verification remain separate from simulator/synthetic QA.
+
+## 6 December 2026 — screen-by-screen UX / build 6
+
+UX acceptance criteria were based on Apple's [design principles](https://developer.apple.com/design/human-interface-guidelines/design-principles), [button guidance](https://developer.apple.com/design/human-interface-guidelines/buttons), and [WCAG 2.2](https://www.w3.org/TR/WCAG22/): clear tasks/navigation, complete labels and instructions, visible feedback, error prevention/recovery, readable text/contrast, touch access, keyboard focus, and responsive reflow. This is a focused engineering audit, not a claim of comprehensive WCAG certification or a substitute for usability research with athletes.
+
+The Safari walkthrough uses an external temporary Vite entry point, a separate synthetic account scope, and only invented training records. The production AccountGate and native authentication remain intact; no QA entry point, fixture account, or token is packaged. A local iframe supplies actual 320×740, 393×852, 768×1024 and 1440×900 CSS viewports. The in-app browser could not open this local preview; Safari was used instead.
+
+| Screen / flow | Evidence and result |
+| --- | --- |
+| Today, empty and populated | First-plan discovery, demo entry, next session, day selector, weekly budget and recovery/progress shortcuts inspected. Recorded activity and check-in appear after save/reload. |
+| Plan library / enrollment | Search reduces the 34-plan library to Couch to 5K; local workout preview and enrollment work. Enrollment now opens the first scheduled workout's week rather than a potentially empty start-date week. |
+| My plan / workout detail | Full workout instructions, weekday selection, completion and program history inspected. Recording a synthetic full workout links it and updates completion once. Calendar date navigation works. |
+| Continuation / editing | Defaults preserve completed history. Cancel, close and route-changing shortcuts use the shared draft guard; source-week navigation counts as an edit. Keep editing/Escape preserve the draft, and the rest of the dialog is inert while a discard choice is pending. |
+| Fit my week | Availability, combined review, adjustments and calendar exchange inspected. The selected week is shared with My plan. Both review and adjustments show editable dates and week navigation. A zero-cap preview correctly protects primary/completed workouts and disables acceptance when there are no eligible changes. |
+| Progress | Recorded-time chart, sport/source filters, empty comparison guidance, measurements disclosure and activity edit/delete controls inspected. One synthetic 28-minute record appears in the correct week. |
+| Recovery | Empty measurement guidance, source selection, check-in ratings, save, trend table and history inspected. Synthetic fatigue/stress/soreness save and reappear in Today and Recovery. |
+| Profile / settings | Hours/minutes, week start, available days, account identity and data/library shortcuts inspected. Reproduced an unsaved name being discarded by a shortcut; fixed and verified the discard prompt, preservation on Escape, and explicit save. |
+| Athlete toolkit | All six detail screens inspected. Synthetic event, strength booking, fueling record, equipment and personal context save. Weekly review fields inspected. Each detail view now has a page heading; successful fueling saves clear freeform fields to reduce accidental duplicates. Unsaved personal-context navigation prompts and preserves the draft when cancelled. |
+| Connections / data | Health, Calendar, Backups and Device transfer inspected. Browser-native unavailability is explicit. Passphrase/pairing requirements disable unavailable operations. The deliberately tokenless fixture produces an honest expired-session state; it does not establish live account upload success. Destructive production controls were not executed. |
+| Responsive / accessibility | Main screens fit 320 and 393 px without horizontal document overflow. iPad and desktop library layouts inspected; sidebar caption now wraps within its column. A 150% text stress check at 320 px exposed fixed-height header clipping; header now grows/wraps and navigation labels stay within their targets. Native Dynamic Type and VoiceOver are separate hardware checks. |
+| Contrast / typography | A DOM text audit found Today subtitle 3.13:1, budget text 2.51:1 and next-date 2.60:1. Secondary foreground colors were darkened and sub-12 px text raised to 12 px. The audit then found no visible text contrast failures on Today, Progress, Recovery, Connections, library and settings. Desktop account text was corrected after a 4.34:1 finding. This checker uses computed foreground/ancestor backgrounds, excludes non-rendered text, and does not certify gradients, image text or every interaction state. |
+
+Additional source review corrected the date captured once at module load: Today now refreshes on foreground/visibility changes and once a minute, including current-week rollover; new forms derive the current local date when rendered. Arbitrarily browsed weeks remain anchored. No persistence schema or Health/Calendar permission scope changed.
+
+Validation: 332 tests across 47 suites, TypeScript and production build pass. Regression coverage verifies a calendar-selected future week remains visible with navigation in the adjustment screen. Native bundle-server TCP, Health journal/replay, account identity and private-WebKit backup exclusion executables pass. Release Simulator and signed archive details are recorded in `ios/RELEASE_CHECKLIST.md`.
+
+Physical-device limits: iPhone Mirroring requested the owner's unlock; no new live Health/Calendar permission, account-switch, background-delivery, offline replay, TestFlight installation or VoiceOver success is claimed by the synthetic walkthrough. Prior build-4/5 device evidence remains separately dated. The account owner was asked to unlock the phone while release preparation continued.
+
+Build 6 release evidence: final signed archive and distribution IPA match all nine prepared web files byte-for-byte. Final Release Simulator opens the welcome gate and native email form; a malformed email produces accessible validation feedback. The archive also installed on the connected iPhone and its process launched, but mirroring was unavailable and no physical screen/service pass is claimed. Upload succeeded. The current production dependency audit has no high/critical advisories and the same two moderate transitive standardwebhooks/ed25519 findings already documented above.
+
+TestFlight distribution completed on 6 December 2026: Apple processed build 6 (`3566ee68-f17e-49ae-b191-05fdeb15497f`) without a new compliance questionnaire. Build-specific testing notes saved. Existing Trainkit Internal group shows **0.1.0 (6) — Testing**, 90-day expiration, one existing tester; no new invitations. The owner explicitly elected to finish with simulator/browser QA and retain the hardware checks as unverified. TestFlight installation of build 6 is not claimed.
+
+## 6 December 2026 — second pass: interface copy
+
+Reviewed the interface as text people need to read and act on: headings name the task, buttons describe their result, instructions use the names visible in navigation, and confirmations state what was saved. Replaced vague slogans and technical terms such as “continuation point”, “snapshot”, “source week” and “known time” in the main flows. Examples include “Weekly training time”, “Preview changes”, “Plan week”, and “Session updated.” Corrected singular activity counts and a mobile line-break spacing issue.
+
+The pass covers Today, plan enrollment/continuation, calendar editing, weekly planning, Progress and activity matching, Recovery/check-ins, athlete tools, account screens, Health connections, Calendar and backups/device transfer. Health instructions now distinguish device records from account sync, explain the imported history, group workout measurement details, and describe missing readings in plain language. Backup help explains which passphrase to use. The new analysis-methods explanation retains its research links and measurement limits with simpler wording. Original workout instructions, training prescriptions, calculations, permission scope and persistence behavior were not changed by this copy pass.
+
+Browser review used the existing synthetic Safari harness. Read updated Today, Progress, matching, Recovery, My plan, settings, Health and Backups at 393 px; reviewed planning/adjustment and backup copy at 320 px. The preview reported page width equal to viewport width at both sizes, and a screenshot confirmed narrow-screen label wrapping. No live Health permission or hardware check is claimed.
+
+Final validation: 341 tests across 48 suites, TypeScript/production build, and `git diff --check` pass. Logs: `/tmp/trainkit-copy-pass-tests.log` and `/tmp/trainkit-copy-pass-build.log`. The copy edits are in the shared source checkout alongside the separate Health-analysis work. This source QA entry does not establish that a later uploaded archive includes every final copy edit; build 6 distribution evidence remains separately recorded above.
+
+
+## Scientific analysis and TestFlight build 7 — 6 December 2026
+
+- Reviewed descriptive workout analysis against the original studies and consensus
+  linked in `research/science.md` and the in-app Methods, evidence & limits panel.
+  Corrected device-energy and derived-step-rate labels, added a recording-source
+  selector and required source matching for comparable-run HR groups. No
+  readiness, injury probability, threshold, fitness or universal-technique model
+  was added. Passing tests verifies software behavior, not clinical or sensor
+  validity.
+- Fixed source snapshot `/tmp/trainkit-release7-source`: 341 tests in 48 suites,
+  TypeScript, production build, signed device archive/export, unsigned and signed
+  Release Simulator builds. Native journal/scan, account identity, private WebKit
+  storage and bundle-server executables pass.
+- Browser QA used only synthetic records. Selecting Watch A reduced average HR
+  from 160 bpm over two sources to 140 bpm over one source; denominator and row
+  list changed with it. Methods expanded to show five primary references. At
+  320 px the page width remained 320 px; tables scroll within their regions.
+- Signed Simulator app installed/launched on iPhone 17 Pro / iOS 26.3 and showed
+  the welcome/account gate. No real account or Health readings were exercised.
+- Distribution IPA `ios/build/releases/0.1.0-7/Trainkit.ipa`: correct team,
+  version/build, HealthKit, distribution get-task-allow=false and existing exempt
+  encryption metadata; all 9 bundled Web files match the prepared assets. No
+  service worker or synthetic QA entry point is bundled.
+- Backend source manifest SHA-256
+  `e50a89f0dc215991d4ad81b8dc261076e6082aa65b1c0345115e3e0d44e37bf9`:
+  production deployment `dpl_EBKM5TsFnPMwb3ZKndxYXCmAoFep`, READY on
+  `https://trainkit.dev`. Live bundle includes methods and source controls;
+  unsigned Health GET/POST/DELETE return 401 with no-store.
+- Apple accepted/processed 0.1.0 (7), build
+  `1e3b1e67-b601-492e-8a31-44e3a219bba7`. Testing notes saved, existing
+  Trainkit Internal group attached, Testing status verified with the existing
+  1 tester. No new invitations or public App Store submission. Screenshot and
+  reviewed-source manifest/archive retained beside the IPA.
+- Physical TestFlight build-7 installation, sensor accuracy, expanded Health read
+  access and background updates remain unverified. The existing tester was still
+  shown on build 6 at the distribution check.

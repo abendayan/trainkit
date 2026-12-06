@@ -204,13 +204,14 @@ export function ConnectionsHub({
       </div>
       {section === "health" && <HealthCloudConnection state={state} onChange={onChange} disabled={disabled || busy} />}
       {section === "backup" && <section className="panel form">
-        <h2>Private backup & recovery</h2>
+        <h2>Backups & recovery</h2>
         <p>
           Plans, logs and check-ins are stored on this device. Apple Health
-          records sync separately when connected above. Export an encrypted backup or use encrypted
+          records sync separately when you connect Apple Health. Export an encrypted backup or use encrypted
           device transfer; local recovery points cannot protect against device
           loss or clearing browser storage.
         </p>
+        <p>Use a passphrase to protect a new backup, or enter a backup’s existing passphrase to unlock it. Keep it safe; Trainkit cannot recover a forgotten passphrase.</p>
         <label>
           Backup passphrase (at least 12 characters)
           <input
@@ -249,7 +250,7 @@ export function ConnectionsHub({
                     );
                     setPassphrase("");
                     setMessage(
-                      "Backup unlocked. Review the replacement before restoring.",
+                      "Backup unlocked. Review its contents before replacing your current data.",
                     );
                   });
               }}
@@ -266,16 +267,14 @@ export function ConnectionsHub({
         </details>
         <h3>Local recovery points</h3>
         <p>
-          Automatically keeps the latest saved state and up to nine older hourly
-          versions on this device, within a 25 MB recovery budget. Older
-          versions are dropped when space is limited.
+          Trainkit keeps your latest saved data and up to nine earlier hourly copies on this device. These copies use up to 25 MB. The oldest are removed when space runs low.
         </p>
         {snapshots.length ? (
           <ul>
             {snapshots.map((s) => (
               <li key={s.id}>
                 {new Date(s.createdAt).toLocaleString()} ·{" "}
-                {s.state.workouts.length} workouts{" "}
+                {s.state.workouts.length} {s.state.workouts.length === 1 ? "workout" : "workouts"}{" "}
                 <button
                   className="text-button"
                   disabled={disabled || busy}
@@ -285,7 +284,7 @@ export function ConnectionsHub({
                     });
                   }}
                 >
-                  Review restore
+                  Review backup
                 </button>
               </li>
             ))}
@@ -314,9 +313,9 @@ export function ConnectionsHub({
           <div role="region" aria-label="Confirm backup restore">
             <h3>Replace current training data?</h3>
             <p>
-              This backup has {restoreCandidate.workouts.length} workouts,{" "}
-              {restoreCandidate.enrollments.length} plans and{" "}
-              {restoreCandidate.checkIns.length} check-ins. Current device data
+              This backup has {restoreCandidate.workouts.length} {restoreCandidate.workouts.length === 1 ? "workout" : "workouts"},{" "}
+              {restoreCandidate.enrollments.length} {restoreCandidate.enrollments.length === 1 ? "plan" : "plans"} and{" "}
+              {restoreCandidate.checkIns.length} {restoreCandidate.checkIns.length === 1 ? "check-in" : "check-ins"}. Current device data
               will be replaced. Automatic Health refresh will be stopped until
               you enable it again.
             </p>
@@ -341,7 +340,7 @@ export function ConnectionsHub({
                   });
                   setRestoreCandidate(undefined);
                   setMessage(
-                    "Backup restored. The previous state is available in local recovery points.",
+                    "Backup restored. Your previous data is saved in local recovery points on this device.",
                   );
                 });
               }}

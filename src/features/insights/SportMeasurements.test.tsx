@@ -13,10 +13,16 @@ describe("recorded sport measurements", () => {
     expect(html).toContain("6:00 /km"); expect(html).toContain("Apple Watch");
     expect(html).toContain("average heart rate 1/1"); expect(html).toContain("climbing 1/1");
   });
+  it("shows added running data in analysis and the activity details", () => {
+    const html = renderToStaticMarkup(<SportMeasurements workouts={[workout({ maxHeartRate: 175, activeEnergyKcal: 300, avgCadence: 170, runningStrideLengthM: 1.1, runningGroundContactTimeMs: 245, runningVerticalOscillationCm: 8.5 })]} sport="run" details={{}} />);
+    for (const label of ["Maximum heart rate", "Active energy", "Step rate from totals (estimate)", "Stride length", "Ground contact time", "Vertical oscillation", "View measurements"]) expect(html).toContain(label);
+    for (const value of ["175 bpm", "300 kcal", "170 /min", "1.1 m", "245 ms", "8.5 cm"]) expect(html).toContain(value);
+    expect(html).toContain("Duration-weighted average");
+  });
   it("limits large histories to 20 rows per page", () => {
     const workouts = Array.from({ length: 45 }, (_, index) => workout({ id: String(index), sourceName: `Watch source ${index}` }));
     const html = renderToStaticMarkup(<SportMeasurements workouts={workouts} sport="run" details={{}} />);
-    expect(html).toContain("Watch source 19"); expect(html).not.toContain("Watch source 20");
+    expect(html).toContain("Watch source 19"); expect(html).not.toContain("<small>Watch source 20</small>");
     expect(html).toContain("Page 1 of 3"); expect(html).toContain("Next 20");
   });
   it("keeps missing measurements missing instead of inferring fitness or interval power", () => {
@@ -29,8 +35,14 @@ describe("recorded sport measurements", () => {
   it("shows swimming strokes and pool length only for swimming and labels manual context", () => {
     const swim = workout({ sport: "swim", durationMin: 20, distanceKm: 1, swimStrokeCount: 650, poolLengthM: 25 });
     const html = renderToStaticMarkup(<SportMeasurements workouts={[swim]} sport="swim" details={{ recorded: { poolLengthM: 50 } }} />);
-    expect(html).toContain("2:00 /100m"); expect(html).toContain("650 strokes"); expect(html).toContain("50 m"); expect(html).toContain("Manual context");
+    expect(html).toContain("2:00 /100m"); expect(html).toContain("650 strokes"); expect(html).toContain("50 m"); expect(html).toContain("Entered by you");
     expect(html).not.toContain("Average power");
     expect(workoutMeasurements(workout({ swimStrokeCount: 650, poolLengthM: 25 })).pool).toBeUndefined();
   });
+  it("labels estimates, explains aggregation and links the original research", () => {
+    const html = renderToStaticMarkup(<SportMeasurements workouts={[workout({ activeEnergyKcal: 300, avgCadence: 170 }), workout({ id: "other", sourceName: "Other Watch" })]} sport="run" details={{}} />);
+    for (const label of ["device estimate", "Step rate from totals (estimate)", "Recording source", "These summaries combine recording sources", "Methods, evidence", "not confidence intervals", "not validated readiness or injury thresholds"]) expect(html).toContain(label);
+    for (const identifier of ["28463642", "11708692", "PMC5491979", "32212955", "38349337"]) expect(html).toContain(identifier);
+  });
+
 });

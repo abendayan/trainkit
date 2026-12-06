@@ -1,3 +1,4 @@
+import { workoutMetricDefinitions, workoutMetricKeys } from "../../../server/workout-metrics.js";
 import type { Sport, Workout } from "../../types";
 import { includedWorkouts } from "./model";
 import type { InsightsState, IntervalSplit, WorkoutDetail } from "./model";
@@ -63,6 +64,7 @@ export function comparableRuns(
       w.sport !== "run" ||
       !w.distanceKm ||
       !w.avgHeartRate ||
+      !w.sourceName.trim() ||
       w.intent === "unspecified" ||
       !d?.route?.trim() ||
       !d.environment?.trim() ||
@@ -75,6 +77,7 @@ export function comparableRuns(
     const elevationM = d.elevationM ?? w.elevationM;
     const key = JSON.stringify([
       w.distanceKm,
+      normalize(w.sourceName),
       w.intent,
       pace,
       normalize(d.route),
@@ -84,7 +87,7 @@ export function comparableRuns(
       elevationM ?? null,
     ]);
     const group = groups.get(key) ?? {
-      context: `${d.route} · ${d.environment} · ${d.conditions} · ${d.equipment} · ${w.distanceKm} km · ${w.intent} · ≈${pace} min/km · elevation ${elevationM == null ? "missing" : `${elevationM} m`}`,
+      context: `${w.sourceName} · ${d.route} · ${d.environment} · ${d.conditions} · ${d.equipment} · ${w.distanceKm} km · ${w.intent} · ≈${pace} min/km · elevation ${elevationM == null ? "missing" : `${elevationM} m`}`,
       workouts: [],
     };
     group.workouts.push(w);
@@ -173,4 +176,38 @@ export function detailError(
   )
     return "Recorded interval distances cannot exceed total activity distance.";
   return null;
+}
+
+/** Context overrides stay explicit; all other values come from the recording. */
+export function workoutMetricValues(workout: Workout, detail?: WorkoutDetail) {
+  return {
+    ...workout,
+    ...(detail?.elevationM !== undefined ? { elevationM: detail.elevationM } : {}),
+    ...(detail?.poolLengthM !== undefined ? { poolLengthM: detail.poolLengthM } : {}),
+  };
+}
+
+/** Analyse every available measurement. Missing samples never become zeros. */
+export function workoutMeasurementAnalysis(workouts: Workout[], insights: InsightsState, sport: Sport, source?: string) {
+  const selected = includedWorkouts(workouts, insights).filter(workout => workout.sport === sport && (!source || workout.sourceName === source));
+  const rows = selected.map(workout => ({ workout, values: workoutMetricValues(workout, insights.perWorkout[workout.id]) }));
+  return workoutMetricKeys.filter(key => workoutMetricDefinitions[key].sports.includes(sport)).map(key => {
+    const definition = workoutMetricDefinitions[key];
+    let count = 0, sum = 0, weighted = 0, minutes = 0, min = Infinity, max = -Infinity;
+    for (const { workout, values } of rows) {
+      const value = values[key];
+      if (value === undefined || !Number.isFinite(value) || value < definition.min || value > definition.max) continue;
+      count++; sum += value; weighted += value * workout.durationMin; minutes += workout.durationMin;
+      min = Math.min(min, value); max = Math.max(max, value);
+    }
+    return {
+      key, ...definition, label: workoutMetricLabel(key, sport), count, total: selected.length,
+      value: !count ? undefined : definition.aggregate === "sum" ? sum : definition.aggregate === "min" ? min : definition.aggregate === "max" ? max : definition.aggregate === "range" ? undefined : weighted / minutes,
+      min: count ? min : undefined, max: count ? max : undefined,
+    };
+  });
+}
+
+export function workoutMetricLabel(key: keyof typeof workoutMetricDefinitions, sport: Sport) {
+  return key === "avgCadence" && sport === "run" ? "Step rate from totals (estimate)" : workoutMetricDefinitions[key].label;
 }

@@ -1,3 +1,4 @@
+import { createWorkoutSampleCollector, workoutMetadata, workoutStatistics } from "./health-workout-metrics";
 import { SaxesParser } from "saxes";
 import { Unzip, UnzipInflate } from "fflate";
 import type {
@@ -6,6 +7,7 @@ import type {
   RecoveryMetric,
   Sport,
   Workout,
+  WorkoutMetrics,
 } from "../types";
 
 const MAX_INPUT = 250 * 1024 * 1024;
@@ -151,10 +153,12 @@ function id(value: string) {
   return `health-${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
 }
 
-/** Incremental parser; only normalized workouts and daily aggregates are kept. */
+/** Incremental parser; workout samples are reduced to summaries before returning. */
 export function createHealthParser() {
   const parser = new SaxesParser();
   const workouts: Workout[] = [];
+  const workoutEnds = new Map<string, number>();
+  const workoutSamples = createWorkoutSampleCollector(date);
   const seen = new Set<string>();
   const seenMetrics = new Set<string>();
   const metrics = new Map<
@@ -172,7 +176,7 @@ export function createHealthParser() {
     skipped = 0,
     rootSeen = false;
   let current:
-    | { attributes: Record<string, unknown>; statistic?: number }
+    | { attributes: Record<string, unknown>; statistic?: number; measurements: WorkoutMetrics }
     | undefined;
   parser.on("opentag", (tag) => {
     const a = tag.attributes as Record<string, unknown>;
@@ -184,6 +188,7 @@ export function createHealthParser() {
     if (tag.name === "Record") {
       if (++recordCount > MAX_RECORDS)
         throw new Error("This export contains too many records.");
+      workoutSamples.add(a);
       const type = attr(a, "type");
       if (type === "HKCategoryTypeIdentifierSleepAnalysis") {
         if (++sleepCount > MAX_SLEEP_RECORDS)
@@ -288,21 +293,17 @@ export function createHealthParser() {
     } else if (tag.name === "Workout") {
       if (++recordCount > MAX_RECORDS)
         throw new Error("This export contains too many records.");
-      current = { attributes: a };
-    } else if (
-      tag.name === "WorkoutStatistics" &&
-      current &&
-      /^(HKQuantityTypeIdentifierDistanceWalkingRunning|HKQuantityTypeIdentifierDistanceCycling|HKQuantityTypeIdentifierDistanceSwimming)$/.test(
-        attr(a, "type"),
-      )
-    ) {
+      current = { attributes: a, measurements: {} };
+    } else if (current && ["WorkoutStatistics", "MetadataEntry"].includes(tag.name)) {
+      const sport = sportType(attr(current.attributes, "workoutActivityType"));
+      if (!sport) return;
+      Object.assign(current.measurements, tag.name === "WorkoutStatistics" ? workoutStatistics(a, sport) : workoutMetadata(a, sport));
       const expected = {
         run: "HKQuantityTypeIdentifierDistanceWalkingRunning",
         bike: "HKQuantityTypeIdentifierDistanceCycling",
         swim: "HKQuantityTypeIdentifierDistanceSwimming",
-      } as const;
-      const sport = sportType(attr(current.attributes, "workoutActivityType"));
-      if (sport && attr(a, "type") === expected[sport]) {
+      };
+      if (tag.name === "WorkoutStatistics" && attr(a, "type") === expected[sport]) {
         const km = distance(attr(a, "sum"), attr(a, "unit"));
         if (km == null) skipped++;
         else current.statistic = km;
@@ -355,6 +356,8 @@ export function createHealthParser() {
           if (workouts.length >= MAX_WORKOUTS)
             throw new Error("This export contains too many workouts.");
           seen.add(key);
+          const end = date(attr(a, "endDate"));
+          if (end && Date.parse(end) > Date.parse(startDate)) workoutEnds.set(key, Date.parse(end));
           workouts.push({
             id: key,
             sport,
@@ -362,6 +365,8 @@ export function createHealthParser() {
             startDate,
             durationMin,
             ...(km == null ? {} : { distanceKm: km }),
+            ...workoutStatistics({ type: "ActiveEnergyBurned", sum: attr(a, "totalEnergyBurned"), unit: attr(a, "totalEnergyBurnedUnit") }, sport),
+            ...current.measurements,
             intent: "unspecified",
             source: "apple-health",
             sourceName,
@@ -382,6 +387,7 @@ export function createHealthParser() {
       if (final) parser.close();
     },
     result(): HealthImport {
+      workoutSamples.enrich(workouts, workoutEnds);
       const dailyMetrics: DailyMetric[] = [...metrics.values()]
         .map((m) => ({
           date: m.date,

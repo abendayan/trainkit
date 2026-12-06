@@ -87,25 +87,25 @@ export default function PlanContinuationForm({
 
   if (!supported) return <p role="status">{plan.progression === "skills"
     ? "Swimming skills advance after instructor-reviewed completion. Use your current lesson and instructor review to continue."
-    : "This guide has no embedded workouts to continue from."}</p>;
+    : "This guide does not include a workout schedule you can resume."}</p>;
 
   return <form className="form continuation-form" onSubmit={(event) => {
     event.preventDefault();
     try { onSave(buildNext()); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Could not save this continuation."); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Could not save your new schedule. Try again."); }
   }}>
     {plan.multiSport ? <span className="sport-badge">Swim · Bike · Run</span> : <SportBadge sport={plan.sport} />}
-    <p>Choose the next workout you intend to do and its exact date. Earlier workouts without a recorded completion stay unverified until you review them.</p>
-    {enrollment && <p className="muted">This adjusts your existing plan. Completed and skipped history, activity matches, and workout edits are preserved. Review the resulting dates before saving.</p>}
+    <p>Choose your next workout and the date you plan to do it. You can review earlier workouts after saving.</p>
+    {enrollment && <p className="muted">Your completed and skipped workouts, linked activities and edits will be kept. Check the new dates below before saving.</p>}
     <div className="continuation-week-navigation">
-      <button type="button" className="button" aria-label="Previous source week" disabled={week <= 1} onClick={() => selectWeek(week - 1)}>Previous</button>
-      <label>Source week <input type="number" min={1} max={plan.weeks} step={1} value={week} onChange={(event) => selectWeek(Number(event.target.value))} /></label>
-      <button type="button" className="button" aria-label="Next source week" disabled={week >= plan.weeks} onClick={() => selectWeek(week + 1)}>Next</button>
+      <button type="button" className="button" data-draft-change aria-label="Previous plan week" disabled={week <= 1} onClick={() => selectWeek(week - 1)}>Previous</button>
+      <label>Plan week <input type="number" min={1} max={plan.weeks} step={1} value={week} onChange={(event) => selectWeek(Number(event.target.value))} /></label>
+      <button type="button" className="button" data-draft-change aria-label="Next plan week" disabled={week >= plan.weeks} onClick={() => selectWeek(week + 1)}>Next</button>
     </div>
-    <p className="tiny muted">{plan.weeks} source weeks. Source week numbers stay the same when calendar dates change.</p>
+    <p className="tiny muted">{plan.weeks} weeks in this plan. Week numbers follow the original plan, even when you change the dates.</p>
     <label>Next workout
       <select value={templateId} required onChange={(event) => { setTemplateId(event.target.value); setError(""); }}>
-        {!weekSessions.length && <option value="">No workouts in this source week</option>}
+        {!weekSessions.length && <option value="">No workouts in this plan week</option>}
         {weekSessions.map((session) => <option key={session.id} value={session.id} disabled={!!enrollment && existingStatuses.get(session.id) !== "planned"}>Workout {session.sequence} · {session.title}{enrollment && existingStatuses.get(session.id) !== "planned" ? ` (${existingStatuses.get(session.id) ?? "unavailable"})` : ""}</option>)}
       </select>
     </label>
@@ -115,7 +115,7 @@ export default function PlanContinuationForm({
       <p className="workout-prescription">{selected.detail}</p>
       <SourceLink href={selected.sourceUrl} />
     </article>}
-    <label>Exact date of this next workout
+    <label>Date of your next workout
       <input type="date" value={date} required onChange={(event) => { setDate(event.target.value); setError(""); }} />
     </label>
     {plan.calendarMode !== "fixed" ? <fieldset>
@@ -131,20 +131,20 @@ export default function PlanContinuationForm({
     <section className="continuation-preview" aria-label="Continuation calendar preview" aria-live="polite">
       <h3>Calendar preview</h3>
       {preview.error ? <p className="alert error">{preview.error}</p> : <>
-        <p><strong>{priorCount} earlier {priorCount === 1 ? "workout" : "workouts"}</strong> before this continuation point. No earlier workout is automatically marked complete.</p>
+        <p><strong>{priorCount} earlier {priorCount === 1 ? "workout" : "workouts"}</strong> come before your selected workout. Earlier workouts are not marked complete automatically.</p>
         <ol className="continuation-calendar">{upcoming.slice(0, 7).map((session) => <li key={session.id}>
           <span>{dateLabel(session.date)}</span><strong>Week {session.week} · {session.title}</strong>
           <span className="tiny muted">{session.templateId === templateId ? "Selected next workout" : "Upcoming workout"}{session.status !== "planned" ? ` · ${session.status}` : ""}{session.modified ? " · edited" : ""}</span>
         </li>)}</ol>
         {upcoming.length > 7 && <p className="tiny muted">Showing the selected workout and next six entries; {upcoming.length - 7} more follow in your calendar.</p>}
-        {preview.selectedSession?.date !== date && <p className="alert">A preserved workout edit places the selected workout on {preview.selectedSession ? dateLabel(preview.selectedSession.date) : "another date"}.</p>}
+        {preview.selectedSession?.date !== date && <p className="alert">An earlier date edit puts this workout on {preview.selectedSession ? dateLabel(preview.selectedSession.date) : "another date"}.</p>}
       </>}
     </section>
     {error && <p className="alert error" role="alert">{error}</p>}
-    <p className="tiny muted">After saving, review possible Apple Health matches for earlier workouts. Missing recordings do not prove a workout was missed or completed.</p>
+    <p className="tiny muted">After saving, you can match earlier workouts to Apple Health activities. A missing recording does not tell us whether you completed a workout.</p>
     <div className="form-actions">
       {onCancel && <button type="button" className="button" onClick={onCancel}>Cancel</button>}
-      <button className="button primary" type="submit" disabled={!!preview.error || !selected}>{enrollment ? "Save continuation" : "Continue this plan"}</button>
+      <button className="button primary" type="submit" disabled={!!preview.error || !selected}>{enrollment ? "Save new schedule" : "Continue this plan"}</button>
     </div>
   </form>;
 }

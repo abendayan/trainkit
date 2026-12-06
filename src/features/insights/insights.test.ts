@@ -264,6 +264,12 @@ describe("recorded sport metrics", () => {
     insights.excludedWorkoutIds = ["a"];
     expect(comparableRuns(workouts, insights)).toEqual([]);
   });
+  it("does not treat matching runs from different recording sources as comparable", () => {
+    const context = { route: "Park", environment: "Outdoor", conditions: "Dry", equipment: "Shoes", elevationM: 0 };
+    const insights = { ...emptyInsights(), perWorkout: { a: context, b: context, c: context } };
+    const runs = [workout("a", { avgHeartRate: 140, sourceName: "Watch A" }), workout("b", { avgHeartRate: 145, sourceName: "Watch B" }), workout("c", { avgHeartRate: 142, sourceName: "Watch A" })];
+    expect(comparableRuns(runs, insights).map(group => group.workouts.map(run => run.id))).toEqual([["a", "c"]]);
+  });
   it("compares equal-distance actual splits and does not pool differing repeats", () => {
     const groups = splitConsistency([
       { durationSec: 60, distanceM: 200 },

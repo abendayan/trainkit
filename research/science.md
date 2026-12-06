@@ -80,3 +80,98 @@ Expand the explicit Health upload disclosure before collecting this additional d
 6. Keep sport/distance domains separate. Do not extend a road-running equivalence, a 20-minute cycling power model or swimming CSS to a 100-mile trail finish. Learn-to-swim progress can emphasize comfortable continuous distance, skill milestones and observed pace without requiring maximal tests.
 
 Verification before implementation release: reproduce published examples/reference calculations and exact units; test missing/late/deleted Health samples and account isolation; preserve elapsed/active-time meaning; validate predictions on later observations rather than a random split of highly overlapping windows; publish the applicable validation population and measured error. Never turn a study's mean error into an invented personal 95% interval.
+
+
+## Recorded workout analysis — scientific audit, 2026-12-06
+
+This is an audit of the implemented descriptive analysis, not validation of a new
+coaching or prediction model. The in-app **Methods, evidence & measurement limits**
+section links the original research and distinguishes measured inputs, source
+estimates, derived step rate and product display conventions.
+
+| Evidence | Applicable finding | Implemented boundary |
+| --- | --- | --- |
+| [Bourdon et al., 2017, training-load consensus](https://pubmed.ncbi.nlm.nih.gov/28463642/) | Monitoring interprets internal and external load together in an individual context. | Sport and recording-source selectors; recorded source and coverage retained; comparable-run HR groups require a matching recording source, pace, route, distance, effort and conditions. Matching is an engineering control, not a validated equivalence test. A source label does not guarantee an identical sensor or calibration. |
+| [Foster et al., 2001, original sRPE validation](https://pubmed.ncbi.nlm.nih.gov/11708692/) | Whole-session perceived effort can quantify training demand alongside duration. | Existing session load remains actual minutes × user-reported whole-session RPE, in arbitrary units; missing RPE is omitted with coverage. No conversion from average HR, calories or form metrics to RPE, readiness or injury probability. The original protocols and populations do not validate every device or sport. |
+| [Shcherbina et al., 2017, original wearable validation](https://pmc.ncbi.nlm.nih.gov/articles/PMC5491979/) | In a laboratory sample of 60 people, heart-rate and energy-estimate accuracy differed across the seven devices tested; energy estimates had substantial error. | Energy labeled **device estimate**. No calorie-derived fueling prescription or physiological accuracy claim. Older devices and laboratory conditions cannot validate a current individual's watch or real-world run. |
+| [Cerezuela-Espejo et al., 2021, original running-power device comparison](https://pubmed.ncbi.nlm.nih.gov/32212955/) | Repeatability and concurrent validity differed across five commercial running-power technologies. | Running power remains a source-provided estimate. No automatic VO2, threshold, economy or across-device fitness inference. Whole-workout maxima are not maximal sustained power records. |
+| [Tanji et al., 2024, original running-economy study](https://pubmed.ncbi.nlm.nih.gov/38349337/) | A study of 17 highly trained male runners found an association between contact time and economy, rather than establishing a universal technique intervention. | Stride length, contact time and vertical oscillation stay descriptive, with no good/bad scoring, injury prediction or universal cadence target. Findings do not establish causation or generalize to every runner. |
+
+### Exact arithmetic and conventions
+
+- Additive measurements (distance, duration, elevation gain/descent, steps and
+  source energy estimates) sum only known values from included workouts. Zero
+  elevation is a valid observation; unknown values are absent.
+- The summary of workout averages is `sum(value × workoutMinutes) /
+  sum(workoutMinutes with that value)`. This duration-weighted description is a
+  display convention and an approximation to a combined signal mean: sample
+  coverage and each device's original averaging method may differ. It is not a
+  validated efficiency, readiness or adaptation index.
+- Minimum/maximum values describe recorded observations, not physiological HRmax,
+  lab-derived thresholds, a significance test or personal confidence limits.
+- Running step rate is `recordedSteps / activeWorkoutMinutes`; both its label and
+  method explanation identify it as an estimate from totals, not a cadence trace.
+  Cycling cadence remains the source's recorded cadence.
+- Interval consistency is population SD of the supplied equal-distance repeat
+  durations divided by their mean, times 100. It describes that set of repeats;
+  two repetitions are not a reliability study and no significance is asserted.
+- Device/source selections and duplicate exclusions apply before aggregation.
+  All-source views explicitly disclose mixed recordings. No aggregate summary
+  reconstructs zones, raw traces, GPS, threshold tests or unrecorded measurements.
+- Recovery's preceding-28-calendar-day median and seven-observed-day minimum
+  remain display conventions. SDNN stays distinct from RMSSD. Neither a low HRV
+  nor any single device metric gives training clearance or a diagnosis.
+
+Verification uses deterministic synthetic calculations, missing-value and
+source-separation regressions, reimport/storage/native contracts and responsive
+UI review. Passing these checks verifies software arithmetic and behavior; it
+is not a prospective clinical, sports-performance or sensor validation study.
+
+## Heart-rate zones — feasibility and evidence review, 2026-12-06
+
+**Finding:** time in individually defined HR ranges can add a useful description
+of training intensity alongside pace/power, session intent and RPE. It cannot be
+reconstructed from the minimum, mean and maximum HR saved by the current import.
+Zone analysis is not implemented in build 7 or in this revision. No zone minutes
+or intensity classifications are being inferred from those summary statistics.
+
+| Primary evidence | Finding and scope | Product implication |
+| --- | --- | --- |
+| [Iannetta et al., 2020](https://pubmed.ncbi.nlm.nih.gov/31479001/) | Testing in 100 women and men found that fixed percentages of maximal measures classified individuals into different physiological intensity domains. | Retain the exact personal boundaries and their derivation. Percentage-based device zones may be useful descriptive ranges, but must not be labeled measured lactate/ventilatory thresholds. An observed workout maximum is not physiological HRmax. |
+| [Sylta, Tønnessen & Seiler, 2014](https://pubmed.ncbi.nlm.nih.gov/24408353/) | In 570 sessions from 29 elite cross-country skiers, time-in-zone and session-goal methods produced different training-intensity distributions. | Report minutes and percentage of covered time separately from session intent. Research using three physiological domains does not establish equivalence to a watch's five numbered zones or a universal target distribution. The population does not validate individual recreational-running prescriptions. |
+| [Strepp et al., 2024](https://doi.org/10.1186/s40798-024-00761-1) | In a seven-day HIIT study with 29 endurance-trained participants, HR, running speed and power gave different distributions; HR recorded less high-intensity time than speed/power. | Combine HR with external work and RPE, especially for intervals. Lower high-zone time alone is not proof of easier work, recovery or improved fitness. This short intervention does not validate a personal readiness or injury score. |
+
+### Data path and practical use
+
+The existing native reader queries workout-associated HR summary statistics;
+the XML importer reduces matched samples to summaries. Neither saved workout
+model retains the timestamped HR trace, zone boundaries or time-in-zone totals.
+Two workouts can have the same average HR and very different intensity patterns.
+
+Apple now documents [completed-workout zone groups and per-zone durations](https://developer.apple.com/documentation/healthkit/accessing-workout-zone-data),
+including the configuration used for that workout. Its [WWDC26 session](https://developer.apple.com/videos/play/wwdc2026/207/)
+places this API in iOS/watchOS 27. This machine's `xcodebuild -showsdks` reports
+iOS SDK 26.2, so this API cannot yet be compiled with the installed toolchain.
+Preferred current settings must not silently replace historical configurations.
+
+The compatible alternative is to read timestamped workout-associated HR and
+calculate a distribution against explicitly supplied personal, sport-specific
+boundaries. This requires a new data path and a re-read/reimport of older
+workouts; it is not a calculation that existing averages can support.
+
+A narrow implementation should provide per-workout minutes and percentages,
+then weekly totals grouped by sport, recording source and identical zone
+configuration. Show the boundary values, method, applicable date, covered time
+and unclassified time. Use supplied interval durations or a documented bounded
+interpolation rule for point samples; never bridge arbitrary gaps, count the same
+interval twice or allocate missing/pause time to an easy zone. The denominator
+must be labeled explicitly. Different configurations must remain separate.
+
+These distributions can help review whether recorded intensity is consistent
+with a session's stated goal and how the intensity mix changes over weeks. Any
+comparison is descriptive and depends on sensor quality and context. Do not
+automatically prescribe an 80/20 split, equate a device zone with a physiological
+domain, replace RPE, or turn zone exposure into a fitness/readiness forecast.
+Before enabling it, verify boundaries, interval allocation, gaps, pauses,
+duplicate sources, historical setting changes, unit conversion, deletion and
+backfill behavior with deterministic fixtures and a physical HealthKit read.

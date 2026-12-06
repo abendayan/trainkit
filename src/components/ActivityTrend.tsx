@@ -107,7 +107,7 @@ export default function ActivityTrend({
           </select>
         </label>
         <label>
-          Comparable effort
+          Benchmark label
           <select
             value={activeBenchmark}
             onChange={(e) => setBenchmark(e.target.value)}
@@ -202,10 +202,7 @@ export default function ActivityTrend({
             ) : null}
           </svg>
           <p className="trend-context">
-            Duration and distance come from each recorded workout. Route,
-            effort, stops, pool conditions and devices can differ. Use a
-            repeated benchmark label for comparable efforts; faster recorded
-            pace alone does not establish improved fitness.
+            Pace and speed use each workout’s recorded duration and distance. Routes, effort, stops, pool conditions and recording devices may differ. Use the same benchmark label to compare similar workouts. A faster result alone does not show a change in fitness.
           </p>
           {stride > 1 ? (
             <p className="tiny muted">
@@ -252,8 +249,7 @@ export default function ActivityTrend({
         </>
       ) : (
         <p className="muted">
-          No distance-and-duration records in this selection yet. Import your
-          history or log a session; missing measurements stay missing.
+          No activities with both distance and duration in this selection. Log an activity, connect Apple Health, or choose a different period.
         </p>
       )}
     </section>

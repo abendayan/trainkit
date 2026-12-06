@@ -102,7 +102,7 @@ export default function ExplImport({ onImport, onCancel }: Props) {
       }}
     >
       <p>
-        Choose a real schedule from EXPL.SPACE and your target date. Trainkit
+        Choose a schedule from EXPL.SPACE and your target date. Trainkit
         preserves the source’s day-by-day order, including rest days and any
         recovery after the race.
       </p>

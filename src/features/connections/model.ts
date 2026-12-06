@@ -1,9 +1,11 @@
+import { pickWorkoutMetrics, validWorkoutMetrics } from "../../../server/workout-metrics.js";
 import type {
   AppState,
   DailyMetric,
   HealthImport,
   RecoveryMetric,
   Workout,
+  WorkoutMetrics,
 } from "../../types";
 import { mergeWorkouts } from "../../lib/storage";
 import { mergeRecoveryMetrics } from "../../lib/recovery";
@@ -48,7 +50,7 @@ function validCloudOwnership(value: unknown): boolean {
     Array.isArray(v[key]) && v[key].length <= 100000 && v[key].every((id: unknown) => typeof id === "string" && id.length <= 400),
   ) && (v.lastSyncedAt === undefined || (typeof v.lastSyncedAt === "string" && v.lastSyncedAt.length <= 50 && Number.isFinite(Date.parse(v.lastSyncedAt))));
 }
-export interface NativeSample {
+export interface NativeSample extends WorkoutMetrics {
   id: string;
   type: "workout" | "sleep" | "restingHeartRate" | "hrv";
   sourceName: string;
@@ -60,11 +62,6 @@ export interface NativeSample {
   value?: number;
   durationMin?: number;
   distanceKm?: number;
-  avgHeartRate?: number;
-  avgPowerWatts?: number;
-  elevationM?: number;
-  swimStrokeCount?: number;
-  poolLengthM?: number;
 }
 export interface NativeHealthResult {
   samples: NativeSample[];
@@ -76,12 +73,7 @@ const positive = (n: unknown, max: number): n is number =>
   typeof n === "number" && Number.isFinite(n) && n > 0 && n <= max;
 /** Match the cloud contract while keeping historical records without statistics valid. */
 export function validNativeWorkoutMeasurements(s: NativeSample): boolean {
-  if (s.type !== "workout") return [s.avgHeartRate, s.avgPowerWatts, s.elevationM, s.swimStrokeCount, s.poolLengthM].every(value => value === undefined);
-  return (s.avgHeartRate === undefined || (positive(s.avgHeartRate, 250) && s.avgHeartRate >= 20)) &&
-    (s.avgPowerWatts === undefined || (s.sport !== "swim" && positive(s.avgPowerWatts, 3000))) &&
-    (s.elevationM === undefined || (s.sport !== "swim" && typeof s.elevationM === "number" && Number.isFinite(s.elevationM) && s.elevationM >= 0 && s.elevationM <= 100000)) &&
-    (s.swimStrokeCount === undefined || (s.sport === "swim" && positive(s.swimStrokeCount, 1000000) && Number.isSafeInteger(s.swimStrokeCount))) &&
-    (s.poolLengthM === undefined || (s.sport === "swim" && positive(s.poolLengthM, 1000)));
+  return validWorkoutMetrics(s, s.type === "workout" ? s.sport ?? "" : "");
 }
 /** Samples use HealthKit UUIDs, source bundle IDs, and device-local civil dates.
  * Overlapping sleep stages are unioned within a source, never across devices. */
@@ -154,11 +146,7 @@ export function normalizeNativeHealth(
         startDate: s.start,
         durationMin: s.durationMin,
         ...(positive(s.distanceKm, 10000) ? { distanceKm: s.distanceKm } : {}),
-        ...(s.avgHeartRate !== undefined ? { avgHeartRate: s.avgHeartRate } : {}),
-        ...(s.avgPowerWatts !== undefined ? { avgPowerWatts: s.avgPowerWatts } : {}),
-        ...(s.elevationM !== undefined ? { elevationM: s.elevationM } : {}),
-        ...(s.swimStrokeCount !== undefined ? { swimStrokeCount: s.swimStrokeCount } : {}),
-        ...(s.poolLengthM !== undefined ? { poolLengthM: s.poolLengthM } : {}),
+        ...pickWorkoutMetrics(s),
         intent: "unspecified",
         source: "apple-health",
         sourceName: source,

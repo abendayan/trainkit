@@ -129,7 +129,7 @@ describe('authenticated private HealthKit sync', () => {
     const { request, consent } = fixture(); const a = await consent();
     await request('POST',a.sync());
     const before = (await request()).data;
-    const enriched = { ...record(), avgHeartRate: 145, avgPowerWatts: 235, elevationM: 0 };
+    const enriched = { ...record(), avgHeartRate: 145, minHeartRate: 100, maxHeartRate: 175, avgPowerWatts: 235, maxPowerWatts: 400, elevationM: 0, elevationDescentM: 20, activeEnergyKcal: 300, basalEnergyKcal: 35, stepCount: 5100, avgCadence: 170, avgSpeedKmh: 10, maxSpeedKmh: 14, runningStrideLengthM: 1.1, runningGroundContactTimeMs: 245, runningVerticalOscillationCm: 8.5 };
     const batch = a.sync([enriched],[],2);
     expect((await request('POST',batch)).status).toBe(200);
     const after = (await request()).data;
@@ -184,13 +184,17 @@ describe('authenticated private HealthKit sync', () => {
       {avgPowerWatts:0}, {avgPowerWatts:3001}, {avgPowerWatts:Infinity},
       {elevationM:-1}, {elevationM:100001}, {elevationM:NaN},
       {swimStrokeCount:900}, {poolLengthM:25},
+      {maxHeartRate:'170'}, {minHeartRate:0}, {maxPowerWatts:5001},
+      {stepCount:1000001}, {avgCadence:401}, {activeEnergyKcal:-1}, {basalEnergyKcal:null},
+      {runningStrideLengthM:11}, {runningGroundContactTimeMs:2001}, {runningVerticalOscillationCm:101},
+      {avgSpeedKmh:201}, {maxSpeedKmh:NaN}, {elevationDescentM:-1}, {sport:'bike',stepCount:5000},
       {sport:'swim',avgPowerWatts:200}, {sport:'swim',elevationM:0},
       {sport:'swim',swimStrokeCount:1.5}, {sport:'swim',swimStrokeCount:1000001},
       {sport:'swim',poolLengthM:0}, {sport:'swim',poolLengthM:1001},
     ];
     for (const metrics of invalid) expect((await request('POST',{...a.sync(),records:[{...record(),...metrics}]})).status).toBe(400);
     const recovery = { id:id(2),type:'hrv',sourceName:'Watch',sourceBundle:'com.apple.health',start:record().start,end:record().end,day:record().day,value:50 };
-    for (const type of ['hrv','restingHeartRate','sleep']) for (const key of ['avgHeartRate','avgPowerWatts','elevationM','swimStrokeCount','poolLengthM']) {
+    for (const type of ['hrv','restingHeartRate','sleep']) for (const key of ['avgHeartRate','maxHeartRate','avgPowerWatts','elevationM','swimStrokeCount','poolLengthM','stepCount','avgCadence','activeEnergyKcal','runningStrideLengthM']) {
       expect((await request('POST',{...a.sync(),records:[{...recovery,type,...(type === 'sleep' ? {value:undefined} : {}),[key]:50}]})).status).toBe(400);
     }
     expect(store.put).toHaveBeenCalledTimes(writes);

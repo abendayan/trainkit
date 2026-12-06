@@ -15,7 +15,7 @@ import "./recovery.css";
 const metrics: { key: RecoveryMetricKey; title: string; unit: string }[] = [
   { key: "sleep", title: "Sleep", unit: "h" },
   { key: "restingHeartRate", title: "Resting heart rate", unit: "bpm" },
-  { key: "hrv", title: "HRV · SDNN", unit: "ms" },
+  { key: "hrv", title: "Heart rate variability (SDNN)", unit: "ms" },
 ];
 const dateLabel = (date: string) =>
   new Date(`${date}T12:00:00`).toLocaleDateString(undefined, {
@@ -80,7 +80,7 @@ function Trend({
         ))}
       </svg>
       <p className="recovery-scale">
-        Auto-scaled: {fmt(min)}–{fmt(max)} {unit}
+        Chart range: {fmt(min)}–{fmt(max)} {unit}
       </p>
       <div className="recovery-chart-dates">
         <span>{dateLabel(start)}</span>
@@ -150,13 +150,13 @@ function MetricCard({
           </p>
           <p className="recovery-caption">
             Latest · {dateLabel(comparison.latest.date)}
-            {comparison.latest.date < today ? " · not today" : ""}
+
           </p>
           <p className="recovery-comparison">
             {comparison.baseline !== undefined &&
             comparison.difference !== undefined
-              ? `${comparison.difference > 0 ? "+" : ""}${fmt(comparison.difference)} ${metric.unit} vs prior 28-day median (${comparison.baselineDays} ${comparison.baselineDays === 1 ? "day" : "days"})`
-              : `Prior 28-day comparison needs 7 days; ${comparison.baselineDays} ${comparison.baselineDays === 1 ? "day" : "days"} available.`}
+              ? `${comparison.difference > 0 ? "+" : ""}${fmt(comparison.difference)} ${metric.unit} compared with the median of the previous 28 days (${comparison.baselineDays} ${comparison.baselineDays === 1 ? "day" : "days"})`
+              : `A comparison needs at least 7 recorded days in the previous 28 days; ${comparison.baselineDays} ${comparison.baselineDays === 1 ? "day" : "days"} available.`}
           </p>
         </>
       ) : (
@@ -246,7 +246,7 @@ export default function Recovery({
           </span>
           <h2>
             {todayCheckin
-              ? "Today is checked in"
+              ? "Today’s check-in"
               : "How are you feeling today?"}
           </h2>
           <p>
@@ -261,7 +261,7 @@ export default function Recovery({
       </section>
       {!hasMeasurements ? <section className="panel recovery-connect">
         <h2>Your recovery measurements</h2>
-        <p>Connect Apple Health to see your sleep, resting heart rate and HRV. You can also add measurements in a check-in.</p>
+        <p>Connect Apple Health to see your sleep, resting heart rate and heart rate variability (HRV). You can also add measurements in a check-in.</p>
         <button className="button secondary" onClick={onViewData}>Connect Apple Health <ArrowRight size={16} /></button>
       </section> : <>
       <div className="recovery-section-heading">
@@ -269,8 +269,7 @@ export default function Recovery({
           <p className="eyebrow">YOUR MEASUREMENTS</p>
           <h2>Trends over time</h2>
           <p>
-            Each metric uses its selected source. Gaps are days without a
-            measurement.
+            Choose a source for each measurement. Gaps in the chart mean no reading was recorded that day.
           </p>
         </div>
         <label className="recovery-range">
@@ -299,12 +298,7 @@ export default function Recovery({
       </div>
       <details className="advanced-section"><summary>How these measurements are compared</summary>
       <p className="recovery-method">
-        Imported heart values are daily means per source; HRV is SDNN, not
-        RMSSD. Sleep totals combine overlapping asleep records and include naps,
-        assigned to the recorded session-end date. Wearables estimate sleep.
-        Compare measurements taken under similar conditions. Comparisons use the
-        median of the 28 days before the latest measurement, with at least 7
-        recorded days. This is a product convention, not a clinical signal.
+        Heart rate readings are averaged by day for each source. Heart rate variability (HRV) uses SDNN measurements. Sleep totals include naps and count overlapping sleep records once, using the date the sleep ended. Wearables estimate sleep. Compare readings taken under similar conditions. Trainkit compares the latest reading with the median (middle value) of the previous 28 days, once at least 7 days have readings. This comparison is not a medical assessment.
       </p>
       </details>
       </>}
@@ -340,15 +334,15 @@ export default function Recovery({
               `${fmt(previous.minutes)} min before`,
             ],
             [
-              "Session RPE load (AU)",
+              "Training load (effort × minutes)",
               recent.ratedCount ? `${fmt(recent.load)} AU` : "Not available",
               previous.ratedCount
                 ? `${fmt(previous.load)} AU before`
                 : "Not available before",
             ],
             [
-              "RPE coverage",
-              `${recent.ratedCount} of ${recent.totalCount} sessions`,
+              "Activities with an effort rating",
+              `${recent.ratedCount} of ${recent.totalCount} activities`,
               `${previous.ratedCount} of ${previous.totalCount} before`,
             ],
           ].map(([label, value, detail]) => (
@@ -360,10 +354,7 @@ export default function Recovery({
           ))}
         </div>
         <p className="recovery-method">
-          Session RPE load is duration × RPE in arbitrary units (AU), summed
-          only for sessions with an RPE. Partial coverage leaves sessions out.
-          All sources may include overlapping activities. No activity logged
-          does not necessarily mean a rest day.
+          Training load adds up duration × perceived effort (RPE, 0–10) for activities with an effort rating. The result is shown in arbitrary units (AU). Activities without a rating are left out. Different sources may include the same activity, and a day with no record may have missing data.
         </p>
         <button className="button secondary" onClick={onLogActivity}>
           Log activity <ArrowRight size={16} />

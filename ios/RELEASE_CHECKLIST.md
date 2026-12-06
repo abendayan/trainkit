@@ -133,3 +133,56 @@ This establishes a real authenticated upload to the production backend and nativ
 - [ ] Verify the next distribution archive contains this Boolean before uploading it. Reassess classification whenever cryptography or dependencies change; this is not a blanket declaration for changed encryption behavior.
 
 The already uploaded build 5 predates this key and is unchanged. Its pending App Store Connect questionnaire cannot be cleared by editing the local plist; release ownership and the existing build-5 compliance/group steps remain in the UI release chat. A new upload needs a new build number.
+
+## Build 6 — screen-by-screen QA and UX corrections, 6 December 2026
+
+### Prepared locally
+
+- [x] Screen-by-screen Safari audit with a disposable synthetic scope; coverage and limits in `docs/VERIFICATION.md` (6 December section).
+- [x] Fixed empty-week enrollment, week continuity between Calendar/Fit my week, visible adjustment dates, consistent draft guards (including continuation buttons and settings shortcuts), dialog interaction/focus while discarding, toolkit page headings, fueling form reset, and current-date refresh after midnight/foreground.
+- [x] Improved secondary-text contrast and minimum label size; adaptive mobile header for enlarged text; sidebar caption wraps. 320/393 px main layouts, iPad/desktop layout and 150% text stress check inspected.
+- [x] 332 JavaScript tests across 47 suites, TypeScript/production build, native bundle server, Health journal, identity and private WebKit regression checks pass.
+- [x] Version `0.1.0` (`6`); source uses the existing exempt-encryption metadata and unchanged cryptographic implementation. No new Health/Calendar permissions, SDKs, analytics or advertising.
+- [x] Final signed archive `/tmp/trainkit-release/Trainkit-build6-final.xcarchive`; `/tmp/trainkit-ios-build6-final-archive.log` reports `ARCHIVE SUCCEEDED`. All 9 prepared web files match byte-for-byte; production account gate retained and synthetic harness strings/service worker absent.
+- [x] Distribution IPA `ios/build/releases/0.1.0-6/Trainkit.ipa` matches the prepared assets. Verified version/build, Boolean `ITSAppUsesNonExemptEncryption=false`, Team/App ID, HealthKit/background entitlements and distribution `get-task-allow=false`.
+- [x] Final Release Simulator build launches the welcome gate and native email form. Malformed email produces accessible “Identifier is invalid.” feedback. No real account credentials entered.
+- [x] Development-signed archive installed on the connected iPhone and process launch succeeded. This is distinct from a TestFlight install or a visual/device-service smoke test. Mirroring subsequently reported “iPhone in Use”; no screen success is claimed.
+- [x] Upload succeeded: `/tmp/trainkit-ios-build6-upload.log` reports `Uploaded Trainkit` and `EXPORT SUCCEEDED`. Apple warns about the SDK 27 requirement beginning April 2027; it does not block this upload.
+- [x] Current production dependency audit: no high/critical advisories; the same two moderate transitive `standardwebhooks`/`@stablelib/ed25519` findings remain. Trainkit does not use webhook verification; no incompatible cryptography override was introduced.
+
+### Credentials or legal confirmation
+
+- Existing account-owned signing and App Store Connect session available. Preserve the authorized Trainkit Internal group and its existing tester; no new invitations requested.
+- Any new Apple legal questionnaire remains for account-holder affirmation if requested. Do not reuse a build-specific questionnaire answer from another build.
+
+### Post-upload verification
+
+- [x] After the owner unlocked the Mac, Apple processing was verified complete for build 6 (`3566ee68-f17e-49ae-b191-05fdeb15497f`). Apple displayed Ready to Submit without a new compliance questionnaire. Saved build-specific What to Test notes, including explicit hardware-test limits.
+- [x] Added build 6 to the existing **Trainkit Internal** group; group build table shows **0.1.0 (6) — Testing**, expires in 90 days, with the existing 1 tester. No additional testers invited. Verified in App Store Connect on 6 December 2026.
+- [ ] Physical TestFlight install / account / Health / Calendar / VoiceOver smoke tests remain unverified. On 6 December 2026 the owner explicitly chose “Continue with simulator/browser QA” and “Finish TestFlight with hardware checks noted”; no further physical-device walkthrough was attempted.
+
+## Build 7 — complete workout measurements and scientific analysis, 6 December 2026
+
+### Prepared locally
+
+- [x] Expanded native and XML/ZIP imports to heart-rate ranges, power, energy, steps/derived step rate, recorded speed, climbing/descent and running-form metrics. Historical reimport preserves annotations and fills available measurements on the same activity.
+- [x] Unified measurement validation across cloud, native normalization, backup storage and analysis. Associated-sample enrichment retains acknowledged-anchor and account/cancellation boundaries.
+- [x] Scientific audit documented in `research/science.md`; in-app methods link original research. Calories are device estimates; running step rate is an estimate from totals. Comparison groups require a matching recording source. Source selectors and honest coverage support interpretation. No new readiness, injury, threshold or fitness prediction model.
+- [x] 341 JavaScript tests across 48 suites; TypeScript and production web build pass. Existing concurrent copy edits are preserved; wording assertions retain the same completion/confirmation semantics.
+- [x] Version `0.1.0` (`7`); no new SDKs or cryptographic implementation. Health permission descriptions and consent copy list the expanded measurement types. Existing connections explicitly update Health access before backfill.
+- [x] Signed Release archive `/tmp/trainkit-release/Trainkit-build7.xcarchive` and distribution IPA `ios/build/releases/0.1.0-7/Trainkit.ipa` verified: version/build, team, HealthKit, distribution `get-task-allow=false`, existing encryption flag, and all 9 prepared web files. Archive/export logs `/tmp/trainkit-ios-build7-{archive,export}.log`.
+- [x] Expanded backend deployed to production `dpl_EBKM5TsFnPMwb3ZKndxYXCmAoFep`, READY at `https://trainkit.dev`. Source manifest SHA-256 `e50a89f0dc215991d4ad81b8dc261076e6082aa65b1c0345115e3e0d44e37bf9`; fixed source snapshot `/tmp/trainkit-release7-source` keeps backend/native inputs aligned while other copy edits continue. Public bundle contains methods/source controls; unsigned GET/POST/DELETE on `/api/health` return 401/no-store.
+
+### Credentials or legal confirmation
+
+- Use the existing signing team `B39Q295P7G` and Trainkit Internal group. No new tester invitations or public App Store submission requested.
+- Preserve existing encryption metadata. Any new Apple legal questionnaire requires the account holder's affirmation of the actual declaration.
+
+### Post-upload verification
+
+- [x] Build 7 upload accepted (`Uploaded Trainkit`, `EXPORT SUCCEEDED`, `/tmp/trainkit-ios-build7-upload.log`); Apple processing completed, build ID `1e3b1e67-b601-492e-8a31-44e3a219bba7`, Ready to Submit with no new compliance questionnaire. The SDK 27 requirement shown in the warning begins April 2027 and did not block the upload.
+- [x] Build 7 added to **Trainkit Internal** (existing 1 tester), build-specific testing notes saved, and group table verified **0.1.0 (7) — Testing**, expires in 90 days. No additional testers invited. Screenshot `ios/build/releases/0.1.0-7/testflight-testing.jpg`.
+- [ ] Physical TestFlight installation, actual sensor values, new permissions and background delivery remain unverified; software/Simulator checks do not establish hardware accuracy.
+
+- [x] Signed Release Simulator app installed and launched on iPhone 17 Pro / iOS 26.3; welcome/account gate visible. Source-filter interaction changed the synthetic average HR from 160 bpm (two sources) to 140 bpm (Watch A only). Five original-research links visible; 320 px view had no page overflow. Native journal, identity, private WebKit storage and real-TCP bundle server regressions pass.
+- [x] Exact reviewed source and per-file hashes retained beside the IPA in ignored release artifacts (`reviewed-source.tar.gz`, `source-manifest.json`); no environment files, credentials or personal samples included. Later workspace copy edits are preserved and do not retroactively change this tested upload.

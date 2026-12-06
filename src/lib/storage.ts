@@ -1,3 +1,4 @@
+import { validWorkoutMetrics } from "../../server/workout-metrics.js";
 import { get, set } from "idb-keyval";
 import type { AppState, Workout } from "../types";
 import { validatePlanning } from "../features/planning/model";
@@ -70,10 +71,7 @@ const workout = (v: unknown): v is Workout =>
   finite(v.durationMin, 0.001, 10080) &&
   optional(v.distanceKm, (x) => finite(x, 0.000001, 10000)) &&
   optional(v.avgHeartRate, (x) => finite(x, 1, 300)) &&
-  optional(v.avgPowerWatts, (x) => v.sport !== "swim" && finite(x, Number.MIN_VALUE, 3000)) &&
-  optional(v.elevationM, (x) => v.sport !== "swim" && finite(x, 0, 100000)) &&
-  optional(v.swimStrokeCount, (x) => v.sport === "swim" && integer(x, 1, 1000000)) &&
-  optional(v.poolLengthM, (x) => v.sport === "swim" && finite(x, Number.MIN_VALUE, 1000)) &&
+  validWorkoutMetrics({ ...v, avgHeartRate: undefined }, v.sport) &&
   optional(v.rpe, (x) => finite(x, 0, 10)) &&
   typeof v.intent === "string" &&
   ["easy", "moderate", "hard", "unspecified"].includes(v.intent) &&
@@ -322,13 +320,16 @@ export function mergeWorkouts(
   existing: Workout[],
   incoming: Workout[],
 ): Workout[] {
-  const ids = new Set(existing.map((w) => w.id));
-  return [
-    ...existing,
-    ...incoming.filter((w) => {
-      if (ids.has(w.id)) return false;
-      ids.add(w.id);
-      return true;
-    }),
-  ];
+  const merged = new Map(existing.map((w) => [w.id, w]));
+  for (const workout of incoming) {
+    const old = merged.get(workout.id);
+    merged.set(workout.id, old ? {
+      ...old, ...workout,
+      intent: old.intent === "unspecified" ? workout.intent : old.intent,
+      rpe: old.rpe ?? workout.rpe,
+      notes: old.notes ?? workout.notes,
+      benchmark: old.benchmark ?? workout.benchmark,
+    } : workout);
+  }
+  return [...merged.values()];
 }

@@ -6,6 +6,19 @@ import Foundation
 @main
 enum HealthSyncJournalChecks {
     static func main() throws {
+        var measuredRun = HealthSyncRecord(id: UUID().uuidString, type: "workout", sourceName: "Watch", sourceBundle: "test.watch", start: "2026-12-01T08:00:00Z", end: "2026-12-01T08:30:00Z", day: "2026-12-01", sport: "run", durationMin: 30)
+        measuredRun.maxHeartRate = 175
+        measuredRun.activeEnergyKcal = 300
+        measuredRun.stepCount = 5100
+        measuredRun.avgCadence = 170
+        measuredRun.runningStrideLengthM = 1.1
+        measuredRun.runningGroundContactTimeMs = 245
+        measuredRun.runningVerticalOscillationCm = 8.5
+        let restoredRun = try JSONDecoder().decode(HealthSyncRecord.self, from: JSONEncoder().encode(measuredRun))
+        precondition(restoredRun.maxHeartRate == 175 && restoredRun.activeEnergyKcal == 300)
+        precondition(restoredRun.stepCount == 5100 && restoredRun.avgCadence == 170)
+        precondition(restoredRun.runningStrideLengthM == 1.1 && restoredRun.runningGroundContactTimeMs == 245 && restoredRun.runningVerticalOscillationCm == 8.5)
+        precondition(measuredRun.dictionary["avgCadence"] as? Double == 170)
         let firstAnchor = Data([1, 2, 3])
         let nextAnchor = Data([4, 5, 6])
         let record = HealthSyncRecord(id: UUID().uuidString, type: "hrv", sourceName: "Watch", sourceBundle: "com.apple.health", start: "2026-12-04T01:00:00Z", end: "2026-12-04T01:00:00Z", day: "2026-12-04", value: 45)

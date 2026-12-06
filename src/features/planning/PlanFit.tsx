@@ -81,13 +81,10 @@ export default function PlanFit({
     <section className="planning-fit">
       <h3>How this plan fits your recent training</h3>
       <p>
-        <strong>Publisher prerequisite:</strong> {plan.prerequisite}
+        <strong>Before you start:</strong> {plan.prerequisite}
       </p>
       <p>
-        <strong>App-derived comparison:</strong> your last 28 calendar days of
-        recorded workouts, divided by four. Missing activities and missing
-        duration estimates make this incomplete; this is a planning comparison,
-        not a readiness score.
+        <strong>Your recent training:</strong> weekly averages use your recorded workouts from the last 28 days, divided by four. Missing activities or durations make the totals incomplete. Use this to compare your schedule with the plan, rather than to judge fitness or readiness.
       </p>
       <div className="planning-fit-grid">
         {facts.map((f) => (
@@ -107,9 +104,9 @@ export default function PlanFit({
               <>
                 <p>
                   First week:{" "}
-                  <strong>{fmt(f.first.knownMinutes)} known min</strong>
+                  <strong>{fmt(f.first.knownMinutes)} min</strong>
                   {f.first.unknownMinutes
-                    ? ` + ${f.first.unknownMinutes} unspecified duration${f.first.unknownMinutes === 1 ? "" : "s"}`
+                    ? ` + ${f.first.unknownMinutes} ${f.first.unknownMinutes === 1 ? "workout" : "workouts"} without a duration`
                     : ""}
                   ; {fmt(f.first.distanceKm)} recorded km
                   {f.first.unknownDistance
@@ -118,16 +115,15 @@ export default function PlanFit({
                   .
                 </p>
                 <p>
-                  Largest known time week:{" "}
+                  Longest week by stated time:{" "}
                   <strong>
                     week {f.peak.week} · {fmt(f.peak.knownMinutes)} min
                   </strong>
                   {f.peak.unknownMinutes
-                    ? ` + ${f.peak.unknownMinutes} unspecified durations`
+                    ? ` + ${f.peak.unknownMinutes} ${f.peak.unknownMinutes === 1 ? "workout" : "workouts"} without a duration`
                     : ""}
-                  . Largest recorded distance week: {fmt(f.peakDistance)} km.
-                  Rankings use only stated values; an unknown week may actually
-                  be larger.
+                  . Longest week by stated distance: {fmt(f.peakDistance)} km.
+                  Only stated durations and distances are compared. Weeks with missing values may be longer.
                 </p>
               </>
             ) : (
@@ -138,14 +134,14 @@ export default function PlanFit({
               </p>
             )}
             <p>
-              <strong>App equipment / access prompt:</strong>{" "}
+              <strong>Equipment and access:</strong>{" "}
               {equipment[f.sport]}
             </p>
           </article>
         ))}
       </div>
       <p>
-        Saved availability: {weeklyAvailable} min/week. First-week known time
+        Saved availability: {weeklyAvailable} min/week. First-week stated time
         including your setup and travel: {fmt(firstKnown)} min
         {plan.sessions.some((s) => s.week === 1 && s.durationMin === undefined)
           ? ", plus unspecified workout time"
@@ -154,14 +150,10 @@ export default function PlanFit({
         my week.
       </p>
       <p>
-        <strong>Source vs app:</strong> session values and prerequisite come
-        from the publisher; arithmetic comparisons, equipment prompts,
-        availability and conflict flags come from Trainkit. Unknown values are
-        not estimated. A larger or smaller comparison alone does not establish
-        suitability.
+        <strong>About this comparison:</strong> workouts and starting requirements come from the plan’s publisher. Trainkit calculates the totals and compares them with your records and availability. Missing values are left blank. Read the starting requirements when deciding whether a plan suits you.
       </p>
       <details>
-        <summary>Optional source reference</summary>
+        <summary>Original plan source</summary>
         <SourceLink href={plan.sourceUrl} />
       </details>
     </section>

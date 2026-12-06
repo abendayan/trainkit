@@ -81,7 +81,7 @@ export default function InsightsHub({
       },
       excluded
         ? "Activity included in analysis."
-        : "Activity excluded from analysis. The original recording and match are retained.",
+        : "Activity excluded from analysis. Your saved activity and plan link are kept.",
     );
   };
   const summaries = (["run", "bike", "swim"] as const).filter(sport => sportFilter === "all" || sport === sportFilter).map((sport) => ({
@@ -111,10 +111,9 @@ export default function InsightsHub({
     <section className="tk-insights" aria-label="Recorded training insights">
       <div className="tk-insights-heading">
         <span className="eyebrow">PLANNED & RECORDED</span>
-        <h2>Give your activity context</h2>
+        <h2>Workout details & plan matches</h2>
         <p>
-          Review matches, keep duplicate recordings out of totals, and compare
-          recorded values within each sport. Blank measurements stay missing.
+          Link activities to your plan, review duplicate recordings, and compare measurements for each sport.
         </p>
       </div>
       {message && (
@@ -132,7 +131,7 @@ export default function InsightsHub({
           <article key={s.sport}>
             <h3>{sportName[s.sport]}</h3>
             <strong>
-              {s.sessions} activities · {measurement(s.minutes, "min")}
+              {s.sessions} {s.sessions === 1 ? "activity" : "activities"} · {measurement(s.minutes, "min")}
             </strong>
             <p>
               {measurement(s.distanceKm, "km")} · distance recorded for{" "}
@@ -163,7 +162,7 @@ export default function InsightsHub({
               setError("");
             }}
           >
-            <option value="">Choose an activity to match or enrich</option>
+            <option value="">Choose an activity</option>
             {workouts.map((w) => (
               <option key={w.id} value={w.id}>
                 {activityLabel(w)}
@@ -225,7 +224,7 @@ export default function InsightsHub({
               }}
             >
               <label>
-                Perceived effort (RPE, 0–10)
+                How hard did it feel? (RPE, 0–10)
                 <input
                   name="rpe"
                   type="number"
@@ -235,7 +234,7 @@ export default function InsightsHub({
                   defaultValue={selected.rpe ?? ""}
                 />
               </label>
-              <button type="submit">Save RPE</button>
+              <button type="submit">Save effort rating</button>
             </form>
             <details>
               <summary>Record sport measurements and context</summary>
@@ -336,7 +335,7 @@ export default function InsightsHub({
                           </small>
                         )}
                       </td>
-                      <td>{m.outcome}</td>
+                      <td>{m.outcome === "full" ? "Completed in full" : m.outcome === "partial" ? "Partially completed" : "Replacement workout"}</td>
                       <td>
                         <button
                           type="button"
@@ -348,7 +347,7 @@ export default function InsightsHub({
                                   (x) => x.sessionId !== m.sessionId,
                                 ),
                               },
-                              "Match unlinked. Activity and session retained.",
+                              "Link removed. Your activity and planned session are kept.",
                             )
                           }
                         >
@@ -369,12 +368,9 @@ export default function InsightsHub({
           Review possible duplicate recordings ({duplicates.length})
         </summary>
         <p>
-          Same sport and day, similar duration and recorded distance, and close
-          start times when available. These are review candidates: separate
-          sessions may look similar. Exclude only the redundant recording; raw
-          data stays available.
+          These recordings have the same sport and date, similar duration and distance, and nearby start times when available. Check each pair before excluding one from your totals. Separate sessions can look similar, and excluded recordings remain saved.
         </p>
-        {!duplicates.length && <p>No candidates found.</p>}
+        {!duplicates.length && <p>No possible duplicates found.</p>}
         {duplicates.map(([a, b]) => (
           <div className="tk-duplicate" key={`${a.id}:${b.id}`}>
             {[a, b].map((w) => (
@@ -410,7 +406,7 @@ export default function InsightsHub({
           </select>
         </label>}
         <p>
-          All dates · {analysisWorkouts.length} included activities. Tables show
+          All dates · {analysisWorkouts.length} {analysisWorkouts.length === 1 ? "activity" : "activities"} included. Tables show
           recorded values; differences do not establish a change in fitness.
         </p>
         <SportMeasurements key={analysisSport} workouts={analysisWorkouts} sport={analysisSport} details={insights.perWorkout} />
@@ -418,7 +414,7 @@ export default function InsightsHub({
           <>
             <h4>Heart rate in comparable runs</h4>
             <p>
-              Grouped by matching recorded distance, intent, route, environment,
+              Grouped by matching recording source, recorded distance, intent, route, environment,
               conditions, equipment and elevation (when supplied), with pace
               rounded to 0.1 min/km. Heart rate is a whole-activity average.
             </p>
@@ -443,7 +439,7 @@ export default function InsightsHub({
                         <th>Date</th>
                         <th>Time</th>
                         <th>Pace</th>
-                        <th>Average HR</th>
+                        <th>Average heart rate</th>
                         <th>RPE</th>
                       </tr>
                     </thead>
@@ -468,7 +464,7 @@ export default function InsightsHub({
         )}
         {analysisSport === "bike" && (
           <>
-            <h4>Measured power records & FTP history</h4>
+            <h4>Power records & FTP tests</h4>
             <label>
               Same trainer / power source
               <select
@@ -484,9 +480,7 @@ export default function InsightsHub({
               </select>
             </label>
             <p>
-              Power records use only the exact durations you entered from a
-              measurement. FTP entries are your recorded test results; the app
-              does not infer FTP from power records.
+              Power records show measurements you entered for specific durations. Functional threshold power (FTP) entries come from tests you record separately; Trainkit does not estimate FTP from these power records.
             </p>
             <div
               className="tk-table-scroll"
@@ -648,9 +642,7 @@ export default function InsightsHub({
             : "Interval consistency"}
         </h4>
         <p>
-          Variation is the standard deviation of recorded split times divided by
-          their mean. Only repeats of the same recorded distance within one
-          activity are grouped; a lower value means more even recorded times.
+          This compares split times for repeats of the same distance within one activity. A lower variation means more even times. Variation is calculated as the standard deviation divided by the average split time.
         </p>
         <div
           className="tk-table-scroll"
@@ -663,7 +655,7 @@ export default function InsightsHub({
               <tr>
                 <th>Date</th>
                 <th>Repeats</th>
-                <th>Mean time</th>
+                <th>Average time</th>
                 <th>Time variation</th>
               </tr>
             </thead>
@@ -710,15 +702,15 @@ export default function InsightsHub({
             </thead>
             <tbody>
               {analysisWorkouts
-                .filter((w) => insights.perWorkout[w.id]?.elevationM != null)
+                .filter((w) => (insights.perWorkout[w.id]?.elevationM ?? w.elevationM) != null)
                 .map((w) => (
                   <tr key={w.id}>
                     <td>{w.date}</td>
                     <td>
-                      {measurement(insights.perWorkout[w.id].elevationM, "m")}
+                      {measurement(insights.perWorkout[w.id]?.elevationM ?? w.elevationM, "m")}
                     </td>
                     <td>
-                      {insights.perWorkout[w.id].route || "Route missing"} ·{" "}
+                      {insights.perWorkout[w.id]?.route || "Route missing"} ·{" "}
                       {w.sourceName}
                     </td>
                   </tr>
@@ -727,7 +719,7 @@ export default function InsightsHub({
           </table>
         </div>
         {!analysisWorkouts.some(
-          (w) => insights.perWorkout[w.id]?.elevationM != null,
+          (w) => (insights.perWorkout[w.id]?.elevationM ?? w.elevationM) != null,
         ) && <p>No elevation measurements recorded.</p>}
       </section>
     </section>
@@ -840,7 +832,7 @@ function MatchingEditor({
       </label>
       {candidate && (
         <p className="tk-full">
-          Selected source prescription:{" "}
+          Planned workout target:{" "}
           {measurement(
             effectivePrescription(state, candidate)?.durationMin,
             "min",
@@ -1024,7 +1016,7 @@ function DetailEditor({
         </>
       )}
       <label className="tk-full">
-        Actual interval splits: seconds, metres per line
+        Interval splits (seconds, metres) — one per line
         <textarea
           name="splits"
           rows={4}
@@ -1039,13 +1031,12 @@ function DetailEditor({
           placeholder="60, 200&#10;62, 200"
         />
         <small>
-          Use actual recorded splits. Distance is optional; equal-distance
-          consistency needs metres.
+          For example, 60, 200 means 200 metres in 60 seconds. Distance is optional, but is needed to compare repeats of the same distance.
         </small>
       </label>
       {workout.sport === "bike" && (
         <label className="tk-full">
-          Measured power records: duration in seconds, average watts per line
+          Power records (seconds, average watts) — one per line
           <textarea
             name="power"
             rows={3}

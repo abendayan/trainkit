@@ -67,8 +67,8 @@ export default function RecoveryCheckinForm({
       <Fragment key={entryDate}>
         {(
           [
-            ["fatigue", "How fatigued do you feel?"],
-            ["stress", "How much stress are you carrying?"],
+            ["fatigue", "How tired do you feel?"],
+            ["stress", "How stressed do you feel?"],
             ["soreness", "How sore do you feel?"],
           ] as const
         ).map(([key, label]) => (
@@ -195,7 +195,7 @@ export default function RecoveryCheckinForm({
                 />
               </label>
               <label>
-                HRV SDNN (ms)
+                Heart rate variability · SDNN (ms)
                 <input
                   type="number"
                   name="hrvMs"
@@ -208,8 +208,7 @@ export default function RecoveryCheckinForm({
               </label>
             </div>
             <p className="tiny muted">
-              For comparisons, use SDNN measurements taken under consistent
-              conditions. Do not enter RMSSD here.
+              Use the SDNN value shown by Apple Health or your device, measured under similar conditions each time. Other HRV measurements, such as RMSSD, cannot be compared here.
             </p>
           </div>
         </details>

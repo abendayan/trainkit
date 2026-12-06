@@ -18,6 +18,19 @@ struct HealthSyncRecord: Codable {
     var elevationM: Double?
     var swimStrokeCount: Int?
     var poolLengthM: Double?
+    var minHeartRate: Double?
+    var maxHeartRate: Double?
+    var maxPowerWatts: Double?
+    var elevationDescentM: Double?
+    var activeEnergyKcal: Double?
+    var basalEnergyKcal: Double?
+    var stepCount: Double?
+    var avgCadence: Double?
+    var avgSpeedKmh: Double?
+    var maxSpeedKmh: Double?
+    var runningStrideLengthM: Double?
+    var runningGroundContactTimeMs: Double?
+    var runningVerticalOscillationCm: Double?
 
     var dictionary: [String: Any] {
         // The bridge and native uploader use exactly the same sample representation.

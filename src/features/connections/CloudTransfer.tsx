@@ -58,9 +58,7 @@ export default function CloudTransfer({
     <section className="panel form">
       <h2>Encrypted device transfer</h2>
       <p>
-        Optional private cloud storage can move an encrypted snapshot between
-        your devices. Nothing uploads automatically. The server stores
-        ciphertext and version metadata. It cannot decrypt your training data.
+        Move an encrypted backup between your devices using private cloud storage. Choose when to upload a backup. The server stores the encrypted file and its version details; it cannot read your training data.
       </p>
       <p>
         Sign in to the same account and use the same pairing code and passphrase
@@ -117,7 +115,7 @@ export default function CloudTransfer({
               assertOwner();
               setVersions(await listCloudVersions(pairing));
               setMessage(
-                "Pairing code saved on this device. Encrypted versions listed below.",
+                "Pairing code saved on this device. Saved backups are listed below.",
               );
             });
           }}
@@ -147,12 +145,12 @@ export default function CloudTransfer({
             setPassphrase("");
             setVersions(await listCloudVersions(pairing));
             setMessage(
-              "Encrypted snapshot uploaded. Open Your data on your other device to review and restore it.",
+              "Encrypted backup uploaded. Open Your data on your other device to review and restore it.",
             );
           });
         }}
       >
-        Upload encrypted snapshot
+        Upload encrypted backup
       </button>
       <p className="tiny">
         Each upload creates a separate version. Changes from different devices
@@ -174,7 +172,7 @@ export default function CloudTransfer({
                     onReview(await readCloudVersion(pairing, v.id, passphrase));
                     setPassphrase("");
                     setMessage(
-                      "Encrypted version unlocked. Review the replacement in Private backup & recovery before restoring.",
+                      "Encrypted version unlocked. Review the replacement in Backups & recovery before restoring.",
                     );
                   });
                 }}
@@ -196,7 +194,7 @@ export default function CloudTransfer({
               setVersions([]);
               setPassphrase("");
               setMessage(
-                "Pairing code forgotten on this device. Remote encrypted versions still exist until you delete them.",
+                "Pairing code forgotten on this device. Your encrypted cloud backups are kept until you delete them.",
               );
             });
           }}
@@ -244,7 +242,7 @@ export default function CloudTransfer({
         </div>
       )}
       {message && <p role="status">{message}</p>}
-      {busy && <p role="status">Contacting encrypted storage…</p>}
+      {busy && <p role="status">Connecting to backup storage…</p>}
     </section>
   );
 }

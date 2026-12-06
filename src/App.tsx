@@ -102,7 +102,6 @@ type Dialog =
   | { kind: "personal" }
   | { kind: "delete" }
   | null;
-const today = dateKey(new Date());
 const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const navItems = [
   { id: "today", label: "Today", icon: Leaf },
@@ -134,6 +133,18 @@ function download(text: string, name: string, type = "application/json") {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () => void }) {
+  const [today, setToday] = useState(() => dateKey(new Date()));
+  useEffect(() => {
+    const refresh = () => setToday(dateKey(new Date()));
+    const timer = window.setInterval(refresh, 60_000);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("trainkit-foreground", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("trainkit-foreground", refresh);
+    };
+  }, []);
   const [real, setReal] = useState<AppState>(initialState);
   const [demo, setDemo] = useState<AppState | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -169,12 +180,12 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
   const accountIsCurrent = () => mounted.current && scopeEpoch.current === getAccountScopeEpoch();
   const state = demo ?? real;
   const weekStartsOn = state.profile.weekStartsOn ?? 1;
-  const previousWeekStart = useRef<0 | 1>(1);
+  const previousWeek = useRef({ today, weekStartsOn });
   useEffect(() => {
-    const previous = previousWeekStart.current;
-    previousWeekStart.current = weekStartsOn;
-    setWeek(value => getWeekStart(value === getWeekStart(today, previous) ? today : addDays(value, 3), weekStartsOn));
-  }, [weekStartsOn]);
+    const previous = previousWeek.current;
+    previousWeek.current = { today, weekStartsOn };
+    setWeek(value => getWeekStart(value === getWeekStart(previous.today, previous.weekStartsOn) ? today : addDays(value, 3), weekStartsOn));
+  }, [weekStartsOn, today]);
   useConnections(
     real,
     setReal,
@@ -328,7 +339,10 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
     if (!confirmLeavePage()) return;
     scrollPositions.current[page] = window.scrollY;
     setPage(p);
-    requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current[p] ?? 0, behavior: "instant" }));
+    requestAnimationFrame(() => {
+      document.getElementById("main-content")?.focus({ preventScroll: true });
+      window.scrollTo({ top: scrollPositions.current[p] ?? 0, behavior: "instant" });
+    });
   };
   const handleImport = async (file: File) => {
     if (demo) {
@@ -453,7 +467,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
           <div className="local-badge">
             <ShieldCheck size={18} />
             <div>
-              <strong>Private by default.</strong>
+              <strong>Where your data is stored</strong>
               <span>You control your training data.</span>
             </div>
           </div>
@@ -493,7 +507,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
             <div className="account-control">
               <span className="account-email" title={accountEmail}>{accountEmail}</span>
               <span className="account-mobile-email" title={accountEmail}>{accountEmail}</span>
-              <button className="account-signout" onClick={onSignOut} aria-label={`Sign out of ${accountEmail}`}><LogOut size={14} /> Sign out</button>
+              <button className="account-signout" onClick={() => { if (confirmLeavePage()) onSignOut(); }} aria-label={`Sign out of ${accountEmail}`}><LogOut size={14} /> Sign out</button>
             </div>
             <span className="device-status">
               <span /> On-device storage
@@ -549,7 +563,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
           ) : null}
           {!loaded ? (
             <div className="loading">
-              <LoaderCircle className="spin" /> Opening your training space…
+              <LoaderCircle className="spin" /> Loading your training…
             </div>
           ) : (
             <>
@@ -564,7 +578,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                           day: "numeric",
                         })}
                       </p>
-                      <h1>{state.profile.name ? `Hi, ${state.profile.name}.` : "Today"}</h1>
+                      <h1>{state.profile.name ? `Hi, ${state.profile.name}` : "Today"}</h1>
                       <p>{next ? "Your next session and the week ahead." : "Choose a plan to build your training week."}</p>
                     </div>
                     <button
@@ -578,17 +592,17 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                   {!state.enrollments.length && <section className="hero-panel">
                     <div className="hero-copy">
                       <span className="hero-kicker">
-                        <span /> BUILT AROUND YOUR REAL LIFE
+                        <span /> RUN · RIDE · SWIM
                       </span>
                       <h2>
                         {state.enrollments.length
-                          ? "Your next chapter\nstarts with one session."
-                          : "Big goals.\nA week that works."}
+                          ? "Your next session"
+                          : "Plan your training.\nMake it fit your week."}
                       </h2>
                       <p>
                         {state.enrollments.length
-                          ? "A plan is a starting point. Move, shorten or skip a session when life asks you to."
-                          : "Running, cycling, swimming. Find a published plan and give it a place in your week."}
+                          ? "Move, shorten or skip sessions to fit your week."
+                          : "Choose a running, cycling or swimming plan, then pick your training days."}
                       </p>
                       <div className="hero-actions">
                         <button
@@ -682,7 +696,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                           {unknownMinutes} session
                           {unknownMinutes > 1 ? "s have" : " has"} no published
                           duration and {unknownMinutes > 1 ? "are" : "is"}{" "}
-                          excluded from this total. Add your own time block.
+                          excluded from this total. Add your estimated duration.
                         </p>
                       ) : null}
                     </section>
@@ -717,7 +731,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                           <p className="next-details">
                             {next.durationMin !== undefined
                               ? minutes(next.durationMin)
-                              : "Time block not set"}
+                              : "Duration not set"}
                             {next.distanceKm !== undefined
                               ? ` · ${distanceLabel(next.distanceKm, next.sport)}`
                               : ""}
@@ -729,10 +743,9 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                       ) : (
                         <div className="next-empty">
                           <Flag size={25} />
-                          <h3>Start with a direction.</h3>
+                          <h3>No upcoming sessions</h3>
                           <p>
-                            Your next session will appear here when you add a
-                            plan.
+                            Add a plan to schedule your next session.
                           </p>
                           <button
                             className="text-button"
@@ -752,13 +765,13 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                       <div>
                         <h3>
                           {todayCheck
-                            ? "Thanks for checking in."
-                            : "How are you arriving today?"}
+                            ? "Today’s check-in"
+                            : "How do you feel today?"}
                         </h3>
                         <p>
                           {todayCheck
                             ? `Fatigue ${todayCheck.fatigue}/5 · Stress ${todayCheck.stress}/5 · Soreness ${todayCheck.soreness}/5`
-                            : "Sleep, fatigue, stress and soreness are part of the picture."}
+                            : "Record your fatigue, stress and soreness. Sleep and other details are optional."}
                         </p>
                       </div>
                       <button
@@ -783,7 +796,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                             recorded.reduce((sum, w) => sum + w.durationMin, 0),
                           )}
                         </strong>
-                        <span>{recorded.length} activities</span>
+                        <span>{recorded.length} {recorded.length === 1 ? "activity" : "activities"}</span>
                       </div>
                       <button
                         className="text-button"
@@ -794,9 +807,9 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                     </section>
                   </div>
                   <div className="page-footnote">
-                    <span>CONSISTENCY HAS ROOM FOR FLEXIBILITY.</span>
+                    <span>YOUR PLAN CAN CHANGE.</span>
                     <span>
-                      Built for the long run. And the ride. And the swim.
+                      Open a session to change its date or status.
                     </span>
                   </div>
                 </>
@@ -819,7 +832,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                         className={`button ${planWorkspace === id ? "primary" : "secondary"}`}
                         key={id}
                         aria-pressed={planWorkspace === id}
-                        onClick={() => setPlanWorkspace(id)}
+                        onClick={() => { if (confirmLeavePage()) setPlanWorkspace(id); }}
                       >
                         {label}
                       </button>
@@ -829,6 +842,8 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                     <PlanningHub
                       initialView={planningView}
                       onViewChange={setPlanningView}
+                      selectedWeek={week}
+                      onWeekChange={setWeek}
                       state={state}
                       schedule={schedule}
                       onChange={(next) => update(() => next)}
@@ -853,12 +868,11 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                       <div className="page-heading">
                         <div>
                           <p className="eyebrow">
-                            INTENTION, WITH SOME BREATHING ROOM
+                            YOUR TRAINING CALENDAR
                           </p>
                           <h1>My plan</h1>
                           <p>
-                            Source guidance meets your calendar. Every
-                            adjustment stays in your hands.
+                            See your sessions, change training days, and adjust the week ahead.
                           </p>
                         </div>
                         <button
@@ -884,7 +898,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                           <div>
                             <Clock3 size={17} />
                             <strong>
-                              {minutes(plannedMinutes)} known time
+                              {minutes(plannedMinutes)} scheduled
                             </strong>
                             <span>/ {minutes(budget)} budget</span>
                           </div>
@@ -894,9 +908,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                         </div>
                         {unknownMinutes ? (
                           <p className="muted tiny">
-                            {unknownMinutes} unknown-duration session(s)
-                            excluded. Open the session to enter your own time
-                            block.
+                            {unknownMinutes} {unknownMinutes === 1 ? "session has" : "sessions have"} no duration and {unknownMinutes === 1 ? "is" : "are"} excluded from this total. Open a session to add an estimated duration.
                           </p>
                         ) : null}
                       </section>
@@ -923,17 +935,17 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                               setPlanWorkspace("athlete");
                             }}
                           >
-                            Open strength guide & bookings
+                            View strength sessions
                           </button>
                         </section>
                       ) : null}
                       <SectionHeading
-                        title="Your programmes"
-                        subtitle="Separate plans, fitted into one real week."
+                        title="Your plans"
+                        subtitle="Manage the plans in your calendar."
                       />
                       {!state.enrollments.length ? (
                         <Empty
-                          title="A fresh calendar is a good place to start."
+                          title="You haven’t added a plan yet"
                           action={
                             <button
                               className="button primary"
@@ -983,8 +995,8 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                                       : ss.length}{" "}
                                     {p.progression === "skills"
                                       ? "skills reviewed with your instructor"
-                                      : "sessions marked done"}{" "}
-                                    · Calendar placement by you
+                                      : "sessions completed"}{" "}
+
                                     {ss.some((s) => s.modified)
                                       ? ` · ${ss.filter((s) => s.modified).length} adjusted`
                                       : ""}
@@ -1023,7 +1035,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                                   <div className="plan-continuation-actions">
                                     <button className="text-button" onClick={() => setDialog({ kind: "continue", plan: p, enrollment: e })}>Continue from a specific workout</button>
                                     {e.continueFrom ? <button className="text-button" onClick={() => setDialog({ kind: "review-health", enrollment: e })}>Review earlier Health activities</button> : null}
-                                    {e.continueFrom ? <p className="tiny muted">Continuing from {prettyDate(e.continueFrom.date)} · {ss.filter(item => item.beforeContinuation && item.status === "planned").length} earlier sessions unconfirmed</p> : null}
+                                    {e.continueFrom ? <p className="tiny muted">Continuing from {prettyDate(e.continueFrom.date)} · {ss.filter(item => item.beforeContinuation && item.status === "planned").length} earlier sessions to review</p> : null}
                                   </div>
                                 ) : null}
                                 <details>
@@ -1061,10 +1073,10 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                       <div className="info-strip">
                         <CircleHelp size={19} />
                         <p>
-                          Missed sessions never become a backlog. Move, shorten
-                          or skip a session as needed. Marking done updates the
-                          calendar; use <strong>Log activity</strong> to record
-                          what you actually did.
+                          Move, shorten or skip sessions as needed. Marking a
+                          session done updates your calendar. Choose{" "}
+                          <strong>Log activity</strong> to record its duration,
+                          distance or effort.
                         </p>
                       </div>
                     </>
@@ -1188,7 +1200,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                   <Progress
                     activityTools={<>
                   <details className="advanced-section">
-                    <summary>Sport measurements & activity matching</summary>
+                    <summary>Workout details & plan matches</summary>
                   <InsightsHub
                     state={state}
                     sportFilter={sportFilter}
@@ -1236,20 +1248,20 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                     disabled={!!demo}
                   />
                   <details className="advanced-section">
-                    <summary>File imports, plain backups & device data</summary>
+                    <summary>Import files, download backups & delete data</summary>
                   <div className="data-grid">
                     <section className="panel import-panel">
                       <span className="data-icon">
                         <Database size={28} />
                       </span>
-                      <h2>Bring your Apple Health history.</h2>
+                      <h2>Import an Apple Health file</h2>
                       <p>
                         Import an export file to see your running, cycling,
                         swimming, daily resting heart rate, sleep and HRV SDNN
                         alongside your manual logs.
                       </p>
                       <div className="snapshot-label">
-                        IMPORTED SNAPSHOT · MANUAL REFRESH
+                        FILE IMPORT · UPLOAD A NEW FILE TO UPDATE
                       </div>
                       <ol className="import-steps">
                         <li>
@@ -1352,7 +1364,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                     </section>
                     <div className="data-side">
                       <section className="panel">
-                        <h3>Your own schedule.</h3>
+                        <h3>Import your own schedule</h3>
                         <p>
                           Optionally import a CSV schedule you already own.
                           Built-in plans are ready to start in the Plan library.
@@ -1366,13 +1378,11 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                       </section>
                       <section className="panel">
                         <ShieldCheck size={24} className="green" />
-                        <h3>Private by default.</h3>
+                        <h3>Where your data is stored</h3>
                         <p>
-                          Records are stored locally by default. Browser Health
-                          imports are manual; the native iPhone companion can
-                          refresh through HealthKit. Optional cloud transfer
-                          uploads an encrypted snapshot only when you request
-                          it.
+                          Plans, manual logs and imported files are saved on this device.
+                          Connected Apple Health records sync to your Trainkit account.
+                          Device transfer uploads an encrypted backup when you choose to.
                         </p>
                         <p className="tiny muted">
                           Browser storage can be cleared or evicted. A different
@@ -1381,11 +1391,11 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                         </p>
                       </section>
                       <section className="panel">
-                        <h3>Your portable training log.</h3>
+                        <h3>Download or restore a backup</h3>
                         <p>
-                          {state.workouts.length} recorded activities ·{" "}
-                          {state.enrollments.length} plans ·{" "}
-                          {state.checkIns.length} check-ins
+                          {state.workouts.length} recorded {state.workouts.length === 1 ? "activity" : "activities"} ·{" "}
+                          {state.enrollments.length} {state.enrollments.length === 1 ? "plan" : "plans"} ·{" "}
+                          {state.checkIns.length} {state.checkIns.length === 1 ? "check-in" : "check-ins"}
                         </p>
                         <button
                           className="button secondary full"
@@ -1434,10 +1444,9 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                         </section>
                       ) : null}
                       <section className="panel danger-panel">
-                        <h3>A clean slate.</h3>
+                        <h3>Delete data from this device</h3>
                         <p>
-                          Remove imported records only, or delete all training
-                          data from this browser.
+                          Delete imported Health records, or clear all training data from this device.
                         </p>
                         <button
                           className="text-button"
@@ -1516,7 +1525,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
         <Modal
           key="log"
           title="Log activity"
-          subtitle="Record what actually happened. Optional fields can stay empty."
+          subtitle="Enter the date and duration. Add any other details you want to keep."
           onClose={() => setDialog(null)}
         >
           <LogForm
@@ -1527,7 +1536,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                 ? recordSessionActivity(s, dialog.session, w, outcome ?? "full")
                 : ({ ...s, workouts: mergeWorkouts(s.workouts, [w]) }));
               setDialog(null);
-              setNotice("Activity recorded. That counts.");
+              setNotice("Activity saved.");
             }}
           />
         </Modal>
@@ -1535,7 +1544,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
       {dialog?.kind === "edit" ? (
         <Modal
           title="Edit your activity."
-          subtitle="Correct your record or add a repeatable benchmark label."
+          subtitle="Update the activity details or add a label to compare similar workouts."
           onClose={() => setDialog(null)}
         >
           <LogForm
@@ -1558,8 +1567,8 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
           subtitle={dialog.plan.title}
           onClose={() => setDialog(null)}
         >
-          {dialog.plan.progression !== "skills" && dialog.plan.mode === "embedded" ? (
-            <p><button className="button secondary" onClick={() => setDialog({ kind: "continue", plan: dialog.plan })}>Already started? Continue from a workout <ArrowRight size={17} /></button></p>
+          {guard => <>{dialog.plan.progression !== "skills" && dialog.plan.mode === "embedded" ? (
+            <p><button className="button secondary" onClick={() => guard(() => setDialog({ kind: "continue", plan: dialog.plan }))}>Already started? Continue from a workout <ArrowRight size={17} /></button></p>
           ) : null}
           <EnrollmentForm
             plan={dialog.plan}
@@ -1573,11 +1582,8 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                 state.personalPlans,
               );
               update((s) => ({ ...s, enrollments: [...s.enrollments, e] }));
-              const firstLesson =
-                dialog.plan.progression === "skills"
-                  ? buildSchedule([e], {}, state.personalPlans)[0]
-                  : undefined;
-              setWeek(getWeekStart(firstLesson?.date ?? start, weekStartsOn));
+              const firstSession = buildSchedule([e], {}, state.personalPlans)[0];
+              setWeek(getWeekStart(firstSession?.date ?? start, weekStartsOn));
               setPlanWorkspace("calendar");
               setDialog(null);
               navigate("plan");
@@ -1588,15 +1594,16 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
               );
             }}
           />
+          </>}
         </Modal>
       ) : null}
       {dialog?.kind === "continue" ? (
         <Modal title="Continue your plan" subtitle={dialog.plan.title} onClose={() => setDialog(null)} wide>
-          <PlanContinuationForm
+          {guard => <PlanContinuationForm
             plan={dialog.plan}
             state={state}
             enrollment={dialog.enrollment}
-            onCancel={() => setDialog(null)}
+            onCancel={() => guard(() => setDialog(null))}
             onSave={(nextState) => {
               const enrollment = dialog.enrollment
                 ? nextState.enrollments.find(item => item.id === dialog.enrollment!.id)
@@ -1607,13 +1614,13 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
               setPlanWorkspace("calendar");
               navigate("plan");
               setDialog({ kind: "review-health", enrollment });
-              setNotice("Your next workout is scheduled. Earlier sessions stay unconfirmed until reviewed.");
+              setNotice("Your next workout is scheduled. You can review earlier sessions to confirm what you completed.");
             }}
-          />
+          />}
         </Modal>
       ) : null}
       {dialog?.kind === "review-health" ? (
-        <Modal title="Review your earlier training." subtitle="Check possible Health matches before confirming completion." onClose={() => setDialog(null)} wide>
+        <Modal title="Review earlier workouts" subtitle="Compare your planned workouts with Apple Health activities, then confirm what you completed." onClose={() => setDialog(null)} wide>
           <PriorHealthReview
             state={state}
             schedule={schedule}
@@ -1648,7 +1655,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
               if (changes[0]) setWeek(getWeekStart(changes[0].to, weekStartsOn));
               setDialog(null);
               setNotice(
-                `Updated ${changes.length} ${changes.length === 1 ? "session" : "sessions"}. Your calendar, your way.`,
+                `Updated ${changes.length} ${changes.length === 1 ? "session" : "sessions"}.`,
               );
             }}
           />
@@ -1660,7 +1667,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
           subtitle={`${sportNames[dialog.session.sport]} · ${prettyDate(dialog.session.date, { weekday: "long", month: "long", day: "numeric" })}`}
           onClose={() => setDialog(null)}
         >
-          <SessionForm
+          {guard => <SessionForm
             session={dialog.session}
             plan={allPlans.find((p) =>
               state.enrollments.some(
@@ -1671,34 +1678,34 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
             onSave={(value) => {
               setOverride(dialog.session, value);
               setDialog(null);
-              setNotice("Session updated. Your week, your way.");
+              setNotice("Session updated.");
             }}
-            onLog={() => setDialog({ kind: "log", sport: dialog.session.sport, session: dialog.session })}
-            onFuel={() => {
+            onLog={() => guard(() => setDialog({ kind: "log", sport: dialog.session.sport, session: dialog.session }))}
+            onFuel={() => guard(() => {
               setToolkitSessionId(dialog.session.id); setToolkitSection("fuel"); setPlanWorkspace("athlete");
               setDialog(null); navigate("plan");
-            }}
-            onChoosePlan={() => {
+            })}
+            onChoosePlan={() => guard(() => {
               setDialog(null);
               setLibrarySport(dialog.session.sport);
               setLibraryMulti(false);
               setPlanSearch("");
               navigate("library");
-            }}
-          />
+            })}
+          />}
         </Modal>
       ) : null}
       {dialog?.kind === "profile" ? (
         <Modal
           title="Profile & settings"
-          subtitle="Set a realistic time budget. You can change it whenever life changes."
+          subtitle="Choose how much time you have for training each week."
           onClose={() => setDialog(null)}
         >
-          <div className="settings-links">
-            <button className="button secondary" onClick={() => { setDialog(null); navigate("data"); }}>Connections & data <ArrowRight size={16} /></button>
-            <button className="button secondary" onClick={() => { setDialog(null); navigate("library"); }}>Plan library <ArrowRight size={16} /></button>
+          {guard => <><div className="settings-links">
+            <button className="button secondary" onClick={() => guard(() => { setDialog(null); navigate("data"); })}>Connections & data <ArrowRight size={16} /></button>
+            <button className="button secondary" onClick={() => guard(() => { setDialog(null); navigate("library"); })}>Plan library <ArrowRight size={16} /></button>
             <p className="tiny muted">Signed in as {accountEmail}</p>
-            <button className="text-button" onClick={onSignOut}><LogOut size={16} /> Sign out</button>
+            <button className="text-button" onClick={() => guard(onSignOut)}><LogOut size={16} /> Sign out</button>
           </div>
           <ProfileForm
             state={state}
@@ -1708,12 +1715,13 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
               setNotice("Your preferences are saved.");
             }}
           />
+          </>}
         </Modal>
       ) : null}
       {dialog?.kind === "checkin" ? (
         <Modal
           title="Daily recovery check-in"
-          subtitle="Quick observations, with extra detail when useful."
+          subtitle="Rate your fatigue, stress and soreness. Everything else is optional."
           onClose={() => setDialog(null)}
         >
           <RecoveryCheckinForm
@@ -1732,14 +1740,14 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                 ].sort((a, b) => a.date.localeCompare(b.date)),
               }));
               setDialog(null);
-              setNotice("Check-in saved. Make room for how you feel.");
+              setNotice("Check-in saved.");
             }}
           />
         </Modal>
       ) : null}
       {dialog?.kind === "personal" ? (
         <Modal
-          title="Bring your own schedule."
+          title="Import your own schedule"
           subtitle="For a plan you own or have permission to use."
           onClose={() => setDialog(null)}
         >
@@ -1829,6 +1837,7 @@ function WeekCalendar({
   onSession: (s: ScheduledSession) => void;
   expanded?: boolean;
 }) {
+  const today = dateKey(new Date());
   const [selectedDate, setSelectedDate] = useState(today);
   const activeDate = selectedDate >= week && selectedDate <= addDays(week, 6) ? selectedDate : week;
   const daySessions = sessions.filter(session => session.date === activeDate);
@@ -2028,9 +2037,9 @@ function PlanCard({
           ) : null}
         </div>
         <details>
-          <summary>Before you begin & source notes</summary>
+          <summary>Before you start</summary>
           <p className="tiny muted">
-            Bundled content ID: {planContentId(p)}. This identifies Trainkit’s
+            Plan version: {planContentId(p)}. This identifies Trainkit’s
             workout content, not a publisher edition. Source corrections and
             adaptations are listed below.
           </p>
@@ -2105,6 +2114,7 @@ function Progress({
   onDelete: (w: Workout) => void;
   onRecovery: () => void;
 }) {
+  const today = dateKey(new Date());
   const [sourceFilter, setSourceFilter] = useState("all");
   const sources = [...new Set(state.workouts.map((w) => w.sourceName))].sort();
   const filtered = state.workouts.filter(
@@ -2138,19 +2148,17 @@ function Progress({
           <span className="eyebrow">LAST 8 WEEKS · RECORDED TIME</span>
           <h2>{minutes(total)}</h2>
           <p>
-            {series.reduce((n, p) => n + p.sessions, 0)} recorded activities
-            across this window
+            {series.reduce((n, p) => n + p.sessions, 0)} recorded {series.reduce((n, p) => n + p.sessions, 0) === 1 ? "activity" : "activities"}{" "}
+            in the last 8 weeks
           </p>
         </div>
         <span className="chart-note">
-          Recorded time shows participation,
-          <br />
-          not a measure of fitness.
+          Total time from recorded activities.
         </span>
       </div>
       <section className="panel chart-panel">
         <SectionHeading
-          title="The rhythm of your weeks"
+          title="Weekly training time"
           subtitle={`Weekly recorded minutes · weeks start ${state.profile.weekStartsOn === 0 ? "Sunday" : "Monday"}`}
         />
         <div
@@ -2180,8 +2188,7 @@ function Progress({
         </div>
         {!workouts.length ? (
           <p className="chart-empty">
-            Your first logged or imported activity will bring this chart to
-            life.
+            Log an activity or connect Apple Health to see your training time here.
           </p>
         ) : null}
       </section>
@@ -2190,12 +2197,12 @@ function Progress({
       <div className="progress-columns">
         <section className="panel">
           <SectionHeading
-            title="Compare the same effort"
-            subtitle="Repeatable benchmarks, with the context attached."
+            title="Compare similar workouts"
+            subtitle="Compare two activities with the same benchmark label."
           />
           {sport === "all" ? (
             <p className="muted">
-              Select a sport above to compare repeated benchmark labels.
+              Select a sport above to compare activities with the same label.
               Running, cycling and swimming results stay separate.
             </p>
           ) : pair ? (
@@ -2221,12 +2228,12 @@ function Progress({
                 </div>
               ))}
               <p className="tiny muted">
-                Observed duration difference:{" "}
+                Time difference:{" "}
                 {(pair.current.durationMin - pair.previous.durationMin).toFixed(
                   1,
                 )}{" "}
-                min. Matching labels do not establish matching conditions or
-                improved fitness. Check distance, effort and context.
+                min. Check the distance, effort and conditions before comparing.
+                A time difference alone does not show a change in fitness.
               </p>
               {pair.current.notes ? (
                 <p className="context-note">
@@ -2237,7 +2244,7 @@ function Progress({
           ) : (
             <div className="benchmark-empty">
               <Flag size={26} />
-              <h3>Give a familiar effort a name.</h3>
+              <h3>Add a benchmark label</h3>
               <p>
                 Add the same benchmark label to two activities in this sport to
                 compare your recorded results. Keep route, distance, equipment
@@ -2248,7 +2255,7 @@ function Progress({
         </section>
         <section className="panel">
           <SectionHeading
-            title="Recovery belongs in the picture"
+            title="Recovery trends"
             subtitle="Sleep, heart trends and daily observations"
           />
           <p>
@@ -2262,7 +2269,7 @@ function Progress({
       </div>
       <SectionHeading
         title="Your recorded activity"
-        subtitle="Actual sessions, separate from calendar checkmarks."
+        subtitle="Activities you logged or imported. Marking a plan session done does not add an activity here."
       />
       <p className="tiny muted" style={{ marginBottom: 12 }}>
         Source names are shown on imported activities. Overlapping records from
@@ -2289,7 +2296,7 @@ function Progress({
                 <span>
                   {prettyDate(w.date)} ·{" "}
                   {w.source === "apple-health"
-                    ? `Health snapshot · ${w.sourceName}`
+                    ? `Apple Health · ${w.sourceName}`
                     : w.source === "demo"
                       ? "Demo activity"
                       : "Manual log"}
@@ -2352,6 +2359,7 @@ function LogForm({
   onSave: (w: Workout, outcome?: "full" | "partial") => void;
   existing?: Workout;
 }) {
+  const today = dateKey(new Date());
   const [sport, setSport] = useState<Sport>(initial ?? "run");
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -2379,7 +2387,7 @@ function LogForm({
   }
   return (
     <form onSubmit={submit} className="form">
-      {session && <p className="info-strip">For {session.title}. Saving links your actual activity to this session.</p>}
+      {session && <p className="info-strip">For {session.title}. Saving links this activity to the planned session.</p>}
       <SportFilters
         includeAll={false}
         value={sport}
@@ -2433,7 +2441,7 @@ function LogForm({
           />
         </label>
         <label>
-          Whole-session effort · 0–10 <span className="optional">optional</span>
+          Effort for the whole activity · 0–10 <span className="optional">optional</span>
           <input
             name="rpe"
             defaultValue={existing?.rpe}
@@ -2455,7 +2463,7 @@ function LogForm({
         </select>
       </label>
       <label>
-        Repeatable benchmark label <span className="optional">optional</span>
+        Benchmark label <span className="optional">optional</span>
         <input
           name="benchmark"
           defaultValue={existing?.benchmark}
@@ -2469,12 +2477,11 @@ function LogForm({
           }
         />
         <small>
-          Use exactly the same label for comparable efforts. Keep distance and
-          protocol consistent.
+          Use the same label for workouts you want to compare, such as a regular route or test. Keep the distance and test method consistent.
         </small>
       </label>
       <label>
-        Context & notes <span className="optional">optional</span>
+        Notes & conditions <span className="optional">optional</span>
         <textarea
           name="notes"
           defaultValue={existing?.notes}
@@ -2538,6 +2545,7 @@ function EnrollmentForm({
   customPlans?: PlanDefinition[];
   onSave: (date: string, days: number[]) => void;
 }) {
+  const today = dateKey(new Date());
   const fixed = plan.calendarMode === "fixed";
   const skills = plan.progression === "skills";
   const defaultTarget = () => {
@@ -2688,8 +2696,7 @@ function EnrollmentForm({
             day: "numeric",
             year: "numeric",
           })}{" "}
-          and keeps all {plan.totalDays} source days, including recovery after
-          the goal event when prescribed.
+          and keeps all {plan.totalDays} days in the original schedule, including any recovery days after the event.
         </p>
       ) : null}
       {plan.calendarMode !== "fixed" ? (
@@ -2739,9 +2746,9 @@ function EnrollmentForm({
       </div>
       <p className="tiny muted">{plan.prerequisite}</p>
       <details>
-        <summary>Source & plan notes</summary>
+        <summary>About the original plan</summary>
         <p className="tiny muted">
-          Bundled content ID: {planContentId(plan)} · source corrections and
+          Plan version: {planContentId(plan)} · source corrections and
           calendar adaptations are documented here.
         </p>
         <p>{plan.sourceNote}</p>
@@ -2837,7 +2844,7 @@ function SessionForm({
         </span>
       </div>
       {skills ? <SwimLessonContext /> : null}
-      {s.beforeContinuation && s.status === "planned" ? <p className="info-strip">This workout is before your continuation point. Its completion is unconfirmed; it is not a missed workout. Review an earlier Health activity or record its status yourself.</p> : null}
+      {s.beforeContinuation && s.status === "planned" ? <p className="info-strip">This workout comes before the point where you resumed the plan. Review your Apple Health activities or update its status to record what you completed.</p> : null}
       <div className="session-guidance">
         <h3>
           {guideOnly
@@ -2872,7 +2879,7 @@ function SessionForm({
           </p>
         ) : null}
         <details>
-          <summary>Source & attribution</summary>
+          <summary>Original plan & credits</summary>
           <SourceLink href={s.sourceUrl} />
           {displayedSource?.attribution ? (
             <p className="tiny muted">{displayedSource.attribution}</p>
@@ -2965,7 +2972,7 @@ function SessionForm({
       </div>
       </details>
       <p className="tiny muted">
-        Logging links your activity to this session. Full workouts also update calendar completion; partial workouts and instructor-reviewed lessons keep their own status.
+        Saving a full workout marks this session complete. A partial workout links the activity without marking it complete. Swimming skills lessons require your instructor’s review.
       </p>
     </form>
   );
@@ -3007,7 +3014,7 @@ function ProfileForm({
       <fieldset><legend>Weekly training budget</legend><div className="form-grid">
         <label>Hours<input name="budgetHours" type="number" min="0" max="168" step="1" defaultValue={Math.floor(state.profile.weeklyBudgetMin / 60)} required /></label>
         <label>Minutes<input name="budgetMinutes" type="number" min="0" max="59" step="1" defaultValue={state.profile.weeklyBudgetMin % 60} required /></label>
-      </div><small>Your overall weekly limit. Set each day’s time in Plan → Fit my week → Availability.</small></fieldset>
+      </div><small>Your overall weekly limit. Set each day’s time in My plan → Fit my week → Availability.</small></fieldset>
       <label>
         Start of your week
         <select name="weekStartsOn" defaultValue={state.profile.weekStartsOn ?? 1}>
@@ -3020,7 +3027,7 @@ function ProfileForm({
         <legend>Days generally available</legend>
         <DayPicker days={days} onChange={setDays} weekStartsOn={state.profile.weekStartsOn ?? 1} />
         <p className="tiny muted">
-          A preference for your planning. Each programme’s training days are
+          A preference for your planning. Each plan’s training days are
           selected separately when you add it.
         </p>
       </fieldset>

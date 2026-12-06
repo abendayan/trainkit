@@ -8,7 +8,10 @@ final class HealthReader {
     }
     static var workoutQuantityTypes: [HKQuantityType] {
         [.heartRate, .runningPower, .cyclingPower, .distanceWalkingRunning,
-         .distanceCycling, .distanceSwimming, .swimmingStrokeCount].compactMap { HKObjectType.quantityType(forIdentifier: $0) }
+         .distanceCycling, .distanceSwimming, .swimmingStrokeCount, .activeEnergyBurned,
+         .basalEnergyBurned, .stepCount, .cyclingCadence, .runningSpeed, .cyclingSpeed,
+         .runningStrideLength, .runningGroundContactTime, .runningVerticalOscillation]
+            .compactMap { HKObjectType.quantityType(forIdentifier: $0) }
     }
     func authorize(completion: @escaping (Error?) -> Void) {
         guard HKHealthStore.isHealthDataAvailable() else { completion(CompanionError.message("HealthKit is unavailable on this device.")); return }
@@ -21,23 +24,50 @@ final class HealthReader {
         guard HKHealthStore.isHealthDataAvailable() else { completion(nil, CompanionError.message("HealthKit is unavailable on this device.")); return }
         let end = Date(), start = Calendar.current.date(byAdding: .day, value: -365, to: Date())!
         let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: .strictStartDate)
-        let group = DispatchGroup(), lock = NSLock()
-        var samples: [[String:Any]] = [], firstError: Error?, warnings: [String] = []
+        let group = DispatchGroup(), accumulator = ReadAccumulator()
         for sampleType in Self.sampleTypes {
             group.enter()
             let query = HKSampleQuery(sampleType: sampleType, predicate: predicate, limit: 50000, sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: false)]) { _, results, error in
-                lock.lock(); defer { lock.unlock(); group.leave() }
-                if let error { firstError = firstError ?? error; return }
-                if results?.count == 50000 { warnings.append("The latest 50,000 samples per type were read; older samples may be omitted.") }
-                for sample in results ?? [] {
-                    if let record = Self.record(for: sample, includeWorkoutMetrics: true) { samples.append(record.dictionary) }
+                Task {
+                    var records: [[String: Any]] = []
+                    var readError = error
+                    if readError == nil {
+                        do {
+                            for sample in results ?? [] {
+                                if let record = try await Self.enrichedRecord(for: sample, store: self.store, includeWorkoutMetrics: true) { records.append(record.dictionary) }
+                            }
+                        } catch { readError = error }
+                    }
+                    accumulator.append(records, error: readError, truncated: results?.count == 50000)
+                    group.leave()
                 }
             }
             store.execute(query)
         }
         group.notify(queue: .main) {
-            if let firstError { completion(nil, firstError) }
-            else { completion(["samples":samples,"queriedAt":ISO8601DateFormatter().string(from: Date()),"warnings":warnings],nil) }
+            let result = accumulator.result()
+            completion(result.payload, result.error)
+        }
+    }
+
+    /// All mutable state is protected by the same lock, including the final read.
+    private final class ReadAccumulator: @unchecked Sendable {
+        private let lock = NSLock()
+        private var samples: [[String: Any]] = []
+        private var firstError: Error?
+        private var warnings: [String] = []
+        func append(_ records: [[String: Any]], error: Error?, truncated: Bool) {
+            lock.withLock {
+                if let error { firstError = firstError ?? error }
+                if truncated { warnings.append("The latest 50,000 samples per type were read; older samples may be omitted.") }
+                samples.append(contentsOf: records)
+            }
+        }
+        func result() -> (payload: [String: Any]?, error: Error?) {
+            lock.withLock {
+                if let firstError { return (nil, firstError) }
+                return (["samples": samples, "queriedAt": ISO8601DateFormatter().string(from: Date()), "warnings": warnings], nil)
+            }
         }
     }
 
@@ -77,31 +107,27 @@ final class HealthReader {
                 if value.isFinite, value > 0, value <= 10000 { record.distanceKm = value }
             }
             if includeWorkoutMetrics {
-                func statistic(_ identifier: HKQuantityTypeIdentifier, unit: HKUnit, sum: Bool = false) -> Double? {
-                    guard let type = HKObjectType.quantityType(forIdentifier: identifier),
-                          let stats = workout.statistics(for: type),
-                          let quantity = sum ? stats.sumQuantity() : stats.averageQuantity() else { return nil }
-                    let value = quantity.doubleValue(for: unit)
-                    return value.isFinite ? value : nil
-                }
-                if let value = statistic(.heartRate, unit: .count().unitDivided(by: .minute())), (20...250).contains(value) { record.avgHeartRate = value }
-                if sport != "swim" {
-                    if let value = statistic(sport == "bike" ? .cyclingPower : .runningPower, unit: .watt()), value > 0, value <= 3000 { record.avgPowerWatts = value }
-                    if let elevation = workout.metadata?[HKMetadataKeyElevationAscended] as? HKQuantity {
-                        let value = elevation.doubleValue(for: .meter())
-                        if value.isFinite, (0...100000).contains(value) { record.elevationM = value }
-                    }
-                } else {
-                    if let value = statistic(.swimmingStrokeCount, unit: .count(), sum: true), value >= 1, value <= 1000000, value.rounded() == value { record.swimStrokeCount = Int(value) }
-                    if let length = workout.metadata?[HKMetadataKeyLapLength] as? HKQuantity {
-                        let value = length.doubleValue(for: .meter())
-                        if value.isFinite, value > 0, value <= 1000 { record.poolLengthM = value }
+                for specification in metricSpecifications(sport: sport) {
+                    if let type = HKObjectType.quantityType(forIdentifier: specification.identifier),
+                       let statistics = workout.statistics(for: type) {
+                        apply(statistics, specification: specification, to: &record)
                     }
                 }
-                if record.distanceKm == nil {
-                    let identifier: HKQuantityTypeIdentifier = sport == "swim" ? .distanceSwimming : sport == "bike" ? .distanceCycling : .distanceWalkingRunning
-                    if let value = statistic(identifier, unit: .meterUnit(with: .kilo), sum: true), value > 0, value <= 10000 { record.distanceKm = value }
+                if record.activeEnergyKcal == nil, let energy = workout.totalEnergyBurned {
+                    let value = energy.doubleValue(for: .kilocalorie())
+                    if value.isFinite, (0...100000).contains(value) { record.activeEnergyKcal = value }
                 }
+                for (key, field) in [(HKMetadataKeyElevationAscended, \HealthSyncRecord.elevationM), (HKMetadataKeyElevationDescended, \HealthSyncRecord.elevationDescentM)] where sport != "swim" {
+                    if let quantity = workout.metadata?[key] as? HKQuantity {
+                        let value = quantity.doubleValue(for: .meter())
+                        if value.isFinite, (0...100000).contains(value) { record[keyPath: field] = value }
+                    }
+                }
+                if sport == "swim", let length = workout.metadata?[HKMetadataKeyLapLength] as? HKQuantity {
+                    let value = length.doubleValue(for: .meter())
+                    if value.isFinite, value > 0, value <= 1000 { record.poolLengthM = value }
+                }
+                deriveCadence(&record)
             }
         } else if let sleep = sample as? HKCategorySample {
             guard [1, 3, 4, 5].contains(sleep.value), interval > 0, interval <= 86400 else { return nil }
@@ -117,4 +143,93 @@ final class HealthReader {
         } else { return nil }
         return record
     }
+
+    private enum Statistic { case average, minimum, maximum, sum }
+    private struct MetricField {
+        let key: WritableKeyPath<HealthSyncRecord, Double?>
+        let statistic: Statistic
+        let range: ClosedRange<Double>
+    }
+    private struct MetricSpecification {
+        let identifier: HKQuantityTypeIdentifier
+        let unit: HKUnit
+        let fields: [MetricField]
+        var cumulative = false
+    }
+    private static func metricSpecifications(sport: String) -> [MetricSpecification] {
+        func field(_ key: WritableKeyPath<HealthSyncRecord, Double?>, _ statistic: Statistic = .average, _ low: Double = Double.leastNonzeroMagnitude, _ high: Double) -> MetricField {
+            MetricField(key: key, statistic: statistic, range: low...high)
+        }
+        let bpm = HKUnit.count().unitDivided(by: .minute())
+        var specs = [
+            MetricSpecification(identifier: .heartRate, unit: bpm, fields: [field(\.avgHeartRate, .average, 20, 250), field(\.minHeartRate, .minimum, 20, 250), field(\.maxHeartRate, .maximum, 20, 250)]),
+            MetricSpecification(identifier: .activeEnergyBurned, unit: .kilocalorie(), fields: [field(\.activeEnergyKcal, .sum, 0, 100000)], cumulative: true),
+            MetricSpecification(identifier: .basalEnergyBurned, unit: .kilocalorie(), fields: [field(\.basalEnergyKcal, .sum, 0, 100000)], cumulative: true),
+            MetricSpecification(identifier: sport == "swim" ? .distanceSwimming : sport == "bike" ? .distanceCycling : .distanceWalkingRunning, unit: .meterUnit(with: .kilo), fields: [field(\.distanceKm, .sum, Double.leastNonzeroMagnitude, 10000)], cumulative: true)
+        ]
+        if sport != "swim" {
+            specs.append(MetricSpecification(identifier: sport == "bike" ? .cyclingPower : .runningPower, unit: .watt(), fields: [field(\.avgPowerWatts, .average, Double.leastNonzeroMagnitude, 3000), field(\.maxPowerWatts, .maximum, Double.leastNonzeroMagnitude, 5000)]))
+            specs.append(MetricSpecification(identifier: sport == "bike" ? .cyclingSpeed : .runningSpeed, unit: HKUnit.meterUnit(with: .kilo).unitDivided(by: .hour()), fields: [field(\.avgSpeedKmh, .average, Double.leastNonzeroMagnitude, 200), field(\.maxSpeedKmh, .maximum, Double.leastNonzeroMagnitude, 200)]))
+        }
+        if sport == "run" {
+            specs += [
+                MetricSpecification(identifier: .stepCount, unit: .count(), fields: [field(\.stepCount, .sum, 1, 1000000)], cumulative: true),
+                MetricSpecification(identifier: .runningStrideLength, unit: .meter(), fields: [field(\.runningStrideLengthM, .average, Double.leastNonzeroMagnitude, 10)]),
+                MetricSpecification(identifier: .runningGroundContactTime, unit: .secondUnit(with: .milli), fields: [field(\.runningGroundContactTimeMs, .average, Double.leastNonzeroMagnitude, 2000)]),
+                MetricSpecification(identifier: .runningVerticalOscillation, unit: .meterUnit(with: .centi), fields: [field(\.runningVerticalOscillationCm, .average, Double.leastNonzeroMagnitude, 100)])
+            ]
+        } else if sport == "bike" {
+            specs.append(MetricSpecification(identifier: .cyclingCadence, unit: bpm, fields: [field(\.avgCadence, .average, Double.leastNonzeroMagnitude, 400)]))
+        } else {
+            specs.append(MetricSpecification(identifier: .swimmingStrokeCount, unit: .count(), fields: [], cumulative: true))
+        }
+        return specs
+    }
+    private static func apply(_ statistics: HKStatistics, specification: MetricSpecification, to record: inout HealthSyncRecord) {
+        if specification.identifier == .swimmingStrokeCount {
+            if let value = statistics.sumQuantity()?.doubleValue(for: .count()), value.isFinite, (1...1000000).contains(value), value.rounded() == value { record.swimStrokeCount = Int(value) }
+            return
+        }
+        for field in specification.fields where record[keyPath: field.key] == nil {
+            let quantity: HKQuantity?
+            switch field.statistic {
+            case .average: quantity = statistics.averageQuantity()
+            case .minimum: quantity = statistics.minimumQuantity()
+            case .maximum: quantity = statistics.maximumQuantity()
+            case .sum: quantity = statistics.sumQuantity()
+            }
+            if let value = quantity?.doubleValue(for: specification.unit), value.isFinite, field.range.contains(value) { record[keyPath: field.key] = value }
+        }
+    }
+    private static func deriveCadence(_ record: inout HealthSyncRecord) {
+        if record.sport == "run", record.avgCadence == nil, let steps = record.stepCount, let minutes = record.durationMin, minutes > 0 {
+            let cadence = steps / minutes
+            if cadence > 0, cadence <= 400 { record.avgCadence = cadence }
+        }
+    }
+
+    /// Older third-party workouts can lack cached workout.statistics. Query their
+    /// explicitly associated samples; never borrow readings from another workout.
+    static func enrichedRecord(for sample: HKSample, store: HKHealthStore, includeWorkoutMetrics: Bool) async throws -> HealthSyncRecord? {
+        guard var record = record(for: sample, includeWorkoutMetrics: includeWorkoutMetrics) else { return nil }
+        guard includeWorkoutMetrics, let workout = sample as? HKWorkout, let sport = record.sport else { return record }
+        for specification in metricSpecifications(sport: sport) {
+            try Task.checkCancellation()
+            let missing = specification.identifier == .swimmingStrokeCount ? record.swimStrokeCount == nil : specification.fields.contains { record[keyPath: $0.key] == nil }
+            guard missing, let type = HKObjectType.quantityType(forIdentifier: specification.identifier) else { continue }
+            let predicate = HKSamplePredicate.quantitySample(type: type, predicate: HKQuery.predicateForObjects(from: workout))
+            let options: HKStatisticsOptions = specification.cumulative ? .cumulativeSum : [.discreteAverage, .discreteMin, .discreteMax]
+            do {
+                if let statistics = try await HKStatisticsQueryDescriptor(predicate: predicate, options: options).result(for: store) {
+                    apply(statistics, specification: specification, to: &record)
+                }
+            } catch let error as HKError where error.code == .errorAuthorizationDenied || error.code == .errorNoData {
+                // HealthKit deliberately does not reveal whether read access was denied.
+                continue
+            }
+        }
+        deriveCadence(&record)
+        return record
+    }
+
 }

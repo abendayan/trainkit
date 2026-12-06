@@ -207,8 +207,7 @@ export default function WeeklyDaysEditor({
         </label>
       </div>
       <p className="muted">
-        The two days swap, so a recovery day moves to the training day’s former
-        place. Other plans may have sessions on either day.
+        Sessions on the two selected days swap places. Other plans in your calendar are unchanged and may still have sessions on those days.
       </p>
       <label>
         Apply from
@@ -298,7 +297,7 @@ export default function WeeklyDaysEditor({
             {preview.skippedWeeks.length}{" "}
             {preview.skippedWeeks.length === 1 ? "week stays" : "weeks stay"}{" "}
             unchanged because a swap would affect an earlier date, a
-            done/skipped session, or a fixed race:{" "}
+            completed or skipped session, or a fixed race:{" "}
             {preview.skippedWeeks.slice(0, 4).map(displayDate).join(", ")}
             {preview.skippedWeeks.length > 4
               ? ` and ${preview.skippedWeeks.length - 4} more`

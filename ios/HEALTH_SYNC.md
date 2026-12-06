@@ -11,10 +11,26 @@ the explicit `enableHealthSync` action creates cloud consent. New connections re
 all accessible running/cycling/swimming workout history and the previous 365 days
 of sleep, resting heart rate and HRV. Each type retains its predicate while anchored
 queries follow additions and deletions. Optional workout statistics come from
-HealthKit's associated statistics: average heart rate, running/cycling average
-power, distance and swim stroke count. Recorded metadata supplies climbing and
-pool length. Missing or unshared values stay absent; averages are not converted
-into FTP, CSS, interval records or fitness estimates.
+HealthKit's workout statistics, with associated-sample queries for older recordings
+that lack cached statistics: heart-rate average/minimum/maximum, running/cycling
+average and maximum power, recorded speed, active and resting energy, steps,
+cycling cadence, running stride length/ground contact time/vertical oscillation,
+distance and swim stroke count. Recorded metadata supplies climbing, descent and
+pool length. Running cadence is steps divided by active workout minutes. Missing
+or unshared values stay absent; averages are not converted into FTP, CSS,
+interval records or fitness estimates. Permission-limited and empty associated
+queries retain the other measurements; transient errors retry the whole page
+without advancing its checkpoint. Cancellation and account changes discard
+unfinished enrichment before any upload or anchor commit.
+
+XML/ZIP imports read the same supported statistics and metadata. Standalone
+measurement Records are matched only to the same source name and a fully
+contained workout time window; duplicate samples are ignored, discrete values
+are weighted by sample duration, and explicit workout statistics take priority.
+Reimporting an existing workout enriches its measurements and preserves notes,
+intent, RPE and benchmark labels. Original sample series and GPS routes are not
+retained. The analysis displays every supported metric with coverage, totals or
+duration-weighted workout averages, and ranges. Duplicate exclusions apply.
 
 Older connections keep their existing read/upload scope until the explicit
 **Update Health access & measurements** action. It reviews Apple read permissions,

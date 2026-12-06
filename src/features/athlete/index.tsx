@@ -132,10 +132,11 @@ export default function AthleteHub({
       setMessage(
         "Check the form: dates must be between 1900 and 2200 and measurements within the displayed limits.",
       );
-      return;
+      return false;
     }
     onChange({ ...state, athlete: next });
     setMessage("Saved on this device.");
+    return true;
   };
   return (
     <section className="athlete-hub panel">
@@ -154,7 +155,7 @@ export default function AthleteHub({
       ) : null}
       {tab === "strength" ? (
         <>
-          <h3>Strength foundations</h3>
+          <h1>Strength foundations</h1>
           <StrengthGuide />
           <form
             className="form athlete-form"
@@ -175,7 +176,7 @@ export default function AthleteHub({
               });
             }}
           >
-            <h3>Book a routine</h3>
+            <h3>Schedule a strength session</h3>
             <label>
               Date
               <input
@@ -273,11 +274,9 @@ export default function AthleteHub({
       ) : null}
       {tab === "context" ? (
         <>
-          <h3>Record what else is happening</h3>
+          <h1>Personal notes</h1>
           <p>
-            Optional, private context for interpreting training. Cycle and
-            symptom notes do not generate phase-based prescriptions or
-            diagnoses.
+            Keep notes about anything affecting your training, such as time off, your cycle or symptoms. These notes are for your reference and do not change your plan.
           </p>
 <details className="entry-form"><summary>Add personal context</summary>
           <form
@@ -378,11 +377,9 @@ function RaceTools({
   const event = athlete.events.find((e) => e.id === editing);
   return (
     <>
-      <h3>Races and tune-ups</h3>
+      <h1>Races and tune-ups</h1>
       <p>
-        A is your main priority, B a supporting event, C a low-priority practice
-        event. These are your labels; adding a race never silently rewrites a
-        source taper.
+        Use A for your main event, B for a supporting event, and C for practice. Adding an event does not change your training plan or taper.
       </p>
 <details className="entry-form" open={!!event}><summary>Add or edit event</summary>
       <form
@@ -461,7 +458,7 @@ function RaceTools({
             name="notes"
             defaultValue={event?.notes}
             maxLength={10000}
-            placeholder="Your practiced effort, climb/hike strategy and equipment rehearsal"
+            placeholder="Your planned effort, when to walk climbs, and equipment to test"
           />
         </label>
         <label>
@@ -614,7 +611,7 @@ function FuelTools({
   athlete: AthleteState;
   state: AppState;
   schedule: ScheduledSession[];
-  onSave: (a: AthleteState) => void;
+  onSave: (a: AthleteState) => boolean;
 }) {
   const [selected, setSelected] = useState(initialSessionId ?? "");
   const [kind, setKind] = useState("plan");
@@ -623,7 +620,7 @@ function FuelTools({
   const duration = session?.durationMin ?? workout?.durationMin;
   return (
     <>
-      <h3>Practice your fueling</h3>
+      <h1>Practice your fueling</h1>
       <p>
         AIS guidance describes 30–60 g carbohydrate/hour for endurance exercise
         of 1–2.5 hours, and up to 90 g/hour for longer events. Practice
@@ -651,7 +648,7 @@ function FuelTools({
             tolerance: numeric(f, "tolerance"),
             notes: read(f, "notes"),
           };
-          onSave({ ...athlete, fuel: [...athlete.fuel, next] });
+          if (onSave({ ...athlete, fuel: [...athlete.fuel, next] })) e.currentTarget.reset();
         }}
       >
         <label>
@@ -724,7 +721,7 @@ function FuelTools({
           <textarea
             name="foods"
             maxLength={3000}
-            placeholder="What to carry and when; use labels for quantities"
+            placeholder="What you plan to eat or drink, how much, and when"
           />
         </label>
         <NumberField
@@ -755,7 +752,7 @@ function FuelTools({
           <textarea
             name="notes"
             maxLength={10000}
-            placeholder="Conditions, what worked, symptoms or next rehearsal"
+            placeholder="Conditions, what worked, any symptoms, and what to try next time"
           />
         </label>
         <button className="button primary">Save fueling record</button>
@@ -769,7 +766,7 @@ function FuelTools({
               <strong>
                 {f.date} · {f.kind === "plan" ? "Planned fueling" : "Consumed"}
               </strong>
-              <p>{f.foods || "No foods noted"}</p>
+              <p>{f.foods || "No food or drink recorded"}</p>
               <p>
                 {f.carbsG === undefined
                   ? "Carbohydrate not recorded"
@@ -816,7 +813,7 @@ function GearTools({
   const [gearKind, setGearKind] = useState<Equipment["kind"]>("shoes");
   return (
     <>
-      <h3>Equipment and maintenance</h3>
+      <h1>Equipment and maintenance</h1>
       <p>
         Track distance you associate with each item. Set maintenance intervals
         from your manufacturer or mechanic; Trainkit does not invent
@@ -1049,7 +1046,7 @@ export function WeeklyReview({
   const r = weeklyReview(state, week);
   return (
     <div>
-      <h3>A week worth reviewing</h3>
+      <h1>Weekly review</h1>
       <label>
         Week beginning
         <input
@@ -1128,8 +1125,7 @@ export function WeeklyReview({
           </select>
         </label>
         <p className="tiny muted">
-          Use Fit my week to export a calendar with reminders. Closed-browser
-          push notifications are not enabled.
+          Use Fit my week to export a calendar with reminders. Trainkit cannot send this reminder when the app or browser is closed.
         </p>
         <button className="button primary">Save weekly review</button>
       </form>

@@ -19,18 +19,18 @@ function AccountFrame({ children }: { children: ReactNode }) {
     <div className="auth-intro">
       <Brand />
       <div className="auth-story">
-        <span className="auth-eyebrow">YOUR EVERYDAY ENDURANCE</span>
-        <h1>A little structure.<br />A lot of possibility.</h1>
-        <p>Make room for the training you love. Bring your plans, activities and recovery into one personal space.</p>
+        <span className="auth-eyebrow">RUNNING · CYCLING · SWIMMING</span>
+        <h1>Your training,<br />in one place.</h1>
+        <p>Plan your week, record your activities, and follow your training and recovery over time.</p>
         <div className="auth-benefits">
           <span><CalendarDays size={20} /> A plan that fits your week</span>
-          <span><ChartNoAxesColumnIncreasing size={20} /> Your progress, in perspective</span>
-          <span><Leaf size={20} /> Recovery alongside the work</span>
+          <span><ChartNoAxesColumnIncreasing size={20} /> Activities and progress</span>
+          <span><Leaf size={20} /> Sleep and recovery trends</span>
         </div>
       </div>
-      <p className="auth-intro-foot">Run. Ride. Swim. Find your rhythm.</p>
+      <p className="auth-intro-foot">Training plans for running, cycling and swimming.</p>
     </div>
-    <div className="auth-content">{children}<p className="auth-privacy"><ShieldCheck size={16} /> Your account keeps your training space separate.</p></div>
+    <div className="auth-content">{children}<p className="auth-privacy"><ShieldCheck size={16} /> Your records are kept separate from other accounts on this device.</p></div>
   </main>;
 }
 
@@ -71,14 +71,14 @@ function AuthScreens() {
   return <AccountFrame><section className="auth-form-panel" aria-label="Your Trainkit account">
     <div className="auth-mobile-brand"><Brand /></div>
     <span className="auth-eyebrow">YOUR TRAINING STARTS HERE</span>
-    <h2>{mode === "sign-in" ? "Welcome to your space." : "Make it your own."}</h2>
-    <p className="auth-form-description">{mode === "sign-in" ? "Sign in with your email to continue." : "Create your account with an email you can verify."}</p>
+    <h2>{mode === "sign-in" ? "Welcome to Trainkit" : "Create your Trainkit account"}</h2>
+    <p className="auth-form-description">{mode === "sign-in" ? "Sign in with your email to continue." : "Enter your email to create an account. We’ll ask you to verify it."}</p>
     <div className="auth-tabs" aria-label="Account access">
       <button aria-pressed={mode === "sign-in"} onClick={() => switchMode("sign-in")}>Sign in</button>
       <button aria-pressed={mode === "sign-up"} onClick={() => switchMode("sign-up")}>Create account <ArrowRight size={15} /></button>
     </div>
     {mode === "sign-in" ? <SignIn routing="hash" appearance={appearance} forceRedirectUrl="/" /> : <SignUp routing="hash" appearance={appearance} forceRedirectUrl="/" />}
-    <p className="auth-existing-note">Your account starts with an empty training space. If you have an earlier Trainkit backup, you can restore it in Your data after signing in. Existing browser records are preserved separately.</p>
+    <p className="auth-existing-note">New accounts start empty. To use an earlier Trainkit backup, sign in and open Your data to review and restore it. Earlier browser records are kept separately.</p>
   </section></AccountFrame>;
 }
 
@@ -170,7 +170,7 @@ function VerifiedGate() {
   if (matches) return <App key={`${account.id}:${account.sessionId}`} accountEmail={account.email} onSignOut={() => void leave()} />;
   if (isLoaded && !isSignedIn && !signingOut) return <AuthScreens />;
   return <AccountFrame><StatusCard title={error ? "Your space is locked." : signingOut ? "Signing out…" : "Opening your training space…"} busy={!error}>
-    <p>{error || "We’re checking your account and verified email."}</p>
+    <p>{error || "Checking your account and email verification…"}</p>
     {error ? <div className="auth-status-actions"><button className="button primary" onClick={() => { if (signingOut) { void leave(); return; } setRevalidating(true); setAttempt((value) => value + 1); }}>Try again</button><button className="button" onClick={() => void leave()}><LogOut size={16} /> Sign out</button></div> : null}
   </StatusCard></AccountFrame>;
 }
@@ -210,7 +210,7 @@ function NativeAccountGate() {
     }).catch(reason => {
       if (controller.signal.aborted) return;
       setRequestSession(null);
-      setError(reason instanceof Error ? reason.message : "Native sign-in is unavailable. Try again.");
+      setError(reason instanceof Error ? reason.message : "Sign-in is unavailable. Try again.");
       setChecked(true);
     });
     return () => { controller.abort(); setRequestSession(null); };
@@ -231,9 +231,9 @@ function NativeAccountGate() {
   };
   if (account) return <App key={`${account.id}:${account.sessionId}`} accountEmail={account.email} onSignOut={() => void signOut()} />;
   return <AccountFrame><StatusCard title={signingOut ? error ? "Your space is locked." : "Signing out…" : !checked ? "Opening your training space…" : error ? "Your space is locked." : "Welcome to Trainkit."} busy={!checked}>
-    <p>{error || (checked ? "Sign in with your email. Your training account works on iPhone and the website." : "Checking your secure native account.")}</p>
+    <p>{error || (checked ? "Sign in with your email. Your training account works on iPhone and the website." : "Checking your account…")}</p>
     {checked && <div className="auth-status-actions">
-      {!signingOut && <button className="button primary" onClick={() => { void nativeCall("presentNativeSignIn").catch(() => setError("Native sign-in could not open. Reopen the app and try again.")); }}>Sign in or create account <ArrowRight size={16} /></button>}
+      {!signingOut && <button className="button primary" onClick={() => { void nativeCall("presentNativeSignIn").catch(() => setError("Sign-in could not open. Close and reopen Trainkit, then try again.")); }}>Sign in or create account <ArrowRight size={16} /></button>}
       {error && !signingOut && <button className="button" onClick={() => setAttempt(value => value + 1)}>Try again</button>}
       {error && <button className="button" onClick={() => void signOut()}>Sign out</button>}
     </div>}

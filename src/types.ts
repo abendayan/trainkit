@@ -5,18 +5,14 @@ import type { AthleteState } from "./features/athlete/model";
 
 export type Sport = "run" | "bike" | "swim";
 export type Intent = "easy" | "moderate" | "hard" | "unspecified";
-export interface Workout {
+export type WorkoutMetrics = Partial<Record<import("../server/workout-metrics.js").WorkoutMetricKey, number>>;
+export interface Workout extends WorkoutMetrics {
   id: string;
   sport: Sport;
   date: string;
   startDate?: string;
   durationMin: number;
   distanceKm?: number;
-  avgHeartRate?: number;
-  avgPowerWatts?: number;
-  elevationM?: number;
-  swimStrokeCount?: number;
-  poolLengthM?: number;
   rpe?: number;
   intent: Intent;
   source: "manual" | "apple-health" | "demo";

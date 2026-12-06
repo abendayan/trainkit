@@ -33,7 +33,7 @@ export function SportBadge({
 }
 export function SourceLink({
   href,
-  children = "Original source (optional)",
+  children = "View original source",
 }: {
   href: string;
   children?: ReactNode;
@@ -60,14 +60,24 @@ export function Modal({
 }: {
   title: string;
   subtitle?: string;
-  children: ReactNode;
+  children: ReactNode | ((guard: (action: () => void) => void) => ReactNode);
   onClose: () => void;
   wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const dirty = useRef(false);
-  const [discarding, setDiscarding] = useState(false);
-  const requestClose = () => dirty.current ? setDiscarding(true) : onClose();
+  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const keepEditing = () => {
+    setPendingAction(null);
+    requestAnimationFrame(() => returnFocus.current?.focus());
+  };
+  const guard = (action: () => void) => {
+    if (!dirty.current) { action(); return; }
+    returnFocus.current = document.activeElement as HTMLElement | null;
+    setPendingAction(() => action);
+  };
+  const requestClose = () => guard(onClose);
   useEffect(() => {
     const d = ref.current;
     const before = document.activeElement as HTMLElement | null;
@@ -82,14 +92,14 @@ export function Modal({
       ref={ref}
       className={`modal ${wide ? "wide" : ""}`}
       aria-labelledby="dialog-title"
-      onCancel={(event) => { event.preventDefault(); requestClose(); }}
+      onCancel={(event) => { event.preventDefault(); if (pendingAction) keepEditing(); else requestClose(); }}
       onInputCapture={() => { dirty.current = true; }}
       onChangeCapture={() => { dirty.current = true; }}
       onClickCapture={event => {
-        if (event.target instanceof Element && event.target.closest('form button[aria-pressed]')) dirty.current = true;
+        if (event.target instanceof Element && event.target.closest('form button[aria-pressed], form button[data-draft-change]')) dirty.current = true;
       }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) requestClose();
+        if (e.target === e.currentTarget && !pendingAction) requestClose();
       }}
     >
       <div className="modal-header">
@@ -100,18 +110,19 @@ export function Modal({
         <button
           className="icon-button"
           aria-label="Close dialog"
+          disabled={!!pendingAction}
           onClick={requestClose}
         >
           <X size={21} />
         </button>
       </div>
-      <div className="modal-body">{children}</div>
-      {discarding && <div className="discard-prompt" role="alert">
+      <div className="modal-body" inert={!!pendingAction}>{typeof children === "function" ? children(guard) : children}</div>
+      {pendingAction && <div className="discard-prompt" role="alert">
         <strong>Discard your changes?</strong>
         <p>Your entry hasn’t been saved.</p>
         <div className="button-row">
-          <button className="button primary" autoFocus onClick={() => setDiscarding(false)}>Keep editing</button>
-          <button className="button secondary" onClick={onClose}>Discard changes</button>
+          <button className="button primary" autoFocus onClick={keepEditing}>Keep editing</button>
+          <button className="button secondary" onClick={() => { dirty.current = false; setPendingAction(null); pendingAction(); }}>Discard changes</button>
         </div>
       </div>}
     </dialog>

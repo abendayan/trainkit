@@ -63,7 +63,8 @@ final class HealthSync {
     private var journal = HealthSyncJournal()
     private var storageLoaded = false
     private var observers: [HKObserverQuery] = []
-    private var activeQueries: [UUID: (HKQuery, CheckedContinuation<HealthSyncBatch, Error>)] = [:]
+    private typealias RawHealthPage = (samples: [HKSample], deleted: [HKDeletedObject], anchor: HKQueryAnchor)
+    private var activeQueries: [UUID: (HKQuery, CheckedContinuation<RawHealthPage, Error>)] = [:]
     private var observerCompletions: [UUID: HKObserverQueryCompletionHandler] = [:]
     private var syncTask: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
@@ -439,7 +440,7 @@ final class HealthSync {
         let start = type == HKObjectType.workoutType() ? connection.workoutHistoryStart ?? connection.historyStart : connection.historyStart
         let predicate = HKQuery.predicateForSamples(withStart: start, end: nil, options: .strictStartDate)
         let queryId = UUID()
-        return try await withTaskCancellationHandler(operation: {
+        let page: RawHealthPage = try await withTaskCancellationHandler(operation: {
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation { continuation in
                 let query = HKAnchoredObjectQuery(type: type, predicate: predicate, anchor: anchor, limit: pageSize) { [weak self] _, samples, deleted, nextAnchor, error in
@@ -449,10 +450,7 @@ final class HealthSync {
                         if let error { continuation.resume(throwing: error); return }
                         do {
                             guard let nextAnchor else { throw HealthSyncError.invalidResponse }
-                            let encoded = try NSKeyedArchiver.archivedData(withRootObject: nextAnchor, requiringSecureCoding: true)
-                            let records = (samples ?? []).compactMap { HealthReader.record(for: $0, includeWorkoutMetrics: connection.workoutMetricsEnabled == true) }
-                            let batch = HealthSyncBatch(batchId: UUID().uuidString.lowercased(), sequence: connection.nextSequence, sampleType: type.identifier, nextAnchor: encoded, rawCount: (samples?.count ?? 0) + (deleted?.count ?? 0), skippedCount: (samples?.count ?? 0) - records.count, records: records, deletedIds: (deleted ?? []).map { $0.uuid.uuidString.lowercased() })
-                            continuation.resume(returning: batch)
+                            continuation.resume(returning: (samples ?? [], deleted ?? [], nextAnchor))
                         } catch { continuation.resume(throwing: error) }
                     }
                 }
@@ -462,6 +460,14 @@ final class HealthSync {
         }, onCancel: {
             Task { @MainActor [weak self] in self?.cancelQuery(queryId) }
         })
+        var records: [HealthSyncRecord] = []
+        for sample in page.samples {
+            try Task.checkCancellation()
+            if let record = try await HealthReader.enrichedRecord(for: sample, store: store, includeWorkoutMetrics: connection.workoutMetricsEnabled == true) { records.append(record) }
+        }
+        try checkLifecycle(revision, accountId: connection.accountId)
+        let encoded = try NSKeyedArchiver.archivedData(withRootObject: page.anchor, requiringSecureCoding: true)
+        return HealthSyncBatch(batchId: UUID().uuidString.lowercased(), sequence: connection.nextSequence, sampleType: type.identifier, nextAnchor: encoded, rawCount: page.samples.count + page.deleted.count, skippedCount: page.samples.count - records.count, records: records, deletedIds: page.deleted.map { $0.uuid.uuidString.lowercased() })
     }
 
     private func finishRevocation(accountId: String, revision: UUID) async throws {

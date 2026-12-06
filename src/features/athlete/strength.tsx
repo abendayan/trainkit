@@ -118,7 +118,7 @@ export default function StrengthGuide() {
         programme.
       </p>
       <p>
-        <strong>Rest:</strong> the source gives no timed rest prescription.
+        <strong>Rest:</strong> the original guide does not specify rest times.
         Pause between sets until comfortable and ready; choose your own total
         calendar time. Stop a movement if it causes pain.
       </p>
@@ -138,8 +138,7 @@ export default function StrengthGuide() {
         NHS source · adapted under the Open Government Licence
       </SourceLink>
       <p className="tiny muted">
-        Illustrations are original Trainkit schematics. The written cues above
-        describe the movement; the drawings do not assess technique.
+        The drawings show the movement. Follow the written instructions for each exercise.
       </p>
     </div>
   );

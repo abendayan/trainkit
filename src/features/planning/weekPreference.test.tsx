@@ -24,6 +24,17 @@ describe("visible weekly planning order", () => {
     expect(monday.indexOf("Mon, Mar 8")).toBeLessThan(monday.indexOf("Sun, Mar 14"));
   });
 
+  it("keeps the calendar's selected week visible when reviewing adjustments", () => {
+    const markup = renderToStaticMarkup(<PlanningHub state={initialState()} schedule={[]} onChange={() => {}}
+      selectedWeek="2027-04-12" initialView="adjust" />);
+    expect(markup).toContain('aria-label="Planning week"');
+    expect(markup).toContain('value="2027-04-12"');
+    expect(markup).toContain("Apr 18");
+    expect(markup).toContain("Previous week");
+    expect(markup).toContain("Next week");
+    expect(markup).toContain("Preview changes");
+  });
+
   it("uses Sunday first in the weekday swap preview without changing day identities", () => {
     const enrollment = createEnrollment("nhs-c25k", "2027-03-14", [1, 3, 5]);
     const markup = renderToStaticMarkup(<WeeklyDaysEditor
