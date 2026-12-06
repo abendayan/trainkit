@@ -13,7 +13,8 @@ import {attachCloudRecording,cacheCloudTrack,cachedCloudTrack,cloudWorkingSet,do
 import type {TrackCatalog,TrackStatus} from "./trackCloud";
 
 export const TRACK_CLOUD_EVENT="trainkit-workout-cloud-status";
-export type TrackCloudProgress={catalog?:TrackCatalog;settings?:TrackStatus;busy:boolean;loaded:number;wanted:number;message?:string;error?:string};
+const TRACK_CLOUD_REQUEST_EVENT="trainkit-workout-cloud-request";
+export type TrackCloudProgress={catalog?:TrackCatalog;settings?:TrackStatus;busy:boolean;loaded:number;wanted:number;message?:string;error?:string;catalogChecking?:boolean;catalogCheckedAt?:string;catalogCheck?:{generation:number;error?:string}};
 const blank=():TrackCloudProgress=>({busy:false,loaded:0,wanted:0});
 let registered:{epoch:number;generation:number;value:TrackCloudProgress}|undefined;
 function registry(){
@@ -22,7 +23,34 @@ function registry(){
   return registered;
 }
 const emit=()=>window.dispatchEvent(new Event(TRACK_CLOUD_EVENT));
-export function refreshWorkoutCloud(){const r=registry();r.generation++;r.value={...r.value,error:undefined,message:undefined};emit();}
+export function refreshWorkoutCloud(){
+  const r=registry();r.generation++;r.value={...r.value,error:undefined,message:undefined};emit();
+  window.dispatchEvent(new Event(TRACK_CLOUD_REQUEST_EVENT));
+}
+/** A manual sync waits for a fresh catalog response, not just a queued
+ * request. A catalog check does not imply that all recordings are uploaded. */
+export function requestWorkoutCloudCatalogRefresh():Promise<TrackCatalog>{
+  const account=captureRequestSession(),r=registry();
+  refreshWorkoutCloud();
+  const generation=r.generation;
+  return new Promise((resolve,reject)=>{
+    let timer:ReturnType<typeof setTimeout>;
+    const finish=(error?:Error,catalog?:TrackCatalog)=>{
+      clearTimeout(timer);window.removeEventListener(TRACK_CLOUD_EVENT,observe);
+      if(error)reject(error);else resolve(catalog!);
+    };
+    const observe=()=>{
+      try{account.assertCurrent();if(registry()!==r||r.generation!==generation)throw new Error("Recording check was superseded. Refresh again.");}
+      catch(e){finish(e instanceof Error?e:new Error("Recording check cancelled."));return;}
+      const check=r.value.catalogCheck;
+      if(check?.generation!==generation)return;
+      if(check.error)finish(new Error(check.error));
+      else if(r.value.catalog)finish(undefined,r.value.catalog);
+    };
+    timer=setTimeout(()=>finish(new Error("Recording check is still waiting for the sync queue. Check the progress and retry if needed.")),60000);
+    window.addEventListener(TRACK_CLOUD_EVENT,observe);observe();
+  });
+}
 /** Confirmed settings are visible immediately; fence any older catalog read. */
 export function publishWorkoutCloudSettings(settings:TrackStatus){
   const r=registry(),old=r.value.catalog;
@@ -63,9 +91,11 @@ export function useCloudWorkoutTracks(state:AppState,setState:Dispatch<SetStateA
         seenGeneration=revision;readEpoch=sharing;lastRead=0;attempted.clear();catalog=undefined;
       }
       running=true;
+      let checkingCatalog=false;
       try{
         if(!catalog&&lastRead&&Date.now()-lastRead<15000)return;
         if(!catalog||Date.now()-lastRead>=30000){
+          checkingCatalog=true;publish({catalogChecking:true});
           const value=await exclusive(async()=>{if(!fence())throw new Error("Workout sync cancelled.");return readTrackCatalog(account);});
           if(!fence())return;
           const old=catalog;catalog=value;lastRead=Date.now();
@@ -79,7 +109,8 @@ export function useCloudWorkoutTracks(state:AppState,setState:Dispatch<SetStateA
           if(!fence())return;
           const captured=catalog;
           if(next!==live)latest.current.setState(prev=>fence()?reconcileCloudCatalog(prev,captured):prev);
-          publish({catalog,error:undefined});
+          publish({catalog,error:undefined,catalogCheckedAt:new Date().toISOString(),catalogCheck:{generation:revision},catalogChecking:false});
+          checkingCatalog=false;
           // Wait for React to publish new metadata before selecting work.
           if(next!==live)return;
         }
@@ -142,18 +173,20 @@ export function useCloudWorkoutTracks(state:AppState,setState:Dispatch<SetStateA
       }catch(e){
         if(fence()){
           if(e instanceof TrackCloudError&&e.status===409)lastRead=0;
-          publish({error:e instanceof Error?e.message.slice(0,300):"Workout detail sync could not finish. Local recordings were kept."});
+          const error=e instanceof Error?e.message.slice(0,300):"Workout detail sync could not finish. Local recordings were kept.";
+          publish({error,...(checkingCatalog?{catalogCheck:{generation:revision,error}}:{})});
           if(!catalog)lastRead=Date.now();
         }
-      }finally{running=false;if(current())publish({busy:false});}
+      }finally{running=false;if(current())publish({busy:false,catalogChecking:false});}
     };
     const trigger=()=>{void tick();};
     const resume=()=>{if(document.visibilityState!=="hidden"){lastRead=0;attempted.clear();trigger();}};
     const health=()=>{if(currentHealthReadEpoch()!==readEpoch)lastRead=0;trigger();};
     const interval=window.setInterval(trigger,2500);
+    window.addEventListener(TRACK_CLOUD_REQUEST_EVENT,trigger);
     window.addEventListener("online",resume);window.addEventListener("trainkit-foreground",resume);window.addEventListener(HEALTH_PROGRESS_EVENT,health);
     document.addEventListener("visibilitychange",resume);
     trigger();
-    return()=>{active=false;clearInterval(interval);window.removeEventListener("online",resume);window.removeEventListener("trainkit-foreground",resume);window.removeEventListener(HEALTH_PROGRESS_EVENT,health);document.removeEventListener("visibilitychange",resume);if(registry()===r){r.value=blank();emit();}};
+    return()=>{active=false;clearInterval(interval);window.removeEventListener(TRACK_CLOUD_REQUEST_EVENT,trigger);window.removeEventListener("online",resume);window.removeEventListener("trainkit-foreground",resume);window.removeEventListener(HEALTH_PROGRESS_EVENT,health);document.removeEventListener("visibilitychange",resume);if(registry()===r){r.value=blank();emit();}};
   },[disabled]);
 }

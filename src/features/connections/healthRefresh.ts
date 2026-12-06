@@ -6,6 +6,7 @@ export type NativeHealthStatus = {
   available: boolean; enabled: boolean; status: string; pending: boolean;
   backgroundDeliveryEnabled: boolean; lastSyncedAt: string | null;
   lastError: string | null; message: string;
+  lastAttemptAt?: string|null;
   uploadedSamples?: number; skippedSamples?: number;
   historyImportComplete?: boolean; historyStart?: string; workoutMetricsEnabled?: boolean;
   detailSyncEnabled?: boolean; detailSyncBusy?: boolean; detailSyncRoute?: boolean;
@@ -36,7 +37,7 @@ export function parseNativeHealthStatus(value: unknown): NativeHealthStatus {
       (status.workoutMetricsEnabled !== undefined && typeof status.workoutMetricsEnabled !== "boolean") ||
       (status.historyStart !== undefined && (typeof status.historyStart !== "string" || !Number.isFinite(Date.parse(status.historyStart)))) ||
       [status.detailSyncEnabled,status.detailSyncBusy,status.detailSyncRoute].some(v=>v!==undefined&&typeof v!=="boolean") ||
-      [status.detailSyncConsentId,status.detailLastSyncedAt,status.detailLastError].some(v=>v!==undefined&&v!==null&&typeof v!=="string") ||
+      [status.lastAttemptAt,status.detailSyncConsentId,status.detailLastSyncedAt,status.detailLastError].some(v=>v!==undefined&&v!==null&&typeof v!=="string") ||
       (status.detailSyncHistoryDays!==undefined&&![7,28,84].includes(status.detailSyncHistoryDays)) ||
       [status.uploadedSamples, status.skippedSamples,status.detailUploadedWorkouts].some(count => count !== undefined && (!Number.isSafeInteger(count) || count < 0)))
     throw new Error("Could not check Health upload progress.");

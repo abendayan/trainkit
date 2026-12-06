@@ -7,11 +7,13 @@ import { deleteHealthCloud, invalidateHealthCloudReads } from "./healthCloud";
 import { currentHealthProgress, HEALTH_PROGRESS_EVENT, healthImportInProgress, parseNativeHealthStatus, requestHealthCloudRefresh } from "./healthRefresh";
 import type { NativeHealthStatus } from "./healthRefresh";
 import { configureTrackCloud, deleteTrackCloud, removeCloudCache, readTrackSettings } from "./trackCloud";
-import { refreshWorkoutCloud, useWorkoutCloudProgress, publishWorkoutCloudSettings } from "./useCloudWorkoutTracks";
+import { refreshWorkoutCloud, useWorkoutCloudProgress, publishWorkoutCloudSettings, requestWorkoutCloudCatalogRefresh } from "./useCloudWorkoutTracks";
 import { readDetailPreferences, writeDetailPreferences, stopNativeDetails, retryNativeDetails, currentDetailProgress, DETAIL_SYNC_EVENT } from "./useNativeWorkoutDetailSync";
 import { nativeDetailCoverage } from "./detailSync";
 import { currentUnifiedSettings, localDetailSettings, detailSuppressedIds, unifiedStatus, hasSavedHealthConsent } from "./unifiedHealth";
 import type { UnifiedHealthSettings,HealthSyncMode } from "./unifiedHealth";
+import {runManualHealthSync} from "./manualHealthSync";
+import type {ManualSyncProgress} from "./manualHealthSync";
 import "./unified-health.css";
 
 export default function HealthCloudConnection({state,disabled}:{state:AppState;onChange:(s:AppState)=>void;disabled:boolean}){
@@ -21,6 +23,7 @@ export default function HealthCloudConnection({state,disabled}:{state:AppState;o
   const [status,setStatus]=useState<NativeHealthStatus|null>(progress.nativeStatus);
   const [draft,setDraft]=useState<UnifiedHealthSettings>();
   const [agreed,setAgreed]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
+  const [manualSync,setManualSync]=useState<ManualSyncProgress>();
   const latest=useRef(state);latest.current=state;
   const catalog=cloud.catalog;
   const cloudSettings=cloud.settings??catalog;
@@ -46,6 +49,7 @@ export default function HealthCloudConnection({state,disabled}:{state:AppState;o
       assert();const next=parseNativeHealthStatus(await nativeCall(method,identity));assert();setStatus(next);return next;
     };
     setBusy(true);setMessage("");
+    if(action!=="sync")setManualSync(undefined);
     try{
       if(action==="save"){
         let current=status;
@@ -87,19 +91,32 @@ export default function HealthCloudConnection({state,disabled}:{state:AppState;o
         // A history import may exceed a bridge timeout. Configuration has
         // succeeded; don't make the consent screen wait for all history.
         void requestHealthCloudRefresh().catch(()=>{});
-      }else if(action==="sync"||action==="access"){
+      }else if(action==="sync"){
+        await runManualHealthSync({
+          assertCurrent:assert,
+          startNative:native?async()=>{
+            if(!status?.enabled)throw new Error("Apple Health uploads are stopped on this iPhone.");
+            const next=await nativeStatus("syncHealthNow");
+            if(!next.enabled)throw new Error("Apple Health uploads are stopped on this iPhone.");
+          }:undefined,
+          retryDetails:retryNativeDetails,
+          refreshSummary:requestHealthCloudRefresh,
+          refreshCatalog:async()=>{const checked=await requestWorkoutCloudCatalogRefresh();return checked.entries.length;},
+          publish:setManualSync,
+        });
+      }else if(action==="access"){
         if(native&&status?.enabled){
-          if(action==="access"){
+          {
             await nativeStatus("updateHealthWorkoutAccess");
             if(local.enabled||status.detailSyncEnabled){
               const v=await nativeCall<{requested?:boolean}>("authorizeWorkoutDetails",{...identity,includeRoute:local.includeRoute||!!status.detailSyncRoute});
               assert();if(v?.requested!==true)throw new Error("The Health permission request did not finish.");
             }
-          }else await nativeStatus("syncHealthNow");
+          }
         }
         assert();retryNativeDetails();refreshWorkoutCloud();
         void requestHealthCloudRefresh().catch(()=>{});
-        setMessage(action==="access"?"Health access review requested. Trainkit will recheck available readings.":"Sync requested for summaries and detailed recordings. Progress updates below.");
+        setMessage("Health access review requested. Trainkit will recheck available readings.");
       }else if(action==="stop"){
         if(!window.confirm("Stop automatic Apple Health uploads on this iPhone? Existing cloud records and other connected devices are kept."))return;
         stopNativeDetails();invalidateHealthCloudReads();refreshWorkoutCloud();
@@ -124,13 +141,14 @@ export default function HealthCloudConnection({state,disabled}:{state:AppState;o
         setDraft(undefined);setAgreed(false);void requestHealthCloudRefresh().catch(()=>{});
         setMessage("Synced Apple Health data deleted. Reconnect on iPhone to resume.");
       }
-    }catch(e){try{assert();setMessage((e instanceof Error?e.message:"Apple Health settings could not finish.")+" Saved permissions may have changed; review the status and retry.");refreshWorkoutCloud();}catch{/* old account */}}
+    }catch(e){try{assert();setMessage((e instanceof Error?e.message:action==="sync"?"Apple Health sync could not finish.":"Apple Health settings could not finish.")+(action==="sync"?" Existing data is kept; retry when connected.":" Saved permissions may have changed; review the status and retry."));refreshWorkoutCloud();}catch{/* old account */}}
     finally{try{assert();setBusy(false);}catch{/* old account */}}
   };
   const importing=healthImportInProgress(status);
   const active=native?status?.enabled===true:!!catalog?.enabled||workouts.length>0;
   const canSave=!disabled&&!busy&&(agreed||savedConsent)&&(native?!!status?.available:true);
-  const overall=progress.downloading||cloud.busy||details.busy||status?.detailSyncBusy||status?.status==="syncing"?"Syncing Apple Health…":unifiedStatus(native,status,cloudSettings,local);
+  const overall=manualSync?.running||progress.downloading||cloud.catalogChecking||cloud.busy||details.busy||status?.detailSyncBusy||status?.status==="syncing"?"Syncing Apple Health…":unifiedStatus(native,status,cloudSettings,local);
+  const showTime=(value:string)=>new Date(value).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit",second:"2-digit"});
   const readingCoverage=[["Heart rate",workouts.filter(w=>w.avgHeartRate!==undefined).length],["Power",workouts.filter(w=>w.avgPowerWatts!==undefined).length],["Cadence",workouts.filter(w=>w.avgCadence!==undefined).length],["Running form",workouts.filter(w=>w.runningStrideLengthM!==undefined||w.runningGroundContactTimeMs!==undefined||w.runningVerticalOscillationCm!==undefined).length]] as const;
   return <section className="panel form unified-health" aria-label="Apple Health synchronization">
     <header><p className="eyebrow">ONE CONNECTION</p><h2>Apple Health</h2><p>Workout summaries, recovery measurements and optional original workout recordings, in one account.</p></header>
@@ -139,7 +157,9 @@ export default function HealthCloudConnection({state,disabled}:{state:AppState;o
       {importing&&<p>Importing Health history. New recordings appear after their summaries are acknowledged.</p>}
       {status?.lastSyncedAt&&<small>Last summary upload: {new Date(status.lastSyncedAt).toLocaleString()}</small>}
       {status?.detailLastSyncedAt&&<small>Last native detailed upload: {new Date(status.detailLastSyncedAt).toLocaleString()}</small>}
-      {progress.lastDownloadedAt&&<small>Last download: {new Date(progress.lastDownloadedAt).toLocaleString()}</small>}
+      {status?.lastAttemptAt&&<small>Last native check: {new Date(status.lastAttemptAt).toLocaleString()}</small>}
+      {progress.lastDownloadedAt&&<small>Last summary download: {new Date(progress.lastDownloadedAt).toLocaleString()}</small>}
+      {cloud.catalogCheckedAt&&<small>Last recording catalog check: {new Date(cloud.catalogCheckedAt).toLocaleString()}</small>}
     </div>
     <div className="health-counts">
       <div><small>Synced workouts</small><strong>{workouts.length.toLocaleString()}</strong></div>
@@ -152,8 +172,26 @@ export default function HealthCloudConnection({state,disabled}:{state:AppState;o
     {(status?.lastError||status?.detailLastError||progress.error||cloud.error||details.failed>0)&&<details open><summary>Sync items to review</summary>
       {status?.lastError&&<p>{status.lastError}</p>}{status?.detailLastError&&<p>{status.detailLastError}</p>}{progress.error&&<p>{progress.error}</p>}{cloud.error&&<p>{cloud.error}</p>}{details.failed>0&&<p>{details.failed} local detail reads need review. {details.message}</p>}
     </details>}
-    {active&&<div className="button-row"><button className="button primary" type="button" disabled={disabled||busy} onClick={()=>void run("sync")}>Sync now</button>
+    {active&&<div className="button-row"><button className="button primary" type="button" disabled={disabled||busy} aria-busy={manualSync?.running===true} onClick={()=>void run("sync")}>{manualSync?.running?"Checking Apple Health…":"Sync now"}</button>
       {native&&status?.enabled&&<button className="button secondary" type="button" disabled={disabled||busy} onClick={()=>void run("access")}>Review Health access</button>}</div>}
+    {manualSync&&<section className="health-sync-result" role="status" aria-live="polite">
+      <strong>{manualSync.running?"Sync in progress":manualSync.issues.length?"Sync check finished with items to review":"Sync check complete"} · {showTime(manualSync.finishedAt??manualSync.startedAt)}</strong>
+      <p>{manualSync.phase}</p>
+      {manualSync.catalogCount!==undefined&&<p>{manualSync.catalogCount.toLocaleString()} detailed cloud recordings at the last check.</p>}
+      {manualSync.issues.length>0&&<ul>{manualSync.issues.map((issue,i)=><li key={i}>{issue}</li>)}</ul>}
+      <p className="tiny muted">Existing workouts are not duplicated. Counts may stay unchanged when there is nothing new to import.</p>
+    </section>}
+    {(manualSync||cloud.catalogChecking||cloud.busy||details.busy||!!details.remaining||status?.detailSyncBusy)&&<div className="health-sync-queues" role="status">
+      {importing&&<p>Checking or uploading HealthKit summaries…</p>}
+      {status?.detailSyncBusy&&<p>iPhone is reading or uploading original workout details…</p>}
+      {details.busy&&<p>Reading workout details{details.date?" · "+details.date:""}…</p>}
+      {details.remaining>0&&<p>{details.remaining} local detail reads remaining in this pass.</p>}
+      {cloud.catalogChecking&&<p>Checking detailed recording catalog…</p>}
+      {cloud.busy&&<p>{cloud.message??"Transferring detailed recordings…"}</p>}
+      {cloud.wanted>cloud.loaded&&<p>{cloud.loaded} of {cloud.wanted} selected/recent recordings loaded for analysis.</p>}
+      {details.failed>0&&<p>{details.failed} local detail reads need review. {details.message}</p>}
+      {manualSync&&!manualSync.running&&!importing&&!status?.detailSyncBusy&&!details.busy&&!details.remaining&&!cloud.catalogChecking&&!cloud.busy&&<p className="tiny muted">No active transfer reported. This does not establish that every HealthKit measurement is available.</p>}
+    </div>}
     {!native&&<p className="tiny muted">Connect or change Apple Health read access on your iPhone. This web account can view synced data and manage detailed cloud sharing.</p>}
     <section className="health-settings">
       <h3>{native&&!status?.enabled?"Connect Apple Health":"Sync settings"}</h3>
@@ -178,6 +216,6 @@ export default function HealthCloudConnection({state,disabled}:{state:AppState;o
       <p className="tiny muted">Ordinary backups reference synchronized recordings and retain unsynced local originals. They are not a complete offline copy of cloud history.</p>
     </details>
     <details><summary>Background delivery and missing readings</summary><p>On the updated native app, when detailed cloud sync is enabled on this iPhone, Trainkit uses the existing HealthKit observer lifecycle to upload missing original recordings without an open report. iOS controls wake time; a locked phone, force-quit app, unavailable data or expired sign-in can delay delivery. Opening Trainkit resumes foreground sync. Local-only recordings and enrichment of existing cloud versions are foreground work. No missing values are invented.</p><p>Review Health permissions in Apple Health → profile → Apps → Trainkit. Trainkit never changes your original Apple Health records.</p></details>
-    {busy&&<p role="status">Updating Apple Health settings…</p>}{message&&<p role="status">{message}</p>}
+    {busy&&!manualSync?.running&&<p role="status">Updating Apple Health settings…</p>}{message&&<p role="status">{message}</p>}
   </section>;
 }

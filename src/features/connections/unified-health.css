@@ -8,3 +8,9 @@
 .health-counts strong{font-size:1.35rem;font-variant-numeric:tabular-nums}
 .unified-health details>summary{cursor:pointer;min-height:40px;padding:9px 0;font-weight:650}
 .unified-health details .button,.unified-health details .text-button{margin:5px 8px 5px 0}
+
+.health-sync-result{display:grid;gap:7px;border:1px solid var(--line,#deded8);border-radius:10px;padding:12px;min-width:0}
+.health-sync-result p,.health-sync-result ul,.health-sync-queues p{margin:0;line-height:1.5}
+.health-sync-result ul{padding-inline-start:20px;font-size:.85rem}
+.health-sync-queues{display:grid;gap:5px;font-size:.84rem}
+.health-sync-queues:empty{display:none}

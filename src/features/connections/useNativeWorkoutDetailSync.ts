@@ -11,6 +11,7 @@ import {applyAutomaticDetail,defaultDetailPreferences,detailCandidates,parseDeta
 import type {DetailPreferences} from "./detailSync";
 
 export const DETAIL_SYNC_EVENT="trainkit-native-detail-progress";
+const DETAIL_SYNC_REQUEST_EVENT="trainkit-native-detail-request";
 const KEY="health-workout-details-v2";
 export function readDetailPreferences():DetailPreferences{
   try{return parseDetailPreferences(JSON.parse(localStorage.getItem(accountStorageKey(KEY))??"null"));}
@@ -28,6 +29,7 @@ const emit=()=>window.dispatchEvent(new Event(DETAIL_SYNC_EVENT));
 export const currentDetailProgress=()=>scope().progress;
 export function retryNativeDetails(workoutId?:string){
   const s=scope();s.generation++;s.forceId=workoutId;s.progress=blank();emit();
+  window.dispatchEvent(new Event(DETAIL_SYNC_REQUEST_EVENT));
 }
 export function writeDetailPreferences(p:DetailPreferences){
   localStorage.setItem(accountStorageKey(KEY),JSON.stringify(parseDetailPreferences(p)));
@@ -115,10 +117,11 @@ export function useNativeWorkoutDetailSync(state:AppState,setState:Dispatch<SetS
     // Do not repeatedly retry denied/empty data every poll; a foreground
     // transition or an explicit retry restarts the bounded recent queue.
     const timer=window.setInterval(trigger,2500);
+    window.addEventListener(DETAIL_SYNC_REQUEST_EVENT,trigger);
     window.addEventListener(HEALTH_PROGRESS_EVENT,trigger);
     window.addEventListener("trainkit-foreground",foreground);
     document.addEventListener("visibilitychange",foreground);
     trigger();
-    return()=>{active=false;clearInterval(timer);window.removeEventListener(HEALTH_PROGRESS_EVENT,trigger);window.removeEventListener("trainkit-foreground",foreground);document.removeEventListener("visibilitychange",foreground);if(scope()===s){s.progress=blank();emit();}};
+    return()=>{active=false;clearInterval(timer);window.removeEventListener(DETAIL_SYNC_REQUEST_EVENT,trigger);window.removeEventListener(HEALTH_PROGRESS_EVENT,trigger);window.removeEventListener("trainkit-foreground",foreground);document.removeEventListener("visibilitychange",foreground);if(scope()===s){s.progress=blank();emit();}};
   },[disabled]);
 }
