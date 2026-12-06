@@ -38,7 +38,7 @@ Keep signing material outside the checkout. Rotate the certificate/profile befor
 
 ## Build numbering and verification
 
-CI overrides `CURRENT_PROJECT_VERSION` with `1000 + github.run_number`, followed by `.github.run_attempt`: the first run is `1001.1`, its first rerun is `1001.2`, and the next run is `1002.1`. This starts above the existing manual build 7 and makes reruns distinct without committing generated version changes. Keep manual uploads below the next CI build number, and retain this workflow's run counter. The marketing version remains controlled by `ios/project.yml`.
+CI writes the app target's signing settings and `CURRENT_PROJECT_VERSION` into the disposable XcodeGen spec, rather than passing global signing overrides to xcodebuild (which would incorrectly apply the provisioning profile to Swift package resource bundles). The profile is installed in both Xcode provisioning profile directories and selected by its embedded name. The CI build number is `1000 + github.run_number`, followed by `.github.run_attempt`: the first run is `1001.1`, its first rerun is `1001.2`, and the next run is `1002.1`. This starts above the existing manual build 7 and makes reruns distinct without committing generated version changes. Keep manual uploads below the next CI build number, and retain this workflow's run counter. The marketing version remains controlled by `ios/project.yml`.
 
 Uploads are serialized, including manual runs, and a new push does not cancel an upload in progress. GitHub may replace an older pending run with the newest pending run when pushes arrive faster than builds finish.
 

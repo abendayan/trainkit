@@ -135,9 +135,15 @@ jobs:
           if profile['ExpirationDate'] <= datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None):
               raise SystemExit('Provisioning profile has expired')
           profile_id = str(uuid.UUID(profile['UUID'])).upper()
-          profiles = pathlib.Path.home() / 'Library/Developer/Xcode/UserData/Provisioning Profiles'
-          profiles.mkdir(parents=True, exist_ok=True)
-          shutil.copyfile(signing / 'profile.mobileprovision', profiles / f'{profile_id}.mobileprovision')
+          # Xcode 16+ uses the UserData location; keep the legacy location too
+          # for export tooling that still searches MobileDevice.
+          for relative in (
+              'Library/Developer/Xcode/UserData/Provisioning Profiles',
+              'Library/MobileDevice/Provisioning Profiles',
+          ):
+              profiles = pathlib.Path.home() / relative
+              profiles.mkdir(parents=True, exist_ok=True)
+              shutil.copyfile(signing / 'profile.mobileprovision', profiles / f'{profile_id}.mobileprovision')
           with open(os.environ['GITHUB_ENV'], 'a') as file:
               file.write(f'IOS_PROFILE_UUID={profile_id}\n')
           with (signing / 'ExportOptions.plist').open('wb') as file:
@@ -145,7 +151,7 @@ jobs:
                   'method': 'app-store-connect', 'destination': 'export',
                   'teamID': team, 'signingStyle': 'manual',
                   'signingCertificate': 'Apple Distribution',
-                  'provisioningProfiles': {bundle: profile_id},
+                  'provisioningProfiles': {bundle: profile['Name']},
                   'manageAppVersionAndBuildNumber': False,
                   'testFlightInternalTestingOnly': True,
                   'uploadSymbols': True,
@@ -168,15 +174,43 @@ jobs:
             -k "$keychain_password" "$keychain"
           security list-keychains -d user -s "$keychain"
 
+      - name: Configure Trainkit target signing
+        run: |
+          # Command-line signing overrides also apply to SwiftPM resource
+          # bundles, which cannot use an app provisioning profile.
+          # Apply these settings ONLY to the app target in the disposable checkout.
+          python3 <<'PY'
+          import json, os, pathlib, plistlib
+
+          with (pathlib.Path(os.environ['RUNNER_TEMP']) / 'trainkit-signing/profile.plist').open('rb') as file:
+              profile = plistlib.load(file)
+          spec = pathlib.Path('ios/project.yml')
+          source = spec.read_text()
+          anchor = '        CODE_SIGN_ENTITLEMENTS: Trainkit/Trainkit.entitlements\n'
+          if source.count(anchor) != 1:
+              raise SystemExit('Expected exactly one Trainkit target signing anchor')
+          settings = {
+              'CODE_SIGN_STYLE': 'Manual',
+              'DEVELOPMENT_TEAM': os.environ['IOS_TEAM_ID'],
+              'CODE_SIGN_IDENTITY': 'Apple Distribution',
+              'PROVISIONING_PROFILE_SPECIFIER': profile['Name'],
+          }
+          block = ''.join(f'        {key}: {json.dumps(value)}\n' for key, value in settings.items())
+          source = source.replace(anchor, anchor + block)
+          # The project's existing version may change independently of CI.
+          import re
+          source, count = re.subn(r'^        CURRENT_PROJECT_VERSION:.*$', '        CURRENT_PROJECT_VERSION: ' + json.dumps(os.environ['IOS_BUILD_NUMBER']), source, flags=re.M)
+          if count != 1:
+              raise SystemExit('Expected exactly one app target build number')
+          spec.write_text(source)
+          PY
+          (cd ios && xcodegen generate --spec project.yml)
+
       - name: Archive and export
         run: |
           xcodebuild -project ios/Trainkit.xcodeproj -scheme Trainkit \
             -configuration Release -destination 'generic/platform=iOS' \
-            -archivePath "$RUNNER_TEMP/Trainkit.xcarchive" \
-            DEVELOPMENT_TEAM="$IOS_TEAM_ID" CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY='Apple Distribution' \
-            PROVISIONING_PROFILE_SPECIFIER="$IOS_PROFILE_UUID" \
-            CURRENT_PROJECT_VERSION="$IOS_BUILD_NUMBER" archive
+            -archivePath "$RUNNER_TEMP/Trainkit.xcarchive" archive
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Trainkit.xcarchive" \
             -exportPath "$RUNNER_TEMP/trainkit-export" \
             -exportOptionsPlist "$RUNNER_TEMP/trainkit-signing/ExportOptions.plist"
@@ -204,6 +238,7 @@ jobs:
             security delete-keychain "$RUNNER_TEMP/trainkit-signing.keychain-db" || true
           fi
           if [[ -n "${IOS_PROFILE_UUID:-}" ]]; then
-            rm -f "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$IOS_PROFILE_UUID.mobileprovision"
+            rm -f "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$IOS_PROFILE_UUID.mobileprovision" \
+              "$HOME/Library/MobileDevice/Provisioning Profiles/$IOS_PROFILE_UUID.mobileprovision"
           fi
           rm -rf "$RUNNER_TEMP/trainkit-signing"
