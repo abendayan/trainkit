@@ -44,12 +44,12 @@ export default function NativeWorkoutDetailsPanel({state,workout,disabled=false}
   const pending=!!workout&&needsNativeDetails(workout,settings);
   return <section className="panel form" aria-label="Detailed Apple Health workout sync">
     <h3>{workout?"Apple Health workout detail":"Detailed workout sync"}</h3>
-    {workout?<p>{coverage?coverage.points.toLocaleString()+" sample entries · "+coverage.events+" recorded events · "+coverage.heartRate.toLocaleString()+" HR · "+coverage.gps.toLocaleString()+" GPS": "Only the workout summary is stored. Import the original sensor series and recorded lap/segment boundaries to unlock detailed analysis."}</p>
+    {workout?<p>{coverage?coverage.points.toLocaleString()+" sample entries · "+coverage.events+" recorded events · "+coverage.heartRate.toLocaleString()+" HR · "+coverage.gps.toLocaleString()+" GPS": "No local detailed samples are currently loaded. Import the original sensor series and recorded lap/segment boundaries, or load a synced recording, to unlock detailed analysis."}</p>
       :<p>{all.raw} of {all.total} synced workouts have raw samples on this device · {all.events} have recorded events · {all.hr} have raw HR · {all.gps} have GPS{all.omitted?" · "+all.omitted+" individually disabled":""}.</p>}
     {workout?.nativeDetailsDisabled?<p className="tiny muted">Automatic detail import is disabled for this activity because its track was removed. Use Read original Apple Health samples in the editor to explicitly restore it.</p>:!eligible?<p className="tiny muted">Automatic import applies to synced, included HealthKit workouts. The original recording can be imported explicitly from the editor.</p>:<>
       {!available&&<p className="tiny muted">Connect or resume Apple Health sync first. Saved detail is kept.</p>}
       {!settings.enabled||!workout?<>
-        <p>After you enable this once, Trainkit reads details for new and recent synced workouts automatically while the app is open. Opening a report prioritizes that workout. This does not upload raw sensor data or routes to the cloud.</p>
+        <p>After you enable this once, Trainkit reads details for new and recent synced workouts automatically while the app is open. Opening a report prioritizes that workout. Cloud upload requires the separate detailed-recording sharing setting below.</p>
         <label className="checkbox-label"><input type="checkbox" checked={route} disabled={busy} onChange={e=>setRoute(e.target.checked)}/> Include precise GPS routes (optional)</label>
         <label>Recent history<select value={days} disabled={busy} onChange={e=>setDays(Number(e.target.value) as DetailPreferences["historyDays"])}><option value={7}>7 days</option><option value={28}>28 days</option><option value={84}>84 days</option></select></label>
         <div className="button-row"><button type="button" className="button primary" disabled={busy||!available} onClick={()=>void configure()}>{busy?"Requesting access…":settings.enabled?"Update detailed sync access":"Enable automatic detailed sync"}</button>
@@ -60,6 +60,6 @@ export default function NativeWorkoutDetailsPanel({state,workout,disabled=false}
     </>}
     {workout?.track?.nativeRead?.warnings?.length? <details><summary>Import notes</summary><ul>{workout.track.nativeRead.warnings.map((w,i)=><li key={i}>{w}</li>)}</ul></details>:null}
     {message&&<p role="status">{message}</p>}
-    <p className="tiny muted">Raw recordings are local to this iPhone and included in explicit backups/transfers. The current combined track limit is {TRACK_BUDGET_BYTES/1024/1024} MB; no existing recording is automatically deleted. Missing measurements are not inferred from averages.</p>
+    <p className="tiny muted">Detailed readings are initially saved locally. Enable separate detailed cloud sync to store acknowledged recordings across devices. Unsynced originals have a combined local limit of {TRACK_BUDGET_BYTES/1024/1024} MB; no existing recording is automatically deleted. Missing measurements are not inferred from averages.</p>
   </section>;
 }

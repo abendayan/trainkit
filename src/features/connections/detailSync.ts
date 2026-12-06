@@ -17,7 +17,7 @@ export function detailEligible(state:AppState,w:Workout){
     (!w.track||w.track.format==="healthkit");
 }
 export function needsNativeDetails(w:Workout,p:DetailPreferences){
-  return !w.track||w.track.format==="healthkit"&&(!w.track.nativeRead||p.includeRoute&&!w.track.nativeRead.routeRequested);
+  return !w.track?!w.cloudTrack:w.track.format==="healthkit"&&(!w.track.nativeRead||p.includeRoute&&!w.track.nativeRead.routeRequested);
 }
 export function detailCandidates(state:AppState,p:DetailPreferences,today:string,priorityId?:string,forceId?:string){
   if(!p.enabled||state.connections?.healthCloudPaused)return [];

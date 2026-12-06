@@ -65,6 +65,34 @@ export interface WorkoutTrack {
   /** Per-series source and association evidence for native samples. */
   seriesSources?: Record<string, string>;
 }
+/** Small persisted pointer to an authenticated backend recording. Raw
+ * acknowledged tracks are hydrated in memory, not copied into state snapshots. */
+export interface CloudTrackPointer {
+  generation:string; epoch:string; version:string; digest:string;
+  points:number;events:number;gps:boolean;plainBytes:number;bytes:number;
+  format:WorkoutTrack["format"];
+}
+const cloudUuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+export function validCloudTrackPointer(v:unknown):v is CloudTrackPointer{
+  if(!v||typeof v!=="object")return false;
+  const x=v as CloudTrackPointer;
+  return [x.generation,x.epoch,x.version].every(s=>typeof s==="string"&&cloudUuid.test(s))&&
+    typeof x.digest==="string"&&/^[a-f0-9]{64}$/.test(x.digest)&&
+    Number.isSafeInteger(x.points)&&x.points>=0&&x.points<=60000&&Number.isSafeInteger(x.events)&&x.events>=0&&x.events<=4000&&
+    Number.isSafeInteger(x.plainBytes)&&x.plainBytes>0&&x.plainBytes<=16*1024*1024&&Number.isSafeInteger(x.bytes)&&x.bytes>0&&x.bytes<=2750000&&
+    typeof x.gps==="boolean"&&["healthkit","fit","tcx"].includes(x.format);
+}
+const acknowledgedTracks=new WeakMap<WorkoutTrack,string>();
+const pointerKey=(p:CloudTrackPointer)=>p.generation+"/"+p.epoch+"/"+p.version+"/"+p.digest;
+export const sameCloudTrack=(a:CloudTrackPointer|undefined,b:CloudTrackPointer|undefined)=>!!a&&!!b&&pointerKey(a)===pointerKey(b);
+/** Call only after validating a server download or exact upload acknowledgement.
+ * Object identity prevents a changed/unverified local recording from being
+ * removed from persistence merely because a backup contains a matching ID. */
+export function markCloudTrack(track:WorkoutTrack,pointer:CloudTrackPointer){acknowledgedTracks.set(track,pointerKey(pointer));}
+export function isCloudBacked(w:Workout){return !!w.track&&!!w.cloudTrack&&acknowledgedTracks.get(w.track)===pointerKey(w.cloudTrack);}
+export function compactCloudTracks(state:AppState):AppState{
+  return {...state,workouts:state.workouts.map(w=>isCloudBacked(w)?{...w,track:undefined}:w)};
+}
 export const MAX_TRACK_POINTS = 60_000;
 // Temporary bound while tracks are part of the existing backup/state format.
 // Do not silently downsample, discard old activities, or exceed backup budgets.
@@ -161,7 +189,7 @@ export function trackMatches(workout: Workout, incoming: Workout): boolean {
 export function checkTrackBudget(workouts: Workout[]): boolean {
   let bytes = 0;
   for (const workout of workouts) {
-    if (!workout.track) continue;
+    if (!workout.track || isCloudBacked(workout)) continue;
     bytes += new TextEncoder().encode(JSON.stringify(workout.track)).length;
     if (bytes > TRACK_BUDGET_BYTES) return false;
   }

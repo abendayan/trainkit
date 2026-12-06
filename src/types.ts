@@ -24,6 +24,7 @@ export interface Workout extends WorkoutMetrics {
   notes?: string;
   benchmark?: string;
   track?: WorkoutTrack;
+  cloudTrack?: import("./coaching/tracks").CloudTrackPointer;
   /** An explicit removal must not be silently reimported. */
   nativeDetailsDisabled?: boolean;
   segmentReview?: SegmentReview;

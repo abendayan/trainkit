@@ -53,6 +53,6 @@ export default function NativeWorkoutTrackImport({ state, workout, onChange, dis
       <button type="button" className="button primary" onClick={save}>Save reviewed measurements locally</button>
     </div>}
     {error && <p role="alert">{error}</p>}
-    <p className="tiny muted">Permission or recording gaps remain missing. Quantity samples retain their original time intervals. Raw data, including any route, stays in local training data and explicit backups or transfers; it is not automatically uploaded to the Health cloud feed.</p>
+    <p className="tiny muted">Permission or recording gaps remain missing. Quantity samples retain their original time intervals. Raw data is initially local; detailed cloud sharing is a separate opt-in in Apple Health settings. Precise GPS sharing requires its own consent.</p>
   </section>;
 }

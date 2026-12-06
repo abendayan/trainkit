@@ -1,3 +1,6 @@
+import WorkoutCloudPanel from "./WorkoutCloudPanel";
+import {removeCloudCache} from "./trackCloud";
+import {refreshWorkoutCloud} from "./useCloudWorkoutTracks";
 import NativeWorkoutDetailsPanel from "./NativeWorkoutDetailsPanel";
 import {stopNativeDetails} from "./useNativeWorkoutDetailSync";
 import { useEffect, useState } from "react";
@@ -38,13 +41,14 @@ export default function HealthCloudConnection({ state, disabled }: {
     setBusy(true); setMessage("");
     try {
       if (action === "delete") {
-        if (!window.confirm("Delete all Apple Health records synced to your Trainkit account? Uploads will stop on all connected devices until you reconnect. Your plans, manual logs and records in Apple Health will be kept.")) return;
+        if (!window.confirm("Delete all Apple Health summaries and detailed recordings synced to your Trainkit account? Uploads will stop on all connected devices until you reconnect. Your plans, manual logs and records in Apple Health will be kept.")) return;
         stopNativeDetails();
         invalidateHealthCloudReads();
         if (native) {
           const result = await nativeCall<unknown>("deleteCloudHealth", { userId: session.userId, sessionId: session.sessionId });
           session.assertCurrent(); setStatus(parseNativeHealthStatus(result));
         } else await deleteHealthCloud();
+        session.assertCurrent();await removeCloudCache().catch(()=>{});refreshWorkoutCloud();
         invalidateHealthCloudReads();
       } else if (action !== "refresh") {
         if(action==="disableHealthSync"){stopNativeDetails();invalidateHealthCloudReads();}
@@ -135,6 +139,7 @@ export default function HealthCloudConnection({ state, disabled }: {
       <button className="text-button danger" disabled={disabled || busy} onClick={() => void run("delete")}>Delete cloud Health records</button>
     </div>
     {native && <NativeWorkoutDetailsPanel state={state} disabled={disabled||busy} />}
+    <WorkoutCloudPanel state={state} disabled={disabled||busy} />
     {native && status?.enabled && <p className="tiny muted">Update Health access lets you review permissions and import measurements from older workouts, including energy, cadence and running form. Your existing records are kept.</p>}
     <details>
       <summary>Sync delays and missing readings</summary>

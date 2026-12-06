@@ -1,3 +1,4 @@
+import { compactCloudTracks } from "../../coaching/tracks";
 import { get, set, del } from "idb-keyval";
 import type { AppState } from "../../types";
 import { parseBackup } from "../../lib/storage";
@@ -49,7 +50,7 @@ export async function encryptBackup(
   const ciphertext = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv },
     await key(passphrase, salt, ["encrypt"]),
-    enc.encode(JSON.stringify(state)),
+    enc.encode(JSON.stringify(compactCloudTracks(state))),
   );
   return JSON.stringify({
     format: "trainkit-encrypted",
@@ -151,7 +152,7 @@ export function recordSnapshot(
 ): Promise<void> {
   const storageKey = accountStorageKey(SNAPSHOT_KEY);
   const scope = snapshotScope(storageKey);
-  const snapshot = parseBackup(JSON.stringify(state));
+  const snapshot = parseBackup(JSON.stringify(compactCloudTracks(state)));
   const epoch = scope.generation;
   scope.writeQueue = scope.writeQueue
     .catch(() => {})

@@ -212,8 +212,7 @@ export function ConnectionsHub({
       {section === "backup" && <section className="panel form">
         <h2>Backups & recovery</h2>
         <p>
-          Plans, logs and check-ins are stored on this device. Apple Health
-          records sync separately when you connect Apple Health. Export an encrypted backup or use encrypted
+          Plans, logs and check-ins are stored on this device. Apple Health summaries and opted-in detailed recordings sync separately when connected. Export an encrypted backup or use encrypted
           device transfer; local recovery points cannot protect against device
           loss or clearing browser storage.
         </p>

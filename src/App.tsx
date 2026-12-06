@@ -1,3 +1,7 @@
+import WorkoutCloudPanel from "./features/connections/WorkoutCloudPanel";
+import {useCloudWorkoutTracks,refreshWorkoutCloud} from "./features/connections/useCloudWorkoutTracks";
+import {removeCloudCache,healthTrackId} from "./features/connections/trackCloud";
+import {compactCloudTracks,isCloudBacked} from "./coaching/tracks";
 import NativeWorkoutDetailsPanel from "./features/connections/NativeWorkoutDetailsPanel";
 import {useNativeWorkoutDetailSync,stopNativeDetails} from "./features/connections/useNativeWorkoutDetailSync";
 import FitnessProgressPanel from "./features/insights/FitnessProgressPanel";
@@ -210,6 +214,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
     setError,
   );
   useNativeWorkoutDetailSync(real,setReal,!loaded||!persistenceReady||!!demo,today,dialog?.kind==="report"?dialog.workoutId:undefined,!!dialog&&dialog.kind!=="report");
+  useCloudWorkoutTracks(real,setReal,!loaded||!persistenceReady||!!demo,today,dialog?.kind==="report"?dialog.workoutId:undefined,!!dialog&&dialog.kind!=="report");
   const analysisState = useMemo(
     () => ({
       ...state,
@@ -1438,7 +1443,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                           className="button secondary full"
                           onClick={() =>
                             download(
-                              JSON.stringify(state, null, 2),
+                              JSON.stringify(compactCloudTracks(state), null, 2),
                               `trainkit-${demo ? "demo-" : ""}${today}.json`,
                             )
                           }
@@ -1467,7 +1472,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                           />
                         </label>
                         <p className="tiny muted">
-                          A backup contains your training and health records.
+                          A backup contains training summaries, unsynced original tracks and references to acknowledged cloud recordings. Cloud recordings remain in your account; this is not an independent archive of the full cloud history.
                           Store it somewhere private. Restoring replaces this
                           device’s personal records.
                         </p>
@@ -1580,7 +1585,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
       ) : null}
       {dialog?.kind==="report" ? (
         <Modal key={"report:"+dialog.workoutId} title="Workout report" subtitle="Recorded evidence, athlete feedback and current plan context." wide onClose={()=>setDialog(null)}>
-          {reportWorkout?<><NativeWorkoutDetailsPanel state={state} workout={reportWorkout} disabled={!!demo}/><WorkoutReportPanel state={state} schedule={schedule} workoutId={reportWorkout.id} onEdit={()=>setDialog({kind:"edit",workout:reportWorkout})}/></>:<p>This activity is no longer available. Close this report and select another activity.</p>}
+          {reportWorkout?<><WorkoutCloudPanel state={state} workout={reportWorkout} disabled={!!demo} onDeleteLocal={id=>update(st=>({...st,workouts:st.workouts.map(w=>w.id===id?{...w,cloudTrack:undefined,...(isCloudBacked(w)?{track:undefined,nativeDetailsDisabled:true}:{})}:w)}))}/><NativeWorkoutDetailsPanel state={state} workout={reportWorkout} disabled={!!demo}/><WorkoutReportPanel state={state} schedule={schedule} workoutId={reportWorkout.id} onEdit={()=>setDialog({kind:"edit",workout:reportWorkout})}/></>:<p>This activity is no longer available. Close this report and select another activity.</p>}
         </Modal>
       ):null}
       {dialog?.kind === "edit" ? (
@@ -1609,10 +1614,11 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
           {dialog.workout.track && <div className="info-strip">
             <p>{dialog.workout.track.points.length.toLocaleString()} raw samples are saved with this activity.</p>
             <button className="text-button danger" onClick={() => {
-              if (!window.confirm("Remove the raw recording from this activity? The workout summary and notes will be kept.")) return;
+              if (!window.confirm("Remove the local raw recording from this activity? The summary and notes remain. If it is cloud-synced, the cloud copy remains until you delete it in the report.")) return;
               const workoutId = dialog.workout.id;
               update(st => ({ ...st, workouts: st.workouts.map(w => w.id === workoutId ? { ...w, track: undefined, nativeDetailsDisabled: true } : w) }));
-              setDialog(null); setNotice("Raw workout track removed. Automatic detailed import is disabled for this activity.");
+              const id=healthTrackId(dialog.workout);if(id)void removeCloudCache(id).catch(()=>{});
+              refreshWorkoutCloud();setDialog(null); setNotice("Local raw track removed. Automatic detailed import is disabled for this activity.");
             }}>Remove raw track</button>
           </div>}
           <LogForm
@@ -1854,6 +1860,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                 if (!accountIsCurrent()) return;
                 stopNativeDetails();
                 await clearSnapshots();
+                  await removeCloudCache();
                 if (!accountIsCurrent()) return;
                 await clearSyncPairing();
                 if (!accountIsCurrent()) return;
@@ -2416,8 +2423,7 @@ function Progress({
       )}
       {workouts.length > 50 ? (
         <p className="muted tiny">
-          Showing the 50 most recent activities. Your JSON backup includes all
-          records.
+          Showing the 50 most recent activities. Your JSON backup includes all workout summaries and local unsynced recordings; acknowledged cloud details are referenced separately.
         </p>
       ) : null}
     </>

@@ -1,6 +1,6 @@
 import { validateWorkoutFeedback } from "../coaching/feedback";
 import { validateSegmentReview } from "../coaching/segmentation";
-import { validWorkoutTrack, checkTrackBudget } from "../coaching/tracks";
+import { validWorkoutTrack, checkTrackBudget, validCloudTrackPointer, compactCloudTracks } from "../coaching/tracks";
 import { validatePrescription } from "../coaching/prescriptions";
 import { validWorkoutMetrics } from "../../server/workout-metrics.js";
 import { get, set } from "idb-keyval";
@@ -85,6 +85,7 @@ const workout = (v: unknown): v is Workout =>
   optional(v.notes, (x) => str(x, 10000)) &&
   optional(v.benchmark, (x) => str(x, 300)) &&
   optional(v.track, validWorkoutTrack) &&
+  optional(v.cloudTrack, validCloudTrackPointer) &&
   optional(v.nativeDetailsDisabled, (x) => typeof x === "boolean") &&
   optional(v.segmentReview, validateSegmentReview) &&
   optional(v.feedback, validateWorkoutFeedback);
@@ -322,8 +323,9 @@ export async function saveState(state: AppState): Promise<void> {
 export function createStateSaver(): (state: AppState) => Promise<void> {
   const storageKey = accountStorageKey(KEY);
   return async (state) => {
-    if (!validate(state)) throw new Error("Cannot save invalid training data.");
-    await set(storageKey, state);
+    const compact=compactCloudTracks(state);
+    if (!validate(compact)) throw new Error("Cannot save invalid training data.");
+    await set(storageKey, compact);
   };
 }
 export function mergeWorkouts(
