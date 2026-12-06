@@ -105,6 +105,7 @@ function planSection(w:Workout,p:PlanContext,excluded:boolean,f:WorkoutFeedback|
     else if(p.differentSport||p.outcome==="substitution"){status="substitution";headline="A substitution was recorded; the original training stimulus is not established.";}
     else if(p.outcome==="partial"||f?.execution==="stopped-early"||f?.execution==="modified"){status="reported-partial";headline="A partial or modified session was reported.";}
     else if(f?.execution==="as-planned"&&p.outcome==="full"){status="reported-full";headline="You reported following the linked workout.";facts.push(fact("full-reported","athlete","Reported completion is not proof that the intended intensity or physiological stimulus was achieved.","positive"));}
+    else if(p.outcome==="full"&&p.session.progression!=="skills"){headline="Completed according to your accepted full-session link; intensity is unverified.";}
     if(!p.differentSport&&p.outcome!=="substitution"&&!p.stale&&p.session.progression!=="skills"){
       rows.push(compareVolume("Distance",w.distanceKm===undefined?undefined:w.distanceKm*1000,p.session.distanceKm===undefined?undefined:p.session.distanceKm*1000,P.distanceToleranceM,n=>distance(n,w.sport)));
       rows.push(compareVolume("Recorded duration",w.durationMin*60,p.session.durationMin===undefined?undefined:p.session.durationMin*60,P.durationToleranceSec,reportClock));

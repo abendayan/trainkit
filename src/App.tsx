@@ -1,3 +1,6 @@
+import TodayWorkouts from "./components/TodayWorkouts";
+import {completionIndex,displayCompletionSchedule,todayCompletionRows,completionLabels} from "./lib/sessionCompletion";
+import type {SessionCompletion} from "./lib/sessionCompletion";
 import WorkoutReportPanel from "./features/insights/WorkoutReportPanel";
 import WorkoutFeedbackPanel from "./features/insights/WorkoutFeedbackPanel";
 import {saveWorkoutFeedback} from "./coaching/feedback";
@@ -244,7 +247,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
               : 0;
       return rank(a) - rank(b);
     });
-  const schedule = useMemo(
+  const baseSchedule = useMemo(
     () =>
       applyAlternatives(
         buildSchedule(state.enrollments, state.overrides, state.personalPlans),
@@ -253,6 +256,11 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
       ),
     [state.enrollments, state.overrides, state.personalPlans, state.planning],
   );
+  const completion = useMemo(()=>completionIndex(state,baseSchedule,today),[state,baseSchedule,today]);
+  const schedule = useMemo(()=>displayCompletionSchedule(baseSchedule,completion),[baseSchedule,completion]);
+  const todayRows = useMemo(()=>todayCompletionRows(state,baseSchedule,completion,today),[state,baseSchedule,completion,today]);
+  const sessionCompletion = dialog?.kind==="session"?completion.get(dialog.session.id):undefined;
+  const editSession = dialog?.kind==="session"?(sessionCompletion?.session??dialog.session):undefined;
   const update = (fn: (s: AppState) => AppState) => {
     pageDraftDirty.current = false;
     if (demo) setDemo((s) => fn(s!));
@@ -591,7 +599,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                         })}
                       </p>
                       <h1>{state.profile.name ? `Hi, ${state.profile.name}` : "Today"}</h1>
-                      <p>{next ? "Your next session and the week ahead." : "Choose a plan to build your training week."}</p>
+                      <p>{todayRows.sessions.length||todayRows.unlinked.length ? "Today’s training, actual completion and the week ahead." : next ? "Your next session and the week ahead." : state.enrollments.length ? "Your recorded training and the week ahead." : "Choose a plan to build your training week."}</p>
                     </div>
                     <button
                       className="button secondary"
@@ -652,6 +660,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                     <button className="button primary" onClick={() => setDialog({ kind: "log" })}><Plus size={17} /> Log activity</button>
                     <button className="button secondary" onClick={() => { setToolkitSection("review"); setPlanWorkspace("athlete"); navigate("plan"); }}>Review week</button>
                   </div>
+                  <TodayWorkouts today={today} sessions={todayRows.sessions} unlinked={todayRows.unlinked} onSession={session=>setDialog({kind:"session",session})} onReport={workout=>setDialog({kind:"report",workoutId:workout.id})}/>
                   <div className="dashboard-columns">
                     <section className="week-section">
                       <SectionHeading
@@ -756,9 +765,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                         <div className="next-empty">
                           <Flag size={25} />
                           <h3>No upcoming sessions</h3>
-                          <p>
-                            Add a plan to schedule your next session.
-                          </p>
+                          <p>{state.enrollments.length?"No remaining planned sessions were found in your calendar.":"Add a plan to schedule your next session."}</p>
                           <button
                             className="text-button"
                             onClick={() => navigate("library")}
@@ -818,7 +825,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                       </button>
                     </section>
                   </div>
-                  {latestWorkout&&<section className="panel report-latest">
+                  {latestWorkout&&latestWorkout.date!==today&&<section className="panel report-latest">
                     <div><span className="eyebrow">POST-WORKOUT REVIEW</span><h3>{sportNames[latestWorkout.sport]} · {prettyDate(latestWorkout.date)}</h3>
                       <p>{minutes(latestWorkout.durationMin)}{latestWorkout.distanceKm===undefined?"":" · "+distanceLabel(latestWorkout.distanceKm,latestWorkout.sport)}. Review your latest dated activity.</p></div>
                     <button type="button" className="button primary" onClick={()=>setDialog({kind:"report",workoutId:latestWorkout.id})}>View workout report <ArrowRight size={16}/></button>
@@ -1712,14 +1719,16 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
           />
         </Modal>
       ) : null}
-      {dialog?.kind === "session" ? (
-        <Modal
-          title={dialog.session.title}
+      {dialog?.kind === "session" && editSession ? (
+        <Modal key={"session:"+editSession.id}
+          title={editSession.title}
           subtitle={`${sportNames[dialog.session.sport]} · ${prettyDate(dialog.session.date, { weekday: "long", month: "long", day: "numeric" })}`}
           onClose={() => setDialog(null)}
         >
           {guard => <SessionForm
-            session={dialog.session}
+            session={editSession}
+            completion={sessionCompletion}
+            onReport={sessionCompletion?.workout ? ()=>guard(()=>setDialog({kind:"report",workoutId:sessionCompletion.workout!.id})) : undefined}
             plan={allPlans.find((p) =>
               state.enrollments.some(
                 (e) =>
@@ -1727,11 +1736,11 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
               ),
             )}
             onSave={(value) => {
-              setOverride(dialog.session, value);
+              setOverride(editSession, value);
               setDialog(null);
               setNotice("Session updated.");
             }}
-            onLog={() => guard(() => setDialog({ kind: "log", sport: dialog.session.sport, session: dialog.session }))}
+            onLog={() => guard(() => setDialog({ kind: "log", sport: editSession.sport, session: editSession }))}
             onFuel={() => guard(() => {
               setToolkitSessionId(dialog.session.id); setToolkitSection("fuel"); setPlanWorkspace("athlete");
               setDialog(null); navigate("plan");
@@ -2838,6 +2847,8 @@ function SwimLessonContext() {
 function SessionForm({
   session: s,
   plan,
+  completion,
+  onReport,
   onSave,
   onLog,
   onFuel,
@@ -2845,6 +2856,8 @@ function SessionForm({
 }: {
   session: ScheduledSession;
   plan?: PlanDefinition;
+  completion?: SessionCompletion;
+  onReport?: ()=>void;
   onSave: (value: AppState["overrides"][string]) => void;
   onLog: () => void;
   onFuel: () => void;
@@ -2941,7 +2954,13 @@ function SessionForm({
           ) : null}
         </details>
       </div>
-      <button className="button primary" type="button" onClick={onLog}><Plus size={17} /> Record workout</button>
+      {completion?.match?<div className="info-strip">
+        <strong>{completionLabels[completion.kind]}</strong>
+        {completion.workout&&<p>{completion.workout.date} · {minutes(completion.workout.durationMin)}{completion.workout.distanceKm===undefined?"":" · "+distanceLabel(completion.workout.distanceKm,completion.workout.sport)}</p>}
+        {completion.detail&&<p className="tiny">{completion.detail}</p>}
+        {onReport&&<button className="button primary" type="button" onClick={onReport}>View analysis <ArrowRight size={16}/></button>}
+        <p className="tiny muted">To change the accepted recording or its outcome, unlink or review it in Progress → Workout details & plan matches. A full link is separate from your saved calendar status.</p>
+      </div>:<button className="button primary" type="button" onClick={onLog}><Plus size={17} /> Record workout</button>}
       <button className="text-button" type="button" onClick={onFuel}>Plan fueling for this session <ArrowRight size={16} /></button>
       <details className="advanced-section"><summary>Adjust date, time or calendar status</summary>
       <div className="form-grid">
@@ -2980,7 +2999,7 @@ function SessionForm({
           : "Changing the date or time block is your calendar adaptation. It does not change the publisher’s workout guidance. Moving runs can remove planned rest days."}
       </p>
       <fieldset>
-        <legend>{skills ? "Lesson progress" : "Calendar status"}</legend>
+        <legend>{skills ? "Lesson progress" : completion?.match ? "Saved calendar status" : "Calendar status"}</legend>
         <div className={`status-picker${skills ? " skill-status-picker" : ""}`}>
           {(["planned", "done", "skipped"] as const).map((st) => (
             <button

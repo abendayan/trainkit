@@ -157,8 +157,7 @@ export default function InsightsHub({
         <h3>Match a recorded activity</h3>
         <p>
           Suggestions use the same sport within two calendar days. Review every
-          choice. A match does not change a planned session’s status; skills
-          lessons still require their own completion check.
+          choice. An accepted full same-sport match is displayed as completed without overwriting the saved calendar status. Partial and substitution outcomes stay separate; skills lessons still require their own completion check.
         </p>
         <label>
           Recorded activity
@@ -326,7 +325,7 @@ export default function InsightsHub({
                                   (x) => x.sessionId !== m.sessionId,
                                 ),
                               },
-                              "Link removed. Your activity and planned session are kept.",
+                              "Link removed. Linked completion is removed; your activity and independently saved calendar status are kept.",
                             )
                           }
                         >
@@ -749,7 +748,7 @@ function MatchingEditor({
         try {
           onSave(
             matchWorkout(insights, candidate, workout, outcome),
-            "Match accepted. Planned session status is unchanged.",
+            outcome==="full" ? "Full match accepted. Eligible linked sessions appear completed; saved calendar status is preserved." : "Match accepted. Partial and replacement workouts remain distinct from full completion.",
           );
         } catch (error) {
           onError(

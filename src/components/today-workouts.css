@@ -1,0 +1,12 @@
+.today-workouts{margin:16px 0;display:grid;gap:12px;min-width:0}
+.today-workouts>header{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.today-workouts h2,.today-workouts h3{margin:4px 0;overflow-wrap:anywhere}
+.today-workout-row{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line,#deded8);padding:14px 0;flex-wrap:wrap}
+.today-workout-main{display:flex;gap:10px;align-items:flex-start;min-width:0;flex:1 1 230px}
+.today-workout-main>div{min-width:0}
+.today-workout-main p{margin:5px 0;overflow-wrap:anywhere}
+.today-workout-icon{display:flex;align-items:center;justify-content:center;width:42px;height:42px;flex:0 0 42px;border-radius:10px;background:var(--paper,#f3f4ef);border:1px solid var(--line,#deded8)}
+.today-workout-status{display:flex;align-items:center;gap:5px;font-size:.85rem;font-weight:650}
+.today-workout-status.is-completed{color:#27805b}
+.today-workout-actions{display:flex;flex-wrap:wrap;gap:8px}
+@media(max-width:480px){.today-workout-actions{width:100%}.today-workout-actions .button{flex:1;justify-content:center;min-width:0}.today-workout-row>.button{width:100%;justify-content:center}}
