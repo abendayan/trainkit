@@ -58,7 +58,7 @@ export function decodeTrack(payload:unknown,record:HealthRecord,includeGps:boole
      track.events?.some(e=>e.startMs<start-1500||e.endMs>end+2000))
     throw new HealthError(422,"The recording clock does not match the synced workout.");
   const coverage=trackCoverage(track);
-  if(!includeGps&&coverage.gps)throw new HealthError(403,"Precise route cloud sharing has not been enabled.");
+  if(!includeGps&&track.points.some(p=>p.latitude!==undefined||p.longitude!==undefined||p.altitudeM!==undefined||p.horizontalAccuracyM!==undefined||p.verticalAccuracyM!==undefined||p.gpsSpeedMps!==undefined))throw new HealthError(403,"Precise route and route-derived data sharing has not been enabled.");
   return {track,digest:createHash("sha256").update(plain).digest("hex"),bytes:bytes.length,plainBytes:plain.length,coverage};
 }
 function stable(v:unknown):string{

@@ -65,6 +65,7 @@ describe("private per-workout recording storage",()=>{
     const s=await f.configure();
     const gps:WorkoutTrack={...track,points:[...track.points,{timeMs:start+2000,segment:0,latitude:32,longitude:34}]};
     expect((await f.upload(s,gps)).status).toBe(403);
+    expect((await f.upload(s,{...track,points:[...track.points,{timeMs:start+2000,segment:0,altitudeM:20}]})).status).toBe(403);
     expect((await f.upload(s,{...track,startMs:start-60000})).status).toBe(422);
     const first=await f.upload(s);expect(first.status).toBe(200);
     const puts=f.store.put.mock.calls.length;
@@ -102,6 +103,22 @@ describe("private per-workout recording storage",()=>{
     expect((await f.request("DELETE",undefined,{health:true})).status).toBe(200);
     expect([...f.entries.keys()].filter(k=>k.includes("/tracks/"))).toHaveLength(0);
     expect((await f.request()).data.enabled).toBe(false);
+  });
+  it("keeps a committed recording when the catalog write acknowledgement is lost",async()=>{
+    const f=fixture();f.seed();const s=await f.configure();
+    const put=f.store.put.getMockImplementation()!;
+    let lost=false;
+    f.store.put.mockImplementation(async(path,text,options)=>{
+      const result=await put(path,text,options);
+      if(!lost&&path.endsWith("/state-v1.json")&&JSON.parse(text).trackCatalog?.entries?.[id(1)]){
+        lost=true;throw new Error("network acknowledgement lost");
+      }
+      return result;
+    });
+    const first=await f.upload(s);expect(first.status).toBe(200);expect(lost).toBe(true);
+    expect((await f.request("GET",undefined,{query:"?id="+id(1)})).data.payload).toBe(encode(track).payload);
+    expect([...f.entries.keys()].filter(k=>k.includes("/tracks/"))).toHaveLength(1);
+    expect((await f.upload(s)).data.entry).toEqual(first.data.entry);
   });
   it("rejects malformed compressed data and changes to original measurements",()=>{
     expect(()=>decodeTrack("abcd",record(),true)).toThrow();

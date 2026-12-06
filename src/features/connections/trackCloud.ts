@@ -119,7 +119,8 @@ export async function decodeCloudTrack(payload:unknown,ref:CloudTrackPointer,w:W
 export async function uploadCloudTrack(w:Workout,status:TrackStatus,entry:TrackEntry|undefined,session:Session){
   const id=healthTrackId(w);if(!id||!w.track||!status.enabled)throw new Error("No eligible recording to upload.");
   const original=w.track;
-  const selected=!status.includeGps&&trackCoverage(original).gps>0?withoutRoute(original):original;
+  const hasRoute=original.points.some(p=>p.latitude!==undefined||p.longitude!==undefined||p.altitudeM!==undefined||p.horizontalAccuracyM!==undefined||p.verticalAccuracyM!==undefined||p.gpsSpeedMps!==undefined);
+  const selected=!status.includeGps&&hasRoute?withoutRoute(original):original;
   if(!selected)throw new Error("This recording requires route sharing or a separate non-route recording.");
   const encoded=await encodeCloudTrack(selected);
   session.assertCurrent();

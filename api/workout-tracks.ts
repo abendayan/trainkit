@@ -144,7 +144,18 @@ export function createWorkoutTrackHandler(store:Store,authenticate=verifyAppSess
         c.entries[id]=entry;c.revision=randomUUID();state.trackCatalog=c;
         if(prior)queueTrackCleanup(state,[state.generation+"/"+c.epoch+"/"+id+"/"+prior.version+".gz.b64"]);
         try{await save(statePath,state,loaded.etag);committed=true;}
-        catch(e){await remove([staged]);staged=undefined;if(conflict(e))continue;throw e;}
+        catch(e){
+          if(conflict(e)){await remove([staged]);staged=undefined;continue;}
+          // A network error may mean the CAS was committed but the response
+          // was lost. Never delete an object that the catalog might reference.
+          committed=true;
+          try{
+            const verified=(await load(statePath)).state,vc=catalogFor(verified);
+            if(verified.generation===state.generation&&vc?.epoch===c.epoch&&vc.entries[id]?.version===entry.version)
+              return json(200,{...descriptor(verified,vc),entry});
+          }catch{/* An exact retry will verify the committed digest. */}
+          throw e;
+        }
         if(prior)await drainTrackCleanup(store,scope,state);
         return json(200,{...descriptor(state,c),entry});
       }
