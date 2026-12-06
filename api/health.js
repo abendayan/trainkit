@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { put, get, BlobPreconditionFailedError } from '@vercel/blob';
+import { put, get, list, del, BlobPreconditionFailedError } from '@vercel/blob';
+import { queueTrackCleanup, drainTrackCleanup, trackCleanupPending } from '../server/track-cleanup.js';
 import { AppAuthError, permittedOrigin, verifyAppSession } from './auth-session.js';
 import { HEALTH_LIMITS, MAX_STATE_BYTES, HealthError, object, uuid, healthScope, newHealthState, healthStatus, validateHealthMutation, applyHealthMutation } from '../server/health-state.js';
 
@@ -35,7 +36,7 @@ async function readBody(req) {
 }
 /** Atomic private snapshots: every mutation, including revocation/deletion, compares the
  * ETag from an uncached origin read. A losing writer reloads consent before retrying.
- * @param {{put:typeof put,get:typeof get}} store
+ * @param {{put:typeof put,get:typeof get,list?:typeof list,del?:typeof del}} store
  * @param {typeof verifyAppSession} authenticate
  */
 export function createHealthHandler(store, authenticate = verifyAppSession) {
@@ -110,16 +111,32 @@ export function createHealthHandler(store, authenticate = verifyAppSession) {
           return json(200,{ generation: state.generation, revision: state.revision, records, recordCount: ids.length, lastSyncedAt: state.lastSyncedAt, nextCursor });
         }
         let response;
+        if(trackCleanupPending(state))await drainTrackCleanup(store,scope,state);
         if (req.method === 'DELETE') {
+          const previous = state;
           state = newHealthState(); // Keep an empty revocation checkpoint; never delete it.
+          if(previous.trackCatalog||previous.trackCleanup?.length){
+            state.trackCleanup=previous.trackCleanup;
+            queueTrackCleanup(state,[previous.generation+"/"]);
+          }
           response = { deleted: true, generation: state.generation };
         } else {
           const result = applyHealthMutation(state,/** @type {Record<string,any>} */ (body));
           if (!result.changed) return json(200,result.response);
+          if(body?.action==="sync"&&state.trackCatalog){
+            const removed=[];
+            for(const id of body.deletedIds){
+              if(state.trackCatalog.entries[id]){
+                removed.push(state.generation+"/"+state.trackCatalog.epoch+"/"+id+"/");
+                delete state.trackCatalog.entries[id];
+              }
+            }
+            if(removed.length){state.trackCatalog.revision=randomUUID();queueTrackCleanup(state,removed);}
+          }
           if (result.snapshotChanged) state.revision = randomUUID();
           response = result.response;
         }
-        try { await save(path,state,loaded.etag); return json(200,response); }
+        try { await save(path,state,loaded.etag); if(trackCleanupPending(state))await drainTrackCleanup(store,scope,state); return json(200,response); }
         catch (error) {
           if (conflict(error)) {
             console.warn('health_storage_conflict', { attempt: attempt + 1, etagKind: loaded.etag ? loaded.etag.startsWith('W/') ? 'weak' : 'strong' : 'absent' });
@@ -142,4 +159,4 @@ export function createHealthHandler(store, authenticate = verifyAppSession) {
     }
   };
 }
-export default createHealthHandler({ put, get });
+export default createHealthHandler({ put, get, list, del });
