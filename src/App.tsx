@@ -1,3 +1,4 @@
+import FitnessProgressPanel from "./features/insights/FitnessProgressPanel";
 import TodayWorkouts from "./components/TodayWorkouts";
 import {completionIndex,displayCompletionSchedule,todayCompletionRows,completionLabels} from "./lib/sessionCompletion";
 import type {SessionCompletion} from "./lib/sessionCompletion";
@@ -181,6 +182,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [sportFilter, setSportFilter] = useState<Sport | "all">("all");
+  const [progressWorkspace,setProgressWorkspace]=useState<"overview"|"fitness">("overview");
   const [librarySport, setLibrarySport] = useState<Sport | "all">("all");
   const [libraryMulti, setLibraryMulti] = useState(false);
   const [planSearch, setPlanSearch] = useState("");
@@ -1220,6 +1222,11 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                     </div>
 
                   </div>
+                  <div className="workspace-tabs" role="group" aria-label="Progress workspace">
+                    <button type="button" className={`button ${progressWorkspace==="overview"?"primary":"secondary"}`} aria-pressed={progressWorkspace==="overview"} onClick={()=>{if(confirmLeavePage())setProgressWorkspace("overview");}}>Overview</button>
+                    <button type="button" className={`button ${progressWorkspace==="fitness"?"primary":"secondary"}`} aria-pressed={progressWorkspace==="fitness"} onClick={()=>{if(confirmLeavePage())setProgressWorkspace("fitness");}}>Fitness</button>
+                  </div>
+                  {progressWorkspace==="fitness"?<FitnessProgressPanel state={state} schedule={schedule} today={today} onReport={workoutId=>setDialog({kind:"report",workoutId})}/>:<>
                   <SportFilters value={sportFilter} onChange={setSportFilter} />
                   <Progress
                     activityTools={<>
@@ -1252,7 +1259,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                         setNotice("Activity deleted.");
                       }
                     }}
-                  />
+                  /></>}
 
                 </>
               ) : null}
