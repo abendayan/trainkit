@@ -60,3 +60,6 @@ Custom strength routines, actual set measurements, perceived reserve, progressio
 Concurrent-training analysis is computed locally from current training state. Optional strength body focus and whole-session RPE are saved with routine snapshots or actual logs in local state and backups. These are not part of HealthKit uploads.
 
 Structured fueling plans, food/drink serving amounts, timing, actual coverage confirmations and tolerance ratings are local training state and backups. Calendar export includes only planned preparation, not actual fueling or feedback. No nutrition database, medical calculation or remote coaching service receives these records.
+
+### Automatic local coaching briefing
+The Today briefing and bounded recent-workout summaries are computed locally from the currently loaded account data. A local worker processes recordings; no additional network upload, background server job or notification service is enabled. Explicitly saved briefing snapshots are included in the existing account-local journal and backup/transfer. No plan or calendar change is authorized by a briefing.

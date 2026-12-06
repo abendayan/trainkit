@@ -77,6 +77,12 @@ function summarize(state:AppState,workouts:Workout[],start:string,end:string):Lo
     hardDays:new Set(selected.filter(w=>w.intent==="hard").map(w=>w.date)).size,sports:(["run","bike","swim"] as const).map(s=>summarizeSport(selected,s)),
     duplicatePairs:duplicates.count,duplicateReview:duplicates.count>0||duplicates.limited};
 }
+/** Bounded recorded-only civil-date summary for calendar-week coaching. */
+export function buildRecordedLoadWindow(state:AppState,start:string,end:string):LoadWindow{
+  const first=civilDay(start),last=civilDay(end);
+  if(first===null||last===null||last<first||last-first>6*DAY)throw new Error("Choose a valid recorded window of at most seven days.");
+  return summarize(state,selectWorkouts(state,start,end,"all").workouts,start,end);
+}
 /** Previous seven complete calendar days, disjoint prior seven, and four
  * baseline weeks before the recent period. Today is displayed separately.
  * No planned minutes, imputed effort, ACWR, or estimated injury probability. */

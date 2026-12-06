@@ -1,10 +1,12 @@
 import {strengthBookingTitle,strengthBookingStatus} from "./coaching/strengthTraining";
 import {decideAdaptiveOption} from "./features/planning/adaptivePlanning";
 import type {AdaptiveIntent} from "./features/planning/adaptivePlanning";
-import {evaluateCoachingRules,decideCoachingRule,pendingCoachingRules} from "./coaching/rules";
+import {evaluateCoachingRules,decideCoachingRule} from "./coaching/rules";
+import CoachingBriefingPanel from "./components/CoachingBriefingPanel";
+import {briefingEvidence} from "./coaching/briefing";
 import type {CoachingRecommendation} from "./coaching/rules";
 import CoachingJournalPanel from "./features/planning/CoachingJournalPanel";
-import {dueJournalReviews,recordWorkoutObservation,recordRecoveryObservation,appendReviewedRule} from "./coaching/journal";
+import {recordWorkoutObservation,recordRecoveryObservation,appendReviewedRule,recordBriefingObservation} from "./coaching/journal";
 import WorkoutCloudPanel from "./features/connections/WorkoutCloudPanel";
 import {useCloudWorkoutTracks,refreshWorkoutCloud} from "./features/connections/useCloudWorkoutTracks";
 import {removeCloudCache,healthTrackId} from "./features/connections/trackCloud";
@@ -208,8 +210,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
   const scopeEpoch = useRef(getAccountScopeEpoch());
   const accountIsCurrent = () => mounted.current && scopeEpoch.current === getAccountScopeEpoch();
   const state = demo ?? real;
-  const dueCoaching = useMemo(()=>dueJournalReviews(state,today),[state.coaching,state.planning,today]);
-  const weekStartsOn = state.profile.weekStartsOn ?? 1;
+   const weekStartsOn = state.profile.weekStartsOn ?? 1;
   const previousWeek = useRef({ today, weekStartsOn });
   useEffect(() => {
     const previous = previousWeek.current;
@@ -280,8 +281,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
   const schedule = useMemo(()=>displayCompletionSchedule(baseSchedule,completion),[baseSchedule,completion]);
   const todayRows = useMemo(()=>todayCompletionRows(state,baseSchedule,completion,today),[state,baseSchedule,completion,today]);
   const coachingRecommendations=useMemo(()=>page==="today"||page==="plan"&&planWorkspace==="journal"?evaluateCoachingRules(state,baseSchedule,today):[],[state,baseSchedule,today,page,planWorkspace]);
-  const pendingRecommendations=pendingCoachingRules(coachingRecommendations);
-  const sessionCompletion = dialog?.kind==="session"?completion.get(dialog.session.id):undefined;
+   const sessionCompletion = dialog?.kind==="session"?completion.get(dialog.session.id):undefined;
   const editSession = dialog?.kind==="session"?(sessionCompletion?.session??dialog.session):undefined;
   const update = (fn: (s: AppState) => AppState) => {
     pageDraftDirty.current = false;
@@ -686,8 +686,26 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                   {(state.athlete?.strength??[]).some(b=>b.date===today)&&<section className="panel"><p className="eyebrow">STRENGTH TODAY</p><h3>Strength sessions</h3>
                     {(state.athlete?.strength??[]).filter(b=>b.date===today).map(b=><div key={b.id} className="strength-booking-row"><div><strong>{strengthBookingTitle(b)}</strong><p>{b.durationMin} min booked · {strengthBookingStatus(b)}{b.log?.durationMin===undefined?"":" · "+b.log.durationMin+" min actual"}</p></div><button type="button" className="button secondary" onClick={()=>{if(confirmLeavePage()){setToolkitSection("strength");setToolkitSessionId(b.id);setPlanWorkspace("athlete");navigate("plan");}}}>{b.log?"View strength log":b.routine&&b.status!=="skipped"?"View / log sets":"View strength"}</button></div>)}
                   </section>}
-                  {(pendingRecommendations.length>0||coachingRecommendations.some(r=>r.ruleId==="symptoms"))&&<section className="panel"><p className="eyebrow">COACHING REVIEW</p><h3>{pendingRecommendations.length?pendingRecommendations.length+" "+(pendingRecommendations.length===1?"recommendation":"recommendations")+" to review":"Current symptom report"}</h3><p>{(coachingRecommendations.find(r=>r.ruleId==="symptoms")??pendingRecommendations[0])?.title}. Review the recorded evidence before making changes.</p><button type="button" className="button secondary" onClick={()=>{setPlanWorkspace("journal");navigate("plan");}}>Review coaching recommendations</button></section>}
-                  {dueCoaching.length>0&&<section className="panel"><h3>Coaching follow-up</h3><p>{dueCoaching.length} training {dueCoaching.length===1?"decision is":"decisions are"} due for review.</p><button type="button" className="button secondary" onClick={()=>{setPlanWorkspace("journal");navigate("plan");}}>Review decisions</button></section>}
+                  <CoachingBriefingPanel state={state} schedule={baseSchedule} today={today} recommendations={coachingRecommendations}
+                    actions={{
+                      onSession:id=>{const session=baseSchedule.find(s=>s.id===id);if(session)setDialog({kind:"session",session});},
+                      onReport:id=>setDialog({kind:"report",workoutId:id}),
+                      onStrength:id=>{setToolkitSection("strength");setToolkitSessionId(id);setPlanWorkspace("athlete");navigate("plan");},
+                      onFuel:id=>{setToolkitSection("fuel");setToolkitSessionId(id);setPlanWorkspace("athlete");navigate("plan");},
+                    }}
+                    onJournal={()=>{setPlanWorkspace("journal");navigate("plan");}}
+                    onCheckin={()=>setDialog({kind:"checkin",date:today})}
+                    onRecovery={()=>navigate("recovery")}
+                    onCalendar={()=>{setPlanWorkspace("calendar");setWeek(getWeekStart(today,weekStartsOn));navigate("plan");}}
+                    onSave={(briefing,kind)=>{
+                      try{
+                        const input={date:briefing.date,kind,periodEnd:kind==="daily"?briefing.date:briefing.friday.end,evidence:briefingEvidence(briefing,kind)};
+                        const next=recordBriefingObservation(state,input);
+                        if(next===state){setNotice("This exact briefing is already saved.");return;}
+                        update(current=>current===state?next:recordBriefingObservation(current,input));
+                        setNotice("Coaching briefing saved to the journal. No plan changes made.");
+                      }catch(e){setError(e instanceof Error?e.message:"Could not save the coaching briefing.");}
+                    }}/>
                   <div className="dashboard-columns">
                     <section className="week-section">
                       <SectionHeading

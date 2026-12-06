@@ -15,7 +15,7 @@ export interface EvidenceReference {kind:typeof evidenceKinds[number];id:string;
 export interface JournalEvidence {source:JournalSource;label:string;text:string;ref?:EvidenceReference;methodVersion?:number}
 export interface CoachingObservation {
   id:string;date:string;createdAt:string;topic:JournalTopic;title:string;note:string;
-  origin:"athlete"|"workout-report"|"recovery-context";sourceKey?:string;
+  origin:"athlete"|"workout-report"|"recovery-context"|"coaching-briefing";sourceKey?:string;
   evidence:JournalEvidence[];archivedAt?:string;
 }
 export interface DecisionReview {
@@ -55,7 +55,7 @@ function validEvidence(v:unknown):v is JournalEvidence{
 function validObservation(v:unknown):v is CoachingObservation{
   return obj(v)&&keys(v,["id","date","createdAt","topic","title","note","origin","sourceKey","evidence","archivedAt"])&&
     str(v.id,500,1)&&day(v.date)&&iso(v.createdAt)&&topic(v.topic)&&str(v.title,200,1)&&str(v.note,4000)&&
-    one(v.origin,["athlete","workout-report","recovery-context"])&&optional(v.sourceKey,x=>str(x,500,1))&&list(v.evidence,60,validEvidence)&&optional(v.archivedAt,iso);
+    one(v.origin,["athlete","workout-report","recovery-context","coaching-briefing"])&&optional(v.sourceKey,x=>str(x,500,1))&&list(v.evidence,60,validEvidence)&&optional(v.archivedAt,iso);
 }
 function validReview(v:unknown):v is DecisionReview{
   return obj(v)&&keys(v,["id","date","createdAt","outcome","note","evidence"])&&str(v.id,500,1)&&day(v.date)&&iso(v.createdAt)&&
@@ -123,6 +123,13 @@ export function recordRecoveryObservation(state:AppState,context:RecoveryContext
     values.push(evidence("derived",x.key+" · "+x.source,"Recent median "+x.recentMedian+" ("+x.recentDays+" days); prior median "+x.baselineMedian+" ("+x.baselineDays+" days). "+x.reason,ref,context.version));
   }
   return appendObservation(state,{date:context.asOf,topic:"recovery",title:"Recovery and training context",note:"Saved descriptive context, not a readiness or training-adjustment decision.",origin:"recovery-context",sourceKey:"recovery:"+context.asOf+":"+context.load.source,evidence:values},now);
+}
+/** Save the exact shown evidence only on explicit athlete request. */
+export function recordBriefingObservation(state:AppState,input:{date:string;kind:"daily"|"weekly";periodEnd:string;evidence:JournalEvidence[]},now=new Date()){
+  if(input.date!==localDay(now)||!day(input.periodEnd)||input.periodEnd>input.date)throw new Error("The coaching day changed. Reopen the briefing before saving.");
+  const title=input.kind==="daily"?"Daily coaching briefing":"Friday weekly coaching review";
+  return appendObservation(state,{date:input.date,topic:"training",title,note:"Saved coaching snapshot, not approval of a workout or schedule change.",origin:"coaching-briefing",
+    sourceKey:"briefing:"+input.kind+":"+input.periodEnd,evidence:input.evidence},now);
 }
 export function archiveObservation(state:AppState,id:string,now=new Date()){
   const j=journalFor(state);if(!j.observations.some(o=>o.id===id&&!o.archivedAt))return state;
