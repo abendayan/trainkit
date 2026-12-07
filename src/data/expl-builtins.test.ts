@@ -26,8 +26,17 @@ describe("bundled EXPL schedules", () => {
         const offset = (session.week - 1) * 7 + session.dayOffset!;
         const original = source.workouts[offset];
         expect(original).toBeDefined();
-        if (original.totalDistance > 0)
-          expect(session.distanceKm).toBeCloseTo(original.totalDistance * 1.609344, 8);
+        if(source.file==="marathon_pfitz_12_55.json"&&offset===60){
+          expect(session.distanceKm).toBeUndefined();
+          expect(session.title).toContain("distance needs review");
+        }else if(original.totalDistance>0)
+          expect(session.distanceKm).toBeCloseTo(original.totalDistance*1.609344,8);
+        const pair=/^Long run (\d+(?:\.\d+)?) mi \((\d+(?:\.\d+)?) km\)$/.exec(original.description);
+        if(pair&&Number(pair[1])===original.totalDistance){
+          expect(session.title).toBe("Long run "+Number((Number(pair[1])*1.609344).toFixed(2))+" km");
+          expect(session.detail).not.toContain(original.description);
+          expect(session.prescription?.blocks[0].distanceM).toBeCloseTo(original.totalDistance*1609.344,6);
+        }
       }
     }
     expect(days).toBe(3675);

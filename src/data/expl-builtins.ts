@@ -17,7 +17,6 @@ export const explBuiltInPlans = snapshot.plans.map(({ name, file, workouts }) =>
     sessions: plan.sessions.map(session => {
       const paceTypo = /(?:0\s+(?:5K|SK)|@\s+SK) race pace/.test(session.detail);
       let detail = session.detail
-        .replace("Long run 18 mi (34 km)", "Long run 18 mi (28.97 km; the source incorrectly states 34 km)")
         .replace(/(?:0\s+(?:5K|SK)|@\s+SK) race pace/g, "@ 5K race pace");
       if (paceTypo) detail += "\n\nSource transcription correction: the source’s ‘0’ / ‘SK’ notation is read as ‘at 5K race pace’, consistent with its other 800 m repetitions.";
       const missingLongRunDistance = file === "half_hansons_beginner.json" && session.distanceKm === undefined && detail === "16.1 km Long Run";

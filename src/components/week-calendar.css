@@ -1,0 +1,37 @@
+/* A single seven-day view; no day is gated behind a selector. Container width,
+   rather than viewport width, determines the grid inside Today and Plan. */
+.week-overview{border:1px solid var(--line,#e1e7de);border-radius:14px;background:#fff;min-width:0;container-type:inline-size;overflow:hidden}
+.week-overview-header{display:grid;gap:.8rem;padding:.9rem}
+.week-overview-title{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
+.week-overview-title h3{font-size:1.1rem;line-height:1.2;margin:.15rem 0}
+.week-overview-title .eyebrow{margin:0}
+.week-nav{display:flex;align-items:center;gap:.3rem}.week-nav .icon-button,.week-nav .button{min-height:42px;min-width:42px;padding:.45rem .6rem;font-size:.8rem}
+.week-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:.4rem}
+.week-summary-item,.week-progress{display:flex;flex-direction:column;justify-content:center;gap:.2rem;min-width:0;padding:.55rem .65rem;border:1px solid var(--line,#e1e7de);border-radius:10px;background:#f7f8f4}
+.week-summary-item>span{display:flex;align-items:center;gap:.35rem;font-size:.75rem;color:#43564e}
+.week-summary strong{font-size:1.02rem;line-height:1.25;overflow-wrap:anywhere}
+.week-summary small{font-size:.72rem;line-height:1.3;color:#5c6b62}
+.week-progress{background:#edf3e5}.week-progress strong{font-size:1.35rem;color:#245b43}
+.week-start-control{display:flex;gap:.5rem;align-items:center;font-size:.78rem;color:#526357}.week-start-control select{width:auto;min-height:36px;padding:.25rem .5rem}
+.week-all-days{display:grid;grid-template-columns:minmax(0,1fr)}
+.week-day{display:grid;grid-template-columns:52px minmax(0,1fr);align-items:start;gap:.55rem;min-width:0;padding:.6rem .65rem;border-top:1px solid var(--line,#e1e7de)}
+.week-day.today{background:#f2f6ee}.week-day.moved{box-shadow:inset 3px 0 #27805b}
+.week-date{display:flex;flex-direction:column;align-items:center;padding:.35rem .1rem;gap:.12rem;color:#526357;font-size:.8rem;text-align:center}.week-date strong{font-size:1.24rem;color:#203a2c;line-height:1}.week-date small{font-size:.65rem;font-weight:600;color:#27805b}
+.week-day.today .week-date strong{background:#153d37;color:#fff;border-radius:9px;padding:.3rem .38rem}
+.week-day-rows{display:grid;gap:.38rem;min-width:0}
+.week-open-day{color:#6e7c72;font-size:.82rem;padding:.45rem .5rem;align-self:center}
+.week-entry{min-width:0;border:1px solid #e0e7d6;border-radius:9px;background:#f1f5ea;overflow:hidden}
+.week-entry.bike{background:#eef4f9;border-color:#dce5ee}.week-entry.swim{background:#eef7f5;border-color:#d5e9e4}.week-entry.strength{background:#f5f0fa;border-color:#e6deef}.week-entry.event{background:#fff4e1;border-color:#f0dcae}.week-entry.actual{background:#f6f8f7;border-style:dashed}.week-entry.skipped{opacity:.68}.week-entry.complete{box-shadow:inset 3px 0 #27805b}
+.week-entry-main{display:flex;align-items:center;gap:.5rem;text-align:left;padding:.45rem .55rem;width:100%;min-width:0;min-height:49px;color:inherit;background:transparent;border:0;cursor:pointer}
+button.week-entry.week-entry-main{border:1px solid #e0e7d6}.week-entry-main:disabled{cursor:default;opacity:1}
+.week-entry-icon{flex:0 0 21px;display:flex;align-items:center;justify-content:center;color:#405d3b}.bike .week-entry-icon{color:#436b8a}.swim .week-entry-icon{color:#39766f}.strength .week-entry-icon{color:#80599b}.event .week-entry-icon{color:#8f5a19}
+.week-entry-text{flex:1;min-width:0;display:grid;gap:.12rem;overflow-wrap:anywhere}
+.week-entry-text strong{font-size:.9rem;line-height:1.3;color:#253a2c}
+.week-entry-text small{font-size:.75rem;line-height:1.35;color:#53665b}
+.week-entry-status{display:flex;align-items:center;gap:.18rem}.week-entry-status.completed{color:#216d4b;font-weight:600}
+.week-entry-arrow{flex-shrink:0;color:#6d7e72}.week-actual{font-size:.72rem!important}
+.week-entry-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.15rem .5rem;border-top:1px solid rgba(64,87,66,.12);padding:.05rem .4rem .05rem 1.9rem}
+.week-entry-actions button{display:flex;align-items:center;gap:.2rem;min-height:34px;padding:.25rem .3rem;font-size:.72rem;font-weight:600;color:#285f48;background:transparent;border:0;cursor:pointer}
+.week-overview-footer{padding:.65rem .85rem;font-size:.72rem;line-height:1.4;color:#64756a;border-top:1px solid var(--line,#e1e7de)}
+@container(min-width:920px){.week-all-days{grid-template-columns:repeat(7,minmax(0,1fr))}.week-day{display:flex;flex-direction:column;padding:.45rem .35rem;border-right:1px solid var(--line,#e1e7de);gap:.5rem}.week-day:last-child{border-right:0}.week-date{flex-direction:row;justify-content:center;flex-wrap:wrap;gap:.35rem;width:100%}.week-day-rows{width:100%}.week-entry-main{align-items:flex-start;padding:.45rem .35rem;gap:.3rem}.week-entry-arrow{display:none}.week-entry-actions{padding:.2rem .25rem;gap:.2rem}.week-entry-text strong{font-size:.8rem}.week-entry-text small{font-size:.72rem}.week-entry-icon{flex-basis:16px}.week-open-day{padding:.6rem .25rem}}
+@media(max-width:420px){.week-overview-header{padding:.65rem}.week-day{grid-template-columns:43px minmax(0,1fr);gap:.4rem;padding:.5rem .4rem}.week-entry-actions button{min-height:40px}.week-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}

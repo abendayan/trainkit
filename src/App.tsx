@@ -1,3 +1,6 @@
+import WeekCalendar from "./components/WeekCalendar";
+import {normalizeExplPlanDistances} from "./lib/explDistance";
+import {metricKm} from "./lib/distanceUnits";
 import {strengthBookingTitle,strengthBookingStatus} from "./coaching/strengthTraining";
 import {decideAdaptiveOption} from "./features/planning/adaptivePlanning";
 import type {AdaptiveIntent} from "./features/planning/adaptivePlanning";
@@ -162,7 +165,7 @@ const minutes = (n: number) =>
 function distanceLabel(distance: number, sport: Sport, compact = false) {
   if (sport === "swim" || distance < 1)
     return `${Math.round(distance * 1000)}${compact ? "m" : " m"}`;
-  return `${Number(distance.toFixed(1))}${compact ? "k" : " km"}`;
+  return compact?`${Number(distance.toFixed(1))}k`:metricKm(distance);
 }
 function download(text: string, name: string, type = "application/json") {
   const url = URL.createObjectURL(new Blob([text], { type }));
@@ -269,7 +272,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
   const latestWorkout = useMemo(()=>[...analysisState.workouts].filter(w=>w.date<=today).sort((a,b)=>b.date.localeCompare(a.date)||(b.startDate??"").localeCompare(a.startDate??"")||a.id.localeCompare(b.id))[0],[analysisState.workouts,today]);
   const reportWorkout = dialog?.kind==="report" ? state.workouts.find(w=>w.id===dialog.workoutId) : undefined;
   const allPlans = useMemo(
-    () => [...plans, ...(state.personalPlans ?? [])],
+    () => [...plans, ...(state.personalPlans ?? []).map(normalizeExplPlanDistances)],
     [state.personalPlans],
   );
   const libraryPlans = plans
@@ -750,27 +753,6 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                   {(state.athlete?.strength??[]).some(b=>b.date===today)&&<section className="panel"><p className="eyebrow">STRENGTH TODAY</p><h3>Strength sessions</h3>
                     {(state.athlete?.strength??[]).filter(b=>b.date===today).map(b=><div key={b.id} className="strength-booking-row"><div><strong>{strengthBookingTitle(b)}</strong><p>{b.durationMin} min booked · {strengthBookingStatus(b)}{b.log?.durationMin===undefined?"":" · "+b.log.durationMin+" min actual"}</p></div><button type="button" className="button secondary" onClick={()=>{if(confirmLeavePage()){setToolkitSection("strength");setToolkitSessionId(b.id);setPlanWorkspace("athlete");navigate("plan");}}}>{b.log?"View strength log":b.routine&&b.status!=="skipped"?"View / log sets":"View strength"}</button></div>)}
                   </section>}
-                  <CoachingInbox controller={coachingDelivery} onSettings={()=>{setConnectionSection("delivery");navigate("data");}} onReport={id=>setDialog({kind:"report",workoutId:id})} hasWorkout={id=>state.workouts.some(w=>w.id===id)}/>
-                  <CoachingBriefingPanel state={state} schedule={baseSchedule} today={today} recommendations={coachingRecommendations}
-                    actions={{
-                      onSession:id=>{const session=baseSchedule.find(s=>s.id===id);if(session)setDialog({kind:"session",session});},
-                      onReport:id=>setDialog({kind:"report",workoutId:id}),
-                      onStrength:id=>{setToolkitSection("strength");setToolkitSessionId(id);setPlanWorkspace("athlete");navigate("plan");},
-                      onFuel:id=>{setToolkitSection("fuel");setToolkitSessionId(id);setPlanWorkspace("athlete");navigate("plan");},
-                    }}
-                    onJournal={()=>{setPlanWorkspace("journal");navigate("plan");}}
-                    onCheckin={()=>setDialog({kind:"checkin",date:today})}
-                    onRecovery={()=>navigate("recovery")}
-                    onCalendar={()=>{setPlanWorkspace("calendar");setWeek(getWeekStart(today,weekStartsOn));navigate("plan");}}
-                    onSave={(briefing,kind)=>{
-                      try{
-                        const input={date:briefing.date,kind,periodEnd:kind==="daily"?briefing.date:briefing.friday.end,evidence:briefingEvidence(briefing,kind)};
-                        const next=recordBriefingObservation(state,input);
-                        if(next===state){setNotice("This exact briefing is already saved.");return;}
-                        update(current=>current===state?next:recordBriefingObservation(current,input));
-                        setNotice("Coaching briefing saved to the journal. No plan changes made.");
-                      }catch(e){setError(e instanceof Error?e.message:"Could not save the coaching briefing.");}
-                    }}/>
                   <div className="dashboard-columns">
                     <section className="week-section">
                       <SectionHeading
@@ -778,7 +760,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                         action={
                           <button
                             className="text-button"
-                            onClick={() => navigate("plan")}
+                            onClick={() => {setPlanWorkspace("calendar");navigate("plan");}}
                           >
                             View calendar <ArrowRight size={15} />
                           </button>
@@ -788,8 +770,11 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                         week={week}
                         weekStartsOn={weekStartsOn}
                         onWeekStartChange={value => update(current => ({ ...current, profile: { ...current.profile, weekStartsOn: value } }))}
-                        focusDate={calendarFocus} linkedSessionIds={linkedSessionIds} onLink={openSessionLink} onMove={openQuickMove}
-                        sessions={weekSessions}
+                        focusDate={calendarFocus} onLink={openSessionLink} onMove={openQuickMove}
+                        state={state} schedule={baseSchedule} today={today}
+                        onReport={w=>setDialog({kind:"report",workoutId:w.id})} onLinkWorkout={openWorkoutLink}
+                        onStrength={id=>{if(confirmLeavePage()){setToolkitSection("strength");setToolkitSessionId(id);setPlanWorkspace("athlete");navigate("plan");}}}
+                        onEvent={()=>{if(confirmLeavePage()){setToolkitSection("events");setToolkitSessionId(undefined);setPlanWorkspace("athlete");navigate("plan");}}}
                         onChange={setWeek}
                         onSession={(s) =>
                           setDialog({ kind: "session", session: s })
@@ -887,6 +872,27 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                       )}
                     </section>
                   </div>
+                  <CoachingInbox controller={coachingDelivery} onSettings={()=>{setConnectionSection("delivery");navigate("data");}} onReport={id=>setDialog({kind:"report",workoutId:id})} hasWorkout={id=>state.workouts.some(w=>w.id===id)}/>
+                  <CoachingBriefingPanel state={state} schedule={baseSchedule} today={today} recommendations={coachingRecommendations}
+                    actions={{
+                      onSession:id=>{const session=baseSchedule.find(s=>s.id===id);if(session)setDialog({kind:"session",session});},
+                      onReport:id=>setDialog({kind:"report",workoutId:id}),
+                      onStrength:id=>{setToolkitSection("strength");setToolkitSessionId(id);setPlanWorkspace("athlete");navigate("plan");},
+                      onFuel:id=>{setToolkitSection("fuel");setToolkitSessionId(id);setPlanWorkspace("athlete");navigate("plan");},
+                    }}
+                    onJournal={()=>{setPlanWorkspace("journal");navigate("plan");}}
+                    onCheckin={()=>setDialog({kind:"checkin",date:today})}
+                    onRecovery={()=>navigate("recovery")}
+                    onCalendar={()=>{setPlanWorkspace("calendar");setWeek(getWeekStart(today,weekStartsOn));navigate("plan");}}
+                    onSave={(briefing,kind)=>{
+                      try{
+                        const input={date:briefing.date,kind,periodEnd:kind==="daily"?briefing.date:briefing.friday.end,evidence:briefingEvidence(briefing,kind)};
+                        const next=recordBriefingObservation(state,input);
+                        if(next===state){setNotice("This exact briefing is already saved.");return;}
+                        update(current=>current===state?next:recordBriefingObservation(current,input));
+                        setNotice("Coaching briefing saved to the journal. No plan changes made.");
+                      }catch(e){setError(e instanceof Error?e.message:"Could not save the coaching briefing.");}
+                    }}/>
                   <div className="dashboard-bottom">
                     <section className="checkin-card">
                       <div className="round-icon">
@@ -1046,8 +1052,11 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                           week={week}
                           weekStartsOn={weekStartsOn}
                           onWeekStartChange={value => update(current => ({ ...current, profile: { ...current.profile, weekStartsOn: value } }))}
-                          focusDate={calendarFocus} linkedSessionIds={linkedSessionIds} onLink={openSessionLink} onMove={openQuickMove}
-                          sessions={weekSessions}
+                          focusDate={calendarFocus} onLink={openSessionLink} onMove={openQuickMove}
+                          state={state} schedule={baseSchedule} today={today}
+                          onReport={w=>setDialog({kind:"report",workoutId:w.id})} onLinkWorkout={openWorkoutLink}
+                          onStrength={id=>{if(confirmLeavePage()){setToolkitSection("strength");setToolkitSessionId(id);setPlanWorkspace("athlete");navigate("plan");}}}
+                          onEvent={()=>{if(confirmLeavePage()){setToolkitSection("events");setToolkitSessionId(undefined);setPlanWorkspace("athlete");navigate("plan");}}}
                           onChange={setWeek}
                           onSession={(s) =>
                             setDialog({ kind: "session", session: s })
@@ -1072,34 +1081,6 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                           </p>
                         ) : null}
                       </section>
-                      {(state.athlete?.strength ?? []).some(
-                        (s) => s.date >= week && s.date <= addDays(week, 6),
-                      ) ? (
-                        <section className="panel athlete-hub">
-                          <h2>Strength this week</h2>
-                          {(state.athlete?.strength ?? [])
-                            .filter(
-                              (s) =>
-                                s.date >= week && s.date <= addDays(week, 6),
-                            )
-                            .map((s) => (
-                              <p key={s.id}>
-                                {prettyDate(s.date)} · {strengthBookingTitle(s)}
-                                · {s.durationMin} min booked · {strengthBookingStatus(s)}
-                              </p>
-                            ))}
-                          <button
-                            className="button secondary"
-                            onClick={() => {
-                              setToolkitSection("strength");
-                              setToolkitSessionId(undefined);
-                              setPlanWorkspace("athlete");
-                            }}
-                          >
-                            View strength sessions
-                          </button>
-                        </section>
-                      ) : null}
                       <SectionHeading
                         title="Your plans"
                         subtitle="Manage the plans in your calendar."
@@ -2062,153 +2043,6 @@ function SectionHeading({
         {subtitle ? <p>{subtitle}</p> : null}
       </div>
       {action}
-    </div>
-  );
-}
-function WeekCalendar({
-  week,
-  sessions,
-  onChange,
-  onSession,
-  onLink,onMove,linkedSessionIds,focusDate,
-  expanded = false,
-  weekStartsOn = 1,
-  onWeekStartChange,
-}: {
-  week: string;
-  weekStartsOn?: 0 | 1;
-  onWeekStartChange?: (value: 0 | 1) => void;
-  sessions: ScheduledSession[];
-  onChange: (d: string) => void;
-  onSession: (s: ScheduledSession) => void;
-  onLink?: (s:ScheduledSession)=>void;
-  onMove?: (s:ScheduledSession)=>void;
-  linkedSessionIds?:Set<string>;
-  focusDate?:{date:string;nonce:number};
-  expanded?: boolean;
-}) {
-  const today = dateKey(new Date());
-  const [selectedDate, setSelectedDate] = useState(focusDate?.date??today);
-  useEffect(()=>{if(focusDate)setSelectedDate(focusDate.date);},[focusDate]);
-  const activeDate = selectedDate >= week && selectedDate <= addDays(week, 6) ? selectedDate : week;
-  const daySessions = sessions.filter(session => session.date === activeDate);
-  return (
-    <div className={`week-calendar ${expanded ? "expanded" : ""}`}>
-      <div className="calendar-toolbar">
-        <strong>
-          {prettyDate(week)} — {prettyDate(addDays(week, 6))}
-        </strong>
-        {onWeekStartChange ? <label className="calendar-week-start">Week starts
-          <select aria-label="Week starts" value={weekStartsOn} onChange={event => onWeekStartChange(Number(event.target.value) === 0 ? 0 : 1)}>
-            <option value={0}>Sunday</option><option value={1}>Monday</option>
-          </select>
-        </label> : null}
-        <div>
-          <button
-            className="text-button"
-            onClick={() => onChange(getWeekStart(today, weekStartsOn))}
-          >
-            This week
-          </button>
-          <button
-            className="icon-button"
-            aria-label="Previous week"
-            onClick={() => onChange(addDays(week, -7))}
-          >
-            <ChevronLeft size={17} />
-          </button>
-          <button
-            className="icon-button"
-            aria-label="Next week"
-            onClick={() => onChange(addDays(week, 7))}
-          >
-            <ChevronRight size={17} />
-          </button>
-        </div>
-      </div>
-      <div className="mobile-week">
-        <div className="week-day-selector" role="group" aria-label="Choose a day">
-          {Array.from({ length: 7 }, (_, i) => {
-            const date = addDays(week, i);
-            const count = sessions.filter(session => session.date === date).length;
-            return <button key={date} aria-pressed={activeDate === date} aria-label={`${prettyDate(date, { weekday: "long", month: "short", day: "numeric" })}, ${count} ${count === 1 ? "session" : "sessions"}`} onClick={() => setSelectedDate(date)}>
-              <span>{dayNames[new Date(`${date}T12:00:00`).getDay()]}</span><strong>{Number(date.slice(-2))}</strong><span aria-hidden="true">{count ? "•" : "·"}</span>
-            </button>;
-          })}
-        </div>
-        <div className="day-agenda">
-          <h3>{prettyDate(activeDate, { weekday: "long", month: "short", day: "numeric" })}</h3>
-          {daySessions.length ? daySessions.map(session => <div className="agenda-session-wrap" key={session.id}><button className={`agenda-session ${session.sport}`} onClick={() => onSession(session)}>
-            <SportIcon sport={session.sport} /><span><strong>{session.title}</strong><small>{session.durationMin !== undefined ? minutes(session.durationMin) : "Duration not specified"} · {session.beforeContinuation && session.status === "planned" ? "Unconfirmed history" : session.status === "done" ? "Completed" : session.status === "skipped" ? "Skipped" : "Planned"}</small></span><ChevronRight size={18} />
-          </button>{(onLink||onMove)&&<div className="agenda-quick-actions">{onLink&&(session.status!=="skipped"||linkedSessionIds?.has(session.id))&&<button type="button" className="text-button" onClick={()=>onLink(session)}>{linkedSessionIds?.has(session.id)?"Manage link":"Link workout"}</button>}{onMove&&session.status==="planned"&&!session.beforeContinuation&&!linkedSessionIds?.has(session.id)&&<button type="button" className="text-button" onClick={()=>onMove(session)}>Reschedule</button>}</div>}</div>) : <p className="muted">No sessions scheduled for this day.</p>}
-        </div>
-      </div>
-      <div className="calendar-grid">
-        {Array.from({ length: 7 }, (_, i) => {
-          const date = addDays(week, i);
-          const ss = sessions.filter((s) => s.date === date);
-          return (
-            <div
-              className={`calendar-day ${date === today ? "is-today" : ""}`}
-              key={date}
-            >
-              <div className="day-title">
-                <span>{dayNames[new Date(`${date}T12:00:00`).getDay()]}</span>
-                <strong>{Number(date.slice(-2))}</strong>
-              </div>
-              <div className="day-sessions">
-                {ss.length ? (
-                  ss.map((s) => (
-                    <button
-                      key={s.id}
-                      className={`calendar-session ${s.sport} ${s.status}${s.beforeContinuation && s.status === "planned" ? " unconfirmed-history" : ""}`}
-                      onClick={() => onSession(s)}
-                      aria-label={`${s.title}, ${prettyDate(date)}, ${s.beforeContinuation && s.status === "planned" ? "unconfirmed history" : s.status}`}
-                    >
-                      <SportIcon sport={s.sport} size={17} />
-                      <span>
-                        {expanded
-                          ? s.title
-                          : sportNames[s.sport]
-                              .replace("ning", "")
-                              .replace("Cycling", "Ride")
-                              .replace("Swimming", "Swim")}
-                      </span>
-                      <small>
-                        {s.status === "done"
-                          ? "Done"
-                          : s.beforeContinuation && s.status === "planned"
-                            ? "Unconfirmed history"
-                          : s.status === "skipped"
-                            ? s.progression === "skills"
-                              ? "Paused"
-                              : "Skipped"
-                            : s.durationMin !== undefined
-                              ? `${Math.round(s.durationMin)}m`
-                              : s.distanceKm !== undefined
-                                ? distanceLabel(s.distanceKm, s.sport, true)
-                                : s.progression === "skills"
-                                  ? "Lesson"
-                                  : "View"}
-                      </small>
-                      {s.modified ? (
-                        <span
-                          className="modified-dot"
-                          title="Adjusted by you"
-                        />
-                      ) : null}
-                    </button>
-                  ))
-                ) : (
-                  <span className="rest-day">
-                    {expanded ? "Open day" : "—"}
-                  </span>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
     </div>
   );
 }

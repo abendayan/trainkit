@@ -1,3 +1,4 @@
+import {normalizeExplPlanDistances} from "../../lib/explDistance";
 import { recordPlanDecision, recordPlanUndo } from "../../coaching/journal";
 import type {
   AppState,
@@ -706,7 +707,7 @@ function sourceAlternative(
     plan.multiSport
   )
     return;
-  const template = plan.sessions.find((t) => t.id === reference.templateId);
+  const template = normalizeExplPlanDistances(plan).sessions.find((t) => t.id === reference.templateId);
   if (
     !template ||
     (template.sport ?? plan.sport) !== sport ||
@@ -747,7 +748,7 @@ export function alternativeOptions(
     return [];
   const overhead =
     p.overhead[session.sport].setup + p.overhead[session.sport].travel;
-  return [...plans, ...customPlans]
+  return [...plans, ...customPlans].map(normalizeExplPlanDistances)
     .flatMap((plan) =>
       plan.sessions.map((template) => ({
         plan,

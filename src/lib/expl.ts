@@ -1,8 +1,9 @@
 import type { Enrollment, PlanDefinition, PlanTemplate } from "../types";
 import { explPrescription } from "../coaching/prescriptions";
+import {milesToKm} from "./distanceUnits";
+import {normalizeExplPlanDistances} from "./explDistance";
 
 const SOURCE = "https://www.expl.space/plan";
-const MILES_TO_KM = 1.609344;
 const filename = (value: unknown): value is string =>
   typeof value === "string" && /^[a-zA-Z0-9_-]{1,150}\.json$/.test(value);
 const object = (v: unknown): v is Record<string, unknown> =>
@@ -71,7 +72,7 @@ function renderDescription(description: string): {
           inner,
         );
       if (match)
-        return (Number(match[1]) * MILES_TO_KM).toFixed(Math.max(1, Number(match[2])));
+        return milesToKm(Number(match[1])).toFixed(Math.max(1, Number(match[2])));
       unknown = true;
       return full;
     },
@@ -150,7 +151,7 @@ export function buildExplPlan(
       sourceUrl: SOURCE,
       ...(prescription ? { prescription } : {}),
       ...(item.totalDistance > 0
-        ? { distanceKm: item.totalDistance * MILES_TO_KM }
+        ? { distanceKm: milesToKm(item.totalDistance) }
         : {}),
     });
   });
@@ -177,7 +178,7 @@ export function buildExplPlan(
     ...(goalIndex >= 0 ? { goalDayOffset: goalIndex } : {}),
     sessions,
   };
-  return plan;
+  return normalizeExplPlanDistances(plan);
 }
 
 /** Build a personal fixed schedule and anchor its date. */

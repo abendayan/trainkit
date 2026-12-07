@@ -1,3 +1,5 @@
+import {METRES_PER_MILE,milesToKm} from "../lib/distanceUnits";
+
 /** Source-preserving, versioned workout prescriptions. No target is inferred
  * from an athlete's observed pace or an unspecified publisher instruction. */
 export const purposes = ["recovery", "easy", "aerobic", "medium-long", "long", "threshold", "marathon-pace", "vo2max", "strides", "run-walk", "intervals", "race", "technique", "other"] as const;
@@ -79,7 +81,7 @@ export function validatePrescription(v: unknown, expected?: { distanceKm?: numbe
 // exact source expressions before display rounding, never arbitrary expressions.
 const miles = String.raw`\[\[\s*(\d+(?:\.\d+)?)\s*\*\s*multiplier\s*\|\s*number\s*:\s*[0-3]\s*\]\]\s*\[\[\s*units\s*\]\]`;
 const exact = (pattern: string) => new RegExp("^" + pattern + "$", "i");
-const metres = (n: string) => Number(n) * 1609.344;
+const metres = (n: string) => Number(n) * METRES_PER_MILE;
 const effort = (value: "recovery" | "easy" | "aerobic" | "strides"): WorkoutTarget => ({ kind: "effort", effort: value });
 export function explPrescription(description: string, totalMiles: number): WorkoutPrescription | undefined {
   if (!bounded(totalMiles, 0.001, 1000) || description.length > 9000) return;
@@ -99,7 +101,7 @@ export function explPrescription(description: string, totalMiles: number): Worko
   } else if ((m = exact(String.raw`(Recovery|General aerobic|Easy|Medium-long run|Long run)(?:\s+${miles})?`).exec(text)) && (!m[2] || totalMatches(m[2]))) {
     const name = m[1].toLowerCase();
     const purpose = name === "recovery" ? "recovery" : name === "easy" ? "easy" : name === "medium-long run" ? "medium-long" : name === "long run" ? "long" : "aerobic";
-    result = make(purpose, [{ role: "main", movement: "run", distanceM: totalMiles * 1609.344, ...(purpose === "recovery" || purpose === "easy" || purpose === "aerobic" ? { target: effort(purpose) } : {}) }], "complete");
+    result = make(purpose, [{ role: "main", movement: "run", distanceM: totalMiles * METRES_PER_MILE, ...(purpose === "recovery" || purpose === "easy" || purpose === "aerobic" ? { target: effort(purpose) } : {}) }], "complete");
   }
-  return result && validatePrescription(result, { distanceKm: totalMiles * 1.609344 }) ? result : undefined;
+  return result && validatePrescription(result, { distanceKm: milesToKm(totalMiles) }) ? result : undefined;
 }

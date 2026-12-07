@@ -1,3 +1,4 @@
+import {normalizeExplPlanDistances} from "./explDistance";
 import { plans } from "../data/plans";
 import type {
   Enrollment,
@@ -49,7 +50,8 @@ function planFor(
   id: string,
   customPlans: PlanDefinition[] = [],
 ): PlanDefinition | undefined {
-  return [...plans, ...customPlans].find((plan) => plan.id === id);
+  const plan=[...plans,...customPlans].find(p=>p.id===id);
+  return plan?normalizeExplPlanDistances(plan):undefined;
 }
 
 export function validateEnrollment(

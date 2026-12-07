@@ -1,3 +1,4 @@
+import {distanceNeedsReview} from "./explDistance";
 import type {AppState,ScheduledSession,Workout} from "../types";
 import {civilDay} from "./planner";
 import {emptyInsights,duplicateCandidates,matchWorkout,unlinkWorkout} from "../features/insights/model";
@@ -11,6 +12,7 @@ const daySport=(date:string,sport:Workout["sport"])=>date+":"+sport;
 const positive=(n:unknown):n is number=>typeof n==="number"&&Number.isFinite(n)&&n>0;
 const feedback=(w:Workout)=>validateWorkoutFeedback(w.feedback)?w.feedback:undefined;
 export function compatibleVolume(s:ScheduledSession,w:Workout):boolean{
+  if(distanceNeedsReview(s))return false;
   // A distance-based prescription takes precedence over an estimated calendar booking.
   if(positive(s.distanceKm))return positive(w.distanceKm)&&Math.abs(w.distanceKm-s.distanceKm)<=Math.max(s.sport==="swim"?.025:.1,s.distanceKm*AUTO_MATCH_POLICY.distanceFraction)+1e-9;
   return positive(s.durationMin)&&positive(w.durationMin)&&Math.abs(w.durationMin-s.durationMin)<=Math.max(2,s.durationMin*AUTO_MATCH_POLICY.durationFraction)+1e-9;

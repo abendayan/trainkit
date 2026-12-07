@@ -1,3 +1,4 @@
+import {normalizeExplPlanDistances} from "../../lib/explDistance";
 import type { AppState, ScheduledSession, Workout } from "../../types";
 import { civilDay } from "../../lib/planner";
 import { plans } from "../../data/plans";
@@ -53,9 +54,8 @@ export function sourcePrescription(state: AppState, session: ScheduledSession) {
   const enrollment = state.enrollments.find(
     (e) => e.id === session.enrollmentId,
   );
-  return [...plans, ...(state.personalPlans ?? [])]
-    .find((p) => p.id === enrollment?.planId)
-    ?.sessions.find((t) => t.id === session.templateId);
+  const plan=[...plans,...(state.personalPlans??[])].find(p=>p.id===enrollment?.planId);
+  return plan?normalizeExplPlanDistances(plan).sessions.find(t=>t.id===session.templateId):undefined;
 }
 /** Scheduled substitution provenance is supplied only when planning applies a reviewed source alternative. */
 export function effectivePrescription(
@@ -74,7 +74,7 @@ export function effectivePrescription(
     plan.multiSport
   )
     return undefined;
-  return plan.sessions.find(
+  return normalizeExplPlanDistances(plan).sessions.find(
     (t) => t.id === ref.templateId && (t.sport ?? plan.sport) === session.sport,
   );
 }
