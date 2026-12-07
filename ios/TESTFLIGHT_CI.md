@@ -2,7 +2,15 @@
 
 The [Publish to TestFlight workflow](../.github/workflows/testflight.yml) runs when app source, assets, dependencies, native code, build scripts or the workflow change on `main` or `master`. The repository currently uses `main`. Documentation-only changes outside these paths do not publish a build. You can also run it manually from GitHub Actions on either release branch.
 
-The workflow runs the JavaScript tests and four native service checks, typechecks and bundles the web interface with the native app's existing public Clerk key, regenerates the Xcode project, then signs and exports a Release archive with Xcode 26.3. Fastlane (included in GitHub's macOS 26 runner) uploads the IPA, waits up to 40 minutes for Apple processing, and adds the build to the existing **Trainkit Internal** group. This also works with the group's current manual distribution setting. It does not invite testers or submit an external beta review or public App Store release.
+The workflow runs the JavaScript tests and four native service checks, typechecks and bundles the web interface with the native app's existing public Clerk key, regenerates the Xcode project, then signs and exports a Release archive with stable Xcode 27.2 on GitHub's `xcode-27` Apple Silicon runner. Fastlane uploads the IPA, waits up to 40 minutes for Apple processing, and adds the build to the existing **Trainkit Internal** group. This also works with the group's current manual distribution setting. It does not invite testers or submit an external beta review or public App Store release.
+
+## SDK requirement and release guard
+
+Apple requires the iOS/iPadOS 27 SDK or newer for App Store Connect uploads starting April 2027. The previous Xcode 26.3 toolchain reported the iOS 26.2 SDK in the archive, producing ITMS-90725. CI now explicitly selects Xcode 27.2 (iOS 27.2 SDK), rather than relying on the runner default. See [Apple submission requirements](https://developer.apple.com/app-store/submitting/) and [GitHub's Xcode 27 image](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md).
+
+The workflow checks the actual `xcodebuild -version` and `xcrun --sdk iphoneos --show-sdk-version` before tests or signing. After export and before upload, `ios/check_release_sdk.py` checks the IPA's main application Info.plist and the executable's Mach-O build-version load commands using `vtool`. An old/missing SDK, simulator platform, unexpected deployment target, or missing launch-screen declaration fails the build before submission. The verified versions are written to the GitHub Actions summary. There is deliberately no fallback to Xcode 26. If the pinned path is removed by GitHub, update it to a supported stable Xcode 27-or-newer installation, keeping the SDK guard. Unit tests cover valid and stale release metadata and executable records.
+
+The minimum deployment target remains iOS 17.0; SDK and deployment target are separate. Bundle ID, signing, entitlements, build numbering, and internal TestFlight group remain unchanged. No certificate/profile rotation is required solely for this SDK update. Install the new build on a physical device to verify behavior under the new SDK.
 
 ## One-time repository setup
 

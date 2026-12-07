@@ -1,0 +1,62 @@
+"""SDK-gate regressions; synthetic metadata only, no signing assets."""
+import pathlib
+import sys
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+from check_release_sdk import check_toolchain, check_plist, check_executable
+
+
+def info(**changes):
+    return {
+        "CFBundleIdentifier": "app.trainkit.companion",
+        "DTPlatformName": "iphoneos",
+        "DTSDKName": "iphoneos27.2",
+        "MinimumOSVersion": "17.0",
+        "UILaunchScreen": {},
+        "CFBundleExecutable": "Trainkit",
+        **changes,
+    }
+
+
+def macho(platform="IOS", sdk="27.2", minos="17.0"):
+    return (
+        "Load command 9\n      cmd LC_BUILD_VERSION\n  cmdsize 32\n"
+        f" platform {platform}\n    minos {minos}\n      sdk {sdk}\n"
+        "   ntools 1\n     tool LD\n  version 1234.5\n"
+    )
+
+
+class ReleaseSDKTests(unittest.TestCase):
+    def test_toolchain(self):
+        self.assertEqual(check_toolchain("Xcode 27.2\nBuild version 27B52\n", "27.2\n"), ("27.2", "27.2"))
+        self.assertEqual(check_toolchain("Xcode 28\n", "28.0"), ("28", "28.0"))
+        for xcode, sdk in (("Xcode 26.3", "26.2"), ("Xcode 27.2", "26.2"), ("unknown", "27.2"), ("Xcode 27.2", "")):
+            with self.subTest(xcode=xcode, sdk=sdk), self.assertRaises(ValueError):
+                check_toolchain(xcode, sdk)
+
+    def test_export_metadata(self):
+        self.assertEqual(check_plist(info()), ("27.2", "Trainkit"))
+        for changes in (
+            {"DTSDKName": "iphoneos26.2"}, {"DTSDKName": None},
+            {"DTSDKName": "iphonesimulator27.2"}, {"DTPlatformName": "iphonesimulator"},
+            {"MinimumOSVersion": "27.0"}, {"CFBundleIdentifier": "other"},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                check_plist(info(**changes))
+        missing_launch = info()
+        del missing_launch["UILaunchScreen"]
+        with self.assertRaises(ValueError):
+            check_plist(missing_launch)
+
+    def test_executable_sdk(self):
+        self.assertEqual(check_executable(macho()), ["27.2"])
+        self.assertEqual(check_executable(macho(platform="2", sdk="28.0")), ["28.0"])
+        for output in ("", macho(sdk="26.2"), macho(platform="IOSSIMULATOR"), macho(minos="27.0"),
+                       macho() + macho(sdk="26.2"), macho() + "cmd LC_VERSION_MIN_IPHONEOS\n"):
+            with self.subTest(output=output), self.assertRaises(ValueError):
+                check_executable(output)
+
+
+if __name__ == "__main__":
+    unittest.main()

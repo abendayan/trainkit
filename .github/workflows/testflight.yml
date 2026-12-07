@@ -32,13 +32,14 @@ concurrency:
 jobs:
   publish:
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
-    runs-on: macos-26
+    # Apple requires the iOS 27 SDK for uploads starting April 2027.
+    runs-on: xcode-27
     timeout-minutes: 90
     defaults:
       run:
         shell: bash
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       IOS_TEAM_ID: B39Q295P7G
       IOS_BUNDLE_ID: app.trainkit.companion
       FASTLANE_SKIP_UPDATE_CHECK: 'true'
@@ -49,6 +50,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Verify release toolchain
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s ios/Tests -p test_release_sdk.py
+          python3 -B ios/check_release_sdk.py toolchain | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Check release credentials
         env:
@@ -231,6 +238,12 @@ jobs:
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Trainkit.xcarchive" \
             -exportPath "$RUNNER_TEMP/trainkit-export" \
             -exportOptionsPlist "$RUNNER_TEMP/trainkit-signing/ExportOptions.plist"
+
+      - name: Verify exported iOS SDK
+        run: |
+          set -euo pipefail
+          # Verify the exported artifact, not just the selected Xcode path.
+          python3 -B ios/check_release_sdk.py ipa "$RUNNER_TEMP/trainkit-export/Trainkit.ipa" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Upload and distribute to Trainkit Internal
         run: |
