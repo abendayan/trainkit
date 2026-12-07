@@ -324,7 +324,6 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
     return()=>window.clearTimeout(timer);
   },[loaded,persistenceReady,demo,dialog,today,page,real.workouts,real.insights,real.enrollments,real.overrides,real.personalPlans,real.planning]);
   const completion = useMemo(()=>completionIndex(state,baseSchedule,today),[state,baseSchedule,today]);
-  const linkedSessionIds=useMemo(()=>new Set((state.insights?.matches??[]).map(m=>m.sessionId)),[state.insights?.matches]);
   const actionSession=dialog?.kind==="link-session"||dialog?.kind==="move-session"?baseSchedule.find(s=>s.id===dialog.sessionId):undefined;
   const linkWorkout=dialog?.kind==="link-workout"?state.workouts.find(w=>w.id===dialog.workoutId):undefined;
   const schedule = useMemo(()=>displayCompletionSchedule(baseSchedule,completion),[baseSchedule,completion]);
@@ -774,7 +773,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                         state={state} schedule={baseSchedule} today={today}
                         onReport={w=>setDialog({kind:"report",workoutId:w.id})} onLinkWorkout={openWorkoutLink}
                         onStrength={id=>{if(confirmLeavePage()){setToolkitSection("strength");setToolkitSessionId(id);setPlanWorkspace("athlete");navigate("plan");}}}
-                        onEvent={()=>{if(confirmLeavePage()){setToolkitSection("events");setToolkitSessionId(undefined);setPlanWorkspace("athlete");navigate("plan");}}}
+                        onEvent={()=>{if(confirmLeavePage()){setToolkitSection("races");setToolkitSessionId(undefined);setPlanWorkspace("athlete");navigate("plan");}}}
                         onChange={setWeek}
                         onSession={(s) =>
                           setDialog({ kind: "session", session: s })
@@ -1056,7 +1055,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                           state={state} schedule={baseSchedule} today={today}
                           onReport={w=>setDialog({kind:"report",workoutId:w.id})} onLinkWorkout={openWorkoutLink}
                           onStrength={id=>{if(confirmLeavePage()){setToolkitSection("strength");setToolkitSessionId(id);setPlanWorkspace("athlete");navigate("plan");}}}
-                          onEvent={()=>{if(confirmLeavePage()){setToolkitSection("events");setToolkitSessionId(undefined);setPlanWorkspace("athlete");navigate("plan");}}}
+                          onEvent={()=>{if(confirmLeavePage()){setToolkitSection("races");setToolkitSessionId(undefined);setPlanWorkspace("athlete");navigate("plan");}}}
                           onChange={setWeek}
                           onSession={(s) =>
                             setDialog({ kind: "session", session: s })

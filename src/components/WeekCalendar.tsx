@@ -1,5 +1,5 @@
 import {useMemo} from "react";
-import {Check,ChevronLeft,ChevronRight,Dumbbell,Flag,Link2,CalendarClock,ArrowRight} from "lucide-react";
+import {Check,ChevronLeft,ChevronRight,Dumbbell,Flag,Link2,CalendarClock} from "lucide-react";
 import type {AppState,ScheduledSession,Workout,Sport} from "../types";
 import {SportIcon,sportNames} from "./Primitives";
 import {buildWeekOverview} from "../lib/weekOverview";
