@@ -42,7 +42,11 @@ export function nativeCall<T>(
     | "disableHealthSync"
     | "syncHealthNow"
     | "updateHealthWorkoutAccess"
-    | "deleteCloudHealth",
+    | "deleteCloudHealth"
+    | "coachingPushStatus"
+    | "coachingPushToken"
+    | "confirmCoachingPush"
+    | "disableCoachingPush",
   payload?: unknown,
 ): Promise<T> {
   if (!nativeHealthAvailable())

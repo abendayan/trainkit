@@ -224,6 +224,16 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
   }, [weekStartsOn, today]);
   const coachingSync=useCoachingSync(real,setReal,!loaded||!persistenceReady||!!demo,!!dialog||pageDraftDirty.current);
   const coachingDelivery=useCoachingDelivery(!loaded||!persistenceReady||!!demo,real.coachingSync?.generation);
+  useEffect(()=>{
+    const opened=()=>{
+      if(demo||!loaded||!persistenceReady)return;
+      if(pageDraftDirty.current||dialog){setNotice("A coaching review is available on Today. Finish your current entry before opening it.");return;}
+      setPage("today");
+      window.scrollTo({top:0,behavior:"instant"});
+    };
+    window.addEventListener("trainkit-coaching-push",opened);
+    return()=>window.removeEventListener("trainkit-coaching-push",opened);
+  },[demo,loaded,persistenceReady,dialog]);
   useConnections(
     real,
     setReal,

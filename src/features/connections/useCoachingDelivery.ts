@@ -2,6 +2,7 @@ import {useCallback,useEffect,useRef,useState} from "react";
 import {getAccountScopeEpoch} from "../../lib/accountScope";
 import {deliveryRequest} from "./coachingDelivery";
 import type {DeliveryView,DeliverySettings} from "./coachingDelivery";
+import {useCoachingPush} from "./useCoachingPush";
 export function useCoachingDelivery(disabled:boolean,generation:string|undefined){
   const [view,setView]=useState<DeliveryView>(),[busy,setBusy]=useState(false),[error,setError]=useState("");
   const current=useRef({disabled,generation,view});current.current={disabled,generation,view};
@@ -29,6 +30,7 @@ export function useCoachingDelivery(disabled:boolean,generation:string|undefined
     document.addEventListener("visibilitychange",refresh);window.addEventListener("trainkit-foreground",refresh);window.addEventListener("online",refresh);
     return()=>{running.current?.abort();running.current=null;window.clearInterval(timer);document.removeEventListener("visibilitychange",refresh);window.removeEventListener("trainkit-foreground",refresh);window.removeEventListener("online",refresh);};
   },[disabled,generation,run]);
-  return {view:disabled?undefined:view,busy,error,refresh:()=>void run("GET"),save:(settings:DeliverySettings)=>void run("PUT",settings),remove:()=>void run("DELETE")};
+  const push=useCoachingPush(disabled,view?.generation??undefined,view?.revision??undefined,!!view?.settings);
+  return {view:disabled?undefined:view,busy,error,push,refresh:()=>void run("GET"),save:(settings:DeliverySettings)=>void run("PUT",settings),remove:()=>void run("DELETE")};
 }
 export type DeliveryController=ReturnType<typeof useCoachingDelivery>;

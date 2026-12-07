@@ -53,7 +53,7 @@ export function createDeliveryHandler(store,authenticate=verifyAppSession){
       const preserve=!deleting&&delivery?.settings&&delivery.settings.includeHealth===body.settings.includeHealth;
       /** @type {import("../server/coaching-delivery.js").DeliveryState} */
       const next={version:1,revision:randomUUID(),settings:deleting?null:body.settings,enabledAt:deleting?null:preserve?delivery?.enabledAt??new Date().toISOString():new Date().toISOString(),
-        lastSlots:preserve?delivery.lastSlots:{},seenWorkouts:preserve?delivery.seenWorkouts:[],entries:preserve?delivery.entries:[]};
+        lastSlots:preserve?delivery.lastSlots:{},seenWorkouts:preserve?delivery.seenWorkouts:[],entries:preserve?delivery.entries:[],...(preserve&&delivery.push?{push:delivery.push}:{})};
       try{await saveCoaching(store,path,state,loaded.etag,next);}catch(e){if(coachingConflict(e))throw new DeliveryError(409,"Coaching changed while saving settings. Refresh first.");throw e;}
       return json(200,view(state,next));
     }catch(e){

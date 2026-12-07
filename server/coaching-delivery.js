@@ -1,4 +1,5 @@
 import {coachingExact,coachingDate,coachingId,coachingToken} from "./coaching-state.js";
+import {validPushState} from "./coaching-push-state.js";
 
 export const DELIVERY_POLICY=Object.freeze({version:1,maxBytes:256*1024,maxEntries:30,maxLines:16,maxSeen:1000,workoutDays:3,maxWorkoutsPerRun:3});
 export const SLOT_KINDS=["morning","evening","weekly"];
@@ -14,7 +15,7 @@ const clock=value=>value===null||typeof value==="string"&&/^(?:[01]\d|2[0-3]):[0
 const iso=value=>typeof value==="string"&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value;
 /** @typedef {{timezone:string,morning:string|null,evening:string|null,weekly:string|null,postWorkout:boolean,includeHealth:boolean}} DeliverySettings */
 /** @typedef {{id:string,kind:"morning"|"evening"|"weekly"|"workout",date:string,createdAt:string,sourceRevision:string,sourceUpdatedAt:string,healthRevision?:string,healthUpdatedAt?:string,title:string,lines:string[],workoutId?:string}} ReviewEntry */
-/** @typedef {{version:1,revision:string,settings:DeliverySettings|null,enabledAt:string|null,lastSlots:Record<string,string>,seenWorkouts:{id:string,date:string}[],entries:ReviewEntry[]}} DeliveryState */
+/** @typedef {{version:1,revision:string,settings:DeliverySettings|null,enabledAt:string|null,lastSlots:Record<string,string>,seenWorkouts:{id:string,date:string}[],entries:ReviewEntry[],push?:import("./coaching-push-state.js").PushState}} DeliveryState */
 /** @param {unknown} v @returns {v is DeliverySettings} */
 export function validDeliverySettings(v){
   return coachingExact(v,["timezone","morning","evening","weekly","postWorkout","includeHealth"])&&validTimezone(v.timezone)&&
@@ -33,14 +34,14 @@ export function validReviewEntry(v){
 }
 /** @param {unknown} v @returns {v is DeliveryState} */
 export function validDeliveryState(v){
-  if(!coachingExact(v,["version","revision","settings","enabledAt","lastSlots","seenWorkouts","entries"])||v.version!==1||!coachingToken(v.revision)||
+  if(!coachingExact(v,["version","revision","settings","enabledAt","lastSlots","seenWorkouts","entries","push"])||v.version!==1||!coachingToken(v.revision)||
     !coachingExact(v.lastSlots,SLOT_KINDS)||!Object.values(v.lastSlots).every(coachingDate)||
     !Array.isArray(v.seenWorkouts)||v.seenWorkouts.length>DELIVERY_POLICY.maxSeen||
     !v.seenWorkouts.every(x=>coachingExact(x,["id","date"])&&coachingId(x.id)&&coachingDate(x.date))||
     new Set(v.seenWorkouts.map(x=>x.id)).size!==v.seenWorkouts.length||
     !Array.isArray(v.entries)||v.entries.length>DELIVERY_POLICY.maxEntries||!v.entries.every(validReviewEntry)||new Set(v.entries.map(x=>x.id)).size!==v.entries.length)return false;
-  if(v.settings===null){if(v.enabledAt!==null||v.entries.length||v.seenWorkouts.length||Object.keys(v.lastSlots).length)return false;}
-  else if(!validDeliverySettings(v.settings)||!iso(v.enabledAt))return false;
+  if(v.settings===null){if(v.enabledAt!==null||v.entries.length||v.seenWorkouts.length||Object.keys(v.lastSlots).length||v.push!==undefined)return false;}
+  else if(!validDeliverySettings(v.settings)||!iso(v.enabledAt)||v.push!==undefined&&!validPushState(v.push))return false;
   return new TextEncoder().encode(JSON.stringify(v)).length<=DELIVERY_POLICY.maxBytes;
 }
 /** Civil time is calculated in the athlete's chosen IANA timezone, including DST.

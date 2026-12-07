@@ -2,6 +2,7 @@ import {useState} from "react";
 import {validDeliverySettings} from "../../../server/coaching-delivery.js";
 import type {DeliverySettings} from "./coachingDelivery";
 import type {DeliveryController} from "./useCoachingDelivery";
+import CoachingPushSettings from "./CoachingPushSettings";
 const names={morning:"Morning briefing",evening:"Tomorrow's preview",weekly:"Friday review"} as const;
 function Editor({controller,initial}:{controller:DeliveryController;initial:DeliverySettings|null}){
   const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";
@@ -24,14 +25,14 @@ function Editor({controller,initial}:{controller:DeliveryController;initial:Deli
 }
 export default function CoachingDeliverySettings({controller,disabled=false}:{controller:DeliveryController;disabled?:boolean}){
   const v=controller.view;
-  return <section className="panel" aria-label="Scheduled coaching settings"><p className="eyebrow">COACHING DELIVERY</p><h2>Scheduled coaching</h2>
+  return <><section className="panel" aria-label="Scheduled coaching settings"><p className="eyebrow">COACHING DELIVERY</p><h2>Scheduled coaching</h2>
     <p>Prepare morning, evening, post-workout and Friday reviews in your private account inbox, even when Trainkit is closed. It uses the same review engine as Today and never changes your calendar automatically.</p>
-    <p className="tiny muted">Server-readable synced data only, with separate consent for Health summaries. The inbox keeps at most 30 recent entries within a storage limit. No remote push notifications are sent by this release.</p>
+    <p className="tiny muted">Server-readable synced data only, with separate consent for Health summaries. The inbox keeps at most 30 recent entries within a storage limit. Native notification delivery requires separate device consent and an APNs-enabled build.</p>
     {controller.error&&<p role="alert" className="info-strip">{controller.error}</p>}{controller.busy&&<p role="status">Checking delivery settings…</p>}
     {!v?<p>Delivery status not loaded.</p>:!v.cloudEnabled?<p>Enable coaching sync first.</p>:!v.schedulerConfigured?<p>Server scheduler has not been configured. Scheduled reviews cannot run yet.</p>:!disabled&&<Editor key={v.generation+":"+v.revision} controller={controller} initial={v.settings}/>}
     {v?.settings&&<div className="button-row"><button type="button" className="button secondary danger" disabled={disabled||controller.busy} onClick={()=>{if(window.confirm("Stop scheduled coaching and delete all server-generated inbox reviews for this account? Synced coaching records and local journal snapshots will remain."))controller.remove();}}>Disable &amp; delete inbox</button></div>}
     <button type="button" className="text-button" disabled={disabled||controller.busy} onClick={controller.refresh}>Refresh delivery status</button>
-  </section>;
+  </section><CoachingPushSettings controller={controller.push} disabled={disabled}/></>;
 }
 export function CoachingInbox({controller,onSettings,onReport,hasWorkout}:{controller:DeliveryController;onSettings:()=>void;onReport:(id:string)=>void;hasWorkout:(id:string)=>boolean}){
   const v=controller.view;

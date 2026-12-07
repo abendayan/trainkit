@@ -184,6 +184,23 @@ jobs:
 
           with (pathlib.Path(os.environ['RUNNER_TEMP']) / 'trainkit-signing/profile.plist').open('rb') as file:
               profile = plistlib.load(file)
+          # APNs is opt-in at signing time. Never claim production push on
+          # an existing Health-only profile; retain the working signing setup.
+          entitlements_path = pathlib.Path('ios/Trainkit/Trainkit.entitlements')
+          info_path = pathlib.Path('ios/Trainkit/Info.plist')
+          entitlements = plistlib.loads(entitlements_path.read_bytes())
+          info = plistlib.loads(info_path.read_bytes())
+          aps = profile['Entitlements'].get('aps-environment')
+          if aps not in (None, 'production'):
+              raise SystemExit('TestFlight requires a production APNs profile')
+          if aps == 'production':
+              entitlements['aps-environment'] = 'production'
+          else:
+              entitlements.pop('aps-environment', None)
+          info['TrainkitPushEnabled'] = aps == 'production'
+          entitlements_path.write_bytes(plistlib.dumps(entitlements))
+          info_path.write_bytes(plistlib.dumps(info))
+          print('APNs production capability:', 'enabled' if aps == 'production' else 'not provisioned')
           spec = pathlib.Path('ios/project.yml')
           source = spec.read_text()
           anchor = '        CODE_SIGN_ENTITLEMENTS: Trainkit/Trainkit.entitlements\n'

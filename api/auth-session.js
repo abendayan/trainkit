@@ -36,11 +36,12 @@ export function permittedOrigin(origin) {
   );
 }
 
-/** @typedef {{userId:string,email:string}} VerifiedAccount */
+/** @typedef {{userId:string,email:string,sessionId?:string}} VerifiedAccount */
 /** Injectable Clerk client factory keeps security checks deterministic in tests.
  * @param {typeof createClerkClient} makeClient
+ * @param {boolean} includeSession
  */
-export function createSessionVerifier(makeClient = createClerkClient) {
+export function createSessionVerifier(makeClient = createClerkClient, includeSession = false) {
   /** @param {import('node:http').IncomingMessage} req @returns {Promise<VerifiedAccount>} */
   return async function verifySession(req) {
     const secretKey = process.env.CLERK_SECRET_KEY;
@@ -86,11 +87,12 @@ export function createSessionVerifier(makeClient = createClerkClient) {
     const email = user.emailAddresses.find((entry) => entry.id === user.primaryEmailAddressId);
     if (!email || email.verification?.status !== "verified")
       throw new AppAuthError(403, "Verify your primary email address before using Trainkit.");
-    return { userId: user.id, email: email.emailAddress };
+    return { userId: user.id, email: email.emailAddress, ...(includeSession?{sessionId:auth.sessionId}:{}) };
   };
 }
 
 export const verifyAppSession = createSessionVerifier();
+export const verifyPushSession = createSessionVerifier(createClerkClient,true);
 
 /** @param {(req:import('node:http').IncomingMessage)=>Promise<VerifiedAccount>} authenticate */
 export function createAuthSessionHandler(authenticate = verifyAppSession) {

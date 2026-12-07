@@ -3,18 +3,26 @@ import WebKit
 import SwiftUI
 import ClerkKit
 import OSLog
+import UserNotifications
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         NativeAccount.shared.configure()
+        CoachingPush.shared.start()
         HealthSync.shared.start()
         let window = UIWindow(frame: UIScreen.main.bounds)
         window.rootViewController = CompanionViewController()
         self.window = window
         window.makeKeyAndVisible()
         return true
+    }
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        CoachingPush.shared.registered(deviceToken)
+    }
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        CoachingPush.shared.registrationFailed()
     }
     func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
         guard NativeAccount.shared.isConfigured,
@@ -103,6 +111,7 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
         NotificationCenter.default.addObserver(self, selector: #selector(resume), name: UIApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(accountChanged), name: .trainkitAccountChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(healthSyncChanged), name: .trainkitHealthSyncChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(coachingPushOpened), name: .trainkitCoachingPushOpened, object: nil)
         startLocalServer()
     }
     private func startLocalServer() {
@@ -171,7 +180,9 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
         Task { await NativeAccount.shared.refresh() }
     }
     @objc private func healthSyncChanged() { dispatchEvent("trainkit-health-sync") }
+    @objc private func coachingPushOpened() { dispatchEvent("trainkit-coaching-push") }
     @objc private func accountChanged() {
+        CoachingPush.shared.accountChanged()
         let account = NativeAccount.shared
         let identity: Any = account.userID.map { ["userId": $0, "sessionId": account.sessionID ?? ""] } ?? NSNull()
         dispatchEvent("trainkit-auth-state", detail: identity)
@@ -263,7 +274,10 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
                         try NativeAccount.shared.requireCurrent(identity)
                         let result: Any
                         switch action {
-                        case "nativeSignOut": try await NativeAccount.shared.signOut(); result = true
+                        case "nativeSignOut":
+                            await CoachingPush.shared.revokeBeforeSignOut(identity)
+                            try NativeAccount.shared.requireCurrent(identity)
+                            try await NativeAccount.shared.signOut(); result = true
                         case "enableHealthSync": result = try await HealthSync.shared.enable()
                         case "disableHealthSync": result = try await HealthSync.shared.disable()
                         case "syncHealthNow": result = try await HealthSync.shared.syncNow()
@@ -271,6 +285,33 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
                         default: result = try await HealthSync.shared.deleteCloudHealth()
                         }
                         respond(result, nil)
+                    } catch { respond(nil, error) }
+                }
+            } catch { respond(nil, error) }
+        case "coachingPushStatus", "coachingPushToken", "confirmCoachingPush", "disableCoachingPush":
+            do {
+                let identity = try NativeAccount.shared.requireIdentity(body["payload"])
+                let payload = body["payload"] as? [String: Any] ?? [:]
+                Task {
+                    do {
+                        try NativeAccount.shared.requireCurrent(identity)
+                        let result: [String: Any]
+                        switch action {
+                        case "coachingPushStatus":
+                            result = try await CoachingPush.shared.status(identity)
+                        case "coachingPushToken":
+                            let token = try await CoachingPush.shared.token(identity, explicit: payload["explicit"] as? Bool == true)
+                            result = ["token": token]
+                        case "confirmCoachingPush":
+                            guard let registrationId = payload["registrationId"] as? String else { throw CompanionError.message("Missing notification registration.") }
+                            try CoachingPush.shared.confirm(identity, id: registrationId)
+                            result = ["confirmed": true]
+                        default:
+                            CoachingPush.shared.disableLocal()
+                            result = ["disabled": true]
+                        }
+                        try NativeAccount.shared.requireCurrent(identity)
+                        respond(AccountTrackReply(identity: identity, payload: result), nil)
                     } catch { respond(nil, error) }
                 }
             } catch { respond(nil, error) }
@@ -384,4 +425,133 @@ private struct AccountTrackReply {
 enum CompanionError: LocalizedError {
     case message(String)
     var errorDescription: String? { if case let .message(message) = self { return message }; return nil }
+}
+
+
+extension Notification.Name {
+    static let trainkitCoachingPushOpened = Notification.Name("trainkit.coaching-push.opened")
+}
+
+/// Permission is device/session-specific. Do not persist the APNs token: ask
+/// the OS for its current token after launch or a foreground refresh.
+@MainActor
+final class CoachingPush: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = CoachingPush()
+    private let preference = "trainkit.coaching-push.registration-v1"
+    private var pending: CheckedContinuation<String, Error>?
+    private var timeout: Task<Void, Never>?
+    private var requestID: UUID?
+    var available: Bool { Bundle.main.object(forInfoDictionaryKey: "TrainkitPushEnabled") as? Bool == true }
+
+    func start() {
+        UNUserNotificationCenter.current().delegate = self
+    }
+
+    private var saved: [String: String]? {
+        UserDefaults.standard.dictionary(forKey: preference) as? [String: String]
+    }
+    private func registration(_ identity: NativeAccountIdentity) -> String? {
+        guard let saved, saved["userId"] == identity.userId, saved["sessionId"] == identity.sessionId else { return nil }
+        return saved["registrationId"]
+    }
+    private func allowed(_ value: UNAuthorizationStatus) -> Bool {
+        value == .authorized || value == .provisional || value == .ephemeral
+    }
+    func status(_ identity: NativeAccountIdentity) async throws -> [String: Any] {
+        try NativeAccount.shared.requireCurrent(identity)
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        try NativeAccount.shared.requireCurrent(identity)
+        return ["available": available, "authorized": allowed(settings.authorizationStatus),
+                "canRequest": settings.authorizationStatus == .notDetermined,
+                "registrationId": registration(identity).map { $0 as Any } ?? NSNull()]
+    }
+    func token(_ identity: NativeAccountIdentity, explicit: Bool) async throws -> String {
+        try NativeAccount.shared.requireCurrent(identity)
+        guard available else { throw CompanionError.message("This build is not signed for push notifications.") }
+        guard explicit || registration(identity) != nil else { throw CompanionError.message("Enable notifications explicitly first.") }
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        try NativeAccount.shared.requireCurrent(identity)
+        if settings.authorizationStatus == .notDetermined && explicit {
+            guard try await center.requestAuthorization(options: [.alert, .sound, .badge]) else {
+                throw CompanionError.message("Notifications are not permitted. You can change this in iOS Settings.")
+            }
+        } else if !allowed(settings.authorizationStatus) {
+            throw CompanionError.message("Notifications are not permitted. You can change this in iOS Settings.")
+        }
+        try NativeAccount.shared.requireCurrent(identity)
+        guard pending == nil else { throw CompanionError.message("Notification registration is already in progress.") }
+        let id = UUID()
+        requestID = id
+        let token = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Error>) in
+            pending = continuation
+            timeout = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                guard !Task.isCancelled, let self, self.requestID == id else { return }
+                self.finish(.failure(CompanionError.message("Apple notification registration timed out. Retry when connected.")))
+            }
+            UIApplication.shared.registerForRemoteNotifications()
+        }
+        try NativeAccount.shared.requireCurrent(identity)
+        return token
+    }
+    func registered(_ data: Data) {
+        guard pending != nil else { return }
+        finish(.success(data.map { String(format: "%02x", $0) }.joined()))
+    }
+    func registrationFailed() {
+        finish(.failure(CompanionError.message("Apple could not register this device for notifications.")))
+    }
+    private func finish(_ result: Result<String, Error>) {
+        timeout?.cancel(); timeout = nil; requestID = nil
+        let continuation = pending; pending = nil
+        continuation?.resume(with: result)
+    }
+    func confirm(_ identity: NativeAccountIdentity, id: String) throws {
+        try NativeAccount.shared.requireCurrent(identity)
+        guard available, UUID(uuidString: id) != nil else { throw CompanionError.message("Invalid notification registration.") }
+        UserDefaults.standard.set(["userId": identity.userId, "sessionId": identity.sessionId, "registrationId": id], forKey: preference)
+    }
+    func disableLocal() {
+        UserDefaults.standard.removeObject(forKey: preference)
+        finish(.failure(CompanionError.message("Notification registration stopped.")))
+        if available { UIApplication.shared.unregisterForRemoteNotifications() }
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+    }
+    func accountChanged() {
+        guard let saved, NativeAccount.shared.isReady else { return }
+        if saved["userId"] != NativeAccount.shared.userID || saved["sessionId"] != NativeAccount.shared.sessionID {
+            disableLocal()
+        }
+    }
+    /// The verified session is still available here. Try remote revocation
+    /// before native sign-out, but do not strand the user if offline.
+    func revokeBeforeSignOut(_ identity: NativeAccountIdentity) async {
+        let canRevoke = available || registration(identity) != nil
+        disableLocal()
+        guard canRevoke else { return }
+        do {
+            try NativeAccount.shared.requireCurrent(identity)
+            guard let session = try await NativeAccount.shared.currentSession(),
+                  identity.matches(userId: session.userId, sessionId: session.sessionId),
+                  let url = URL(string: "https://trainkit.dev/api/coaching-push") else { return }
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 6)
+            request.httpMethod = "DELETE"
+            request.setValue("Bearer " + session.token, forHTTPHeaderField: "Authorization")
+            _ = try await URLSession.shared.data(for: request)
+        } catch { /* Session checks and the server lease provide an additional fence. */ }
+    }
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        return await MainActor.run {
+            guard let saved = self.saved,
+                  saved["userId"] == NativeAccount.shared.userID,
+                  saved["sessionId"] == NativeAccount.shared.sessionID else { return [] }
+            return [.banner, .list, .sound]
+        }
+    }
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        await MainActor.run {
+            NotificationCenter.default.post(name: .trainkitCoachingPushOpened, object: nil)
+        }
+    }
 }

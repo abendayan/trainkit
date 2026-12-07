@@ -5,6 +5,7 @@ import {MAX_STATE_BYTES,validateHealthRecord,object,uuid} from "../server/health
 import {coachingObject} from "../server/coaching-state.js";
 import {dueDeliverySlots} from "../server/coaching-delivery.js";
 import {schedulerConfigured} from "./coaching-delivery.js";
+import {dispatchCoachingPush} from "../server/coaching-push-dispatch.js";
 
 const PREFIX="coaching/accounts/",PATH=/^coaching\/accounts\/([a-f0-9]{64})\/state-v1\.json$/;
 const CURSOR="coaching/scheduler-cursor-v1.json",PAGE=20;
@@ -58,7 +59,7 @@ export function createCoachingCron(store,generate=generated){
     if(!schedulerConfigured())return json(503,{error:"Scheduled coaching is not configured."});
     if(!authorizedCron(req.headers.authorization,process.env.CRON_SECRET??""))return json(401,{error:"Unauthorized."});
     if(!process.env.BLOB_READ_WRITE_TOKEN&&!process.env.BLOB_STORE_ID)return json(503,{error:"Private storage unavailable."});
-    const counts={scanned:0,enabled:0,updated:0,conflicts:0,failed:0};
+    const counts={scanned:0,enabled:0,updated:0,conflicts:0,failed:0,pushClaimed:0,pushAccepted:0,pushFailed:0,pushInvalid:0};
     try{
       const checkpoint=await readCursor(store);
       const page=await store.list({prefix:PREFIX,limit:PAGE,...(checkpoint.cursor?{cursor:checkpoint.cursor}:{})});
@@ -73,19 +74,24 @@ export function createCoachingCron(store,generate=generated){
           if(!state.enabled||!delivery?.settings)return;
           counts.enabled++;
           const due=dueDeliverySlots(delivery,now);
-          if(!due.kinds.length&&!delivery.settings.postWorkout)return;
-          const scope=PATH.exec(path)?.[1];if(!scope)return;
-          const health=delivery.settings.includeHealth?await readHealth(store,scope):undefined;
-          const next=await generate({snapshot:state.snapshot,revision:state.revision,updatedAt:state.updatedAt},delivery,health,now);
-          if(JSON.stringify(next)===JSON.stringify(delivery))return;
-          // If Health was removed/replaced during analysis, don't save an
-          // outdated result. Coaching deletion/settings edits are fenced by CAS.
-          if(delivery.settings.includeHealth){
-            const current=await readHealth(store,scope);
-            if(current?.revision!==health?.revision){counts.conflicts++;return;}
+          if(due.kinds.length||delivery.settings.postWorkout){
+            const scope=PATH.exec(path)?.[1];if(!scope)return;
+            const health=delivery.settings.includeHealth?await readHealth(store,scope):undefined;
+            const next=await generate({snapshot:state.snapshot,revision:state.revision,updatedAt:state.updatedAt},delivery,health,now);
+            if(JSON.stringify(next)!==JSON.stringify(delivery)){
+              // Health changes and coaching CAS fence stale generated content.
+              if(delivery.settings.includeHealth){
+                const current=await readHealth(store,scope);
+                if(current?.revision!==health?.revision){counts.conflicts++;return;}
+              }
+              try{await saveCoaching(store,path,state,loaded.etag,next);counts.updated++;}
+              catch(e){if(coachingConflict(e)){counts.conflicts++;return;}throw e;}
+            }
           }
-          try{await saveCoaching(store,path,state,loaded.etag,next);counts.updated++;}
-          catch(e){if(coachingConflict(e)){counts.conflicts++;return;}throw e;}
+          // Claim and send only after a durable inbox write. Also sweep
+          // already-created unclaimed reviews when no schedule slot is due.
+          const sent=await dispatchCoachingPush(store,path,now);
+          counts.pushClaimed+=sent.claimed;counts.pushAccepted+=sent.accepted;counts.pushFailed+=sent.failed;counts.pushInvalid+=sent.invalid;
         }catch{counts.failed++;}
       }));
       if(page.hasMore&&!page.cursor)throw new Error("Invalid list cursor");
