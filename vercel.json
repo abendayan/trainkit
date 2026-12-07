@@ -3,10 +3,32 @@
   "redirects": [
     {
       "source": "/:path*",
-      "has": [{ "type": "host", "value": "trainkit-gamma.vercel.app" }],
-      "missing": [{ "type": "query", "key": "recover-device" }],
+      "has": [
+        {
+          "type": "host",
+          "value": "trainkit-gamma.vercel.app"
+        }
+      ],
+      "missing": [
+        {
+          "type": "query",
+          "key": "recover-device"
+        }
+      ],
       "destination": "https://trainkit.dev/:path*",
       "permanent": false
     }
-  ]
+  ],
+  "crons": [
+    {
+      "path": "/api/coaching-cron",
+      "schedule": "*/15 * * * *"
+    }
+  ],
+  "functions": {
+    "api/coaching-cron.js": {
+      "maxDuration": 120,
+      "includeFiles": "server/generated/**"
+    }
+  }
 }

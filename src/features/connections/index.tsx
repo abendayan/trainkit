@@ -6,6 +6,8 @@ import { defaultConnections } from "./model";
 import { nativeCall, nativeHealthAvailable } from "./bridge";
 import HealthCloudConnection from "./HealthCloudConnection";
 import CoachingSyncPanel from "./CoachingSyncPanel";
+import CoachingDeliverySettings from "./CoachingDeliverySettings";
+import type {DeliveryController} from "./useCoachingDelivery";
 import type {CoachingSyncController} from "./useCoachingSync";
 import { mergeHealthCloud, pauseHealthCloud, readHealthCloud, currentHealthReadEpoch } from "./healthCloud";
 import { createHealthRefresh, parseNativeHealthStatus, registerHealthRefresh } from "./healthRefresh";
@@ -144,14 +146,16 @@ export function ConnectionsHub({
   state,
   onChange,
   disabled = false,
-  coachingSync,
+  coachingSync,coachingDelivery,initialSection="health",
 }: {
   state: AppState;
   onChange: (next: AppState) => void;
   disabled?: boolean;
   coachingSync?: CoachingSyncController;
+  coachingDelivery?: DeliveryController;
+  initialSection?: string;
 }) {
-  const [section, setSection] = useState("health");
+  const [section, setSection] = useState(initialSection);
   const [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
     [passphrase, setPassphrase] = useState(""),
@@ -210,10 +214,11 @@ export function ConnectionsHub({
   return (
     <div className="connections-hub">
       <div className="section-switcher" role="group" aria-label="Connection settings">
-        {[["health", "Apple Health"], ["coaching", "Coaching sync"], ["calendar", "Calendar"], ["backup", "Backups"], ["transfer", "Device transfer"]].map(([id, label]) => <button key={id} aria-pressed={section === id} onClick={() => setSection(id)}>{label}</button>)}
+        {[["health", "Apple Health"], ["coaching", "Coaching sync"], ["delivery", "Coaching delivery"], ["calendar", "Calendar"], ["backup", "Backups"], ["transfer", "Device transfer"]].map(([id, label]) => <button key={id} aria-pressed={section === id} onClick={() => setSection(id)}>{label}</button>)}
       </div>
       {section === "health" && <HealthCloudConnection state={state} onChange={onChange} disabled={disabled || busy} />}
       {section === "coaching" && coachingSync && <CoachingSyncPanel state={state} controller={coachingSync} disabled={disabled || busy}/>}
+      {section === "delivery" && coachingDelivery && <CoachingDeliverySettings controller={coachingDelivery} disabled={disabled || busy}/>}
       {section === "backup" && <section className="panel form">
         <h2>Backups & recovery</h2>
         <p>

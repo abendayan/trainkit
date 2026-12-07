@@ -108,6 +108,8 @@ import ConnectionsHub, {
 } from "./features/connections";
 import { clearSyncPairing } from "./features/connections/cloud";
 import {useCoachingSync} from "./features/connections/useCoachingSync";
+import {useCoachingDelivery} from "./features/connections/useCoachingDelivery";
+import {CoachingInbox} from "./features/connections/CoachingDeliverySettings";
 import { pauseHealthCloud } from "./features/connections/healthCloud";
 import { defaultConnections } from "./features/connections/model";
 import AthleteHub from "./features/athlete";
@@ -181,6 +183,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
   const [loaded, setLoaded] = useState(false);
   const [persistenceReady, setPersistenceReady] = useState(false);
   const [page, setPage] = useState<Page>("today");
+  const [connectionSection,setConnectionSection]=useState("health");
   const [planWorkspace, setPlanWorkspace] = useState<
     "calendar" | "availability" | "athlete" | "journal"
   >("calendar");
@@ -220,6 +223,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
     setWeek(value => getWeekStart(value === getWeekStart(previous.today, previous.weekStartsOn) ? today : addDays(value, 3), weekStartsOn));
   }, [weekStartsOn, today]);
   const coachingSync=useCoachingSync(real,setReal,!loaded||!persistenceReady||!!demo,!!dialog||pageDraftDirty.current);
+  const coachingDelivery=useCoachingDelivery(!loaded||!persistenceReady||!!demo,real.coachingSync?.generation);
   useConnections(
     real,
     setReal,
@@ -690,6 +694,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                   {(state.athlete?.strength??[]).some(b=>b.date===today)&&<section className="panel"><p className="eyebrow">STRENGTH TODAY</p><h3>Strength sessions</h3>
                     {(state.athlete?.strength??[]).filter(b=>b.date===today).map(b=><div key={b.id} className="strength-booking-row"><div><strong>{strengthBookingTitle(b)}</strong><p>{b.durationMin} min booked · {strengthBookingStatus(b)}{b.log?.durationMin===undefined?"":" · "+b.log.durationMin+" min actual"}</p></div><button type="button" className="button secondary" onClick={()=>{if(confirmLeavePage()){setToolkitSection("strength");setToolkitSessionId(b.id);setPlanWorkspace("athlete");navigate("plan");}}}>{b.log?"View strength log":b.routine&&b.status!=="skipped"?"View / log sets":"View strength"}</button></div>)}
                   </section>}
+                  <CoachingInbox controller={coachingDelivery} onSettings={()=>{setConnectionSection("delivery");navigate("data");}} onReport={id=>setDialog({kind:"report",workoutId:id})} hasWorkout={id=>state.workouts.some(w=>w.id===id)}/>
                   <CoachingBriefingPanel state={state} schedule={baseSchedule} today={today} recommendations={coachingRecommendations}
                     actions={{
                       onSession:id=>{const session=baseSchedule.find(s=>s.id===id);if(session)setDialog({kind:"session",session});},
@@ -1357,6 +1362,8 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                     onChange={(next) => update(() => next)}
                     disabled={!!demo}
                     coachingSync={coachingSync}
+                    coachingDelivery={coachingDelivery}
+                    initialSection={connectionSection}
                   />
                   <details className="advanced-section">
                     <summary>Import files, download backups & delete data</summary>

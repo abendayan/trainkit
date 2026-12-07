@@ -5,6 +5,8 @@ import expl from "./api/expl.js";
 import sync from "./api/sync.js";
 import authSession from "./api/auth-session.js";
 import health from "./api/health.js";
+import coaching from "./api/coaching-state.js";
+import delivery from "./api/coaching-delivery.js";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 export default defineConfig(({ mode }) => {
@@ -22,6 +24,8 @@ export default defineConfig(({ mode }) => {
     {
       name: "trainkit-local-plan-proxy",
       configureServer(server) {
+        server.middlewares.use("/api/coaching-state", (req, res) => { void coaching(req, res); });
+        server.middlewares.use("/api/coaching-delivery", (req, res) => { void delivery(req, res); });
         server.middlewares.use("/api/health", (req, res) => {
           void health(req, res);
         });
@@ -36,6 +40,8 @@ export default defineConfig(({ mode }) => {
         });
       },
       configurePreviewServer(server) {
+        server.middlewares.use("/api/coaching-state", (req, res) => { void coaching(req, res); });
+        server.middlewares.use("/api/coaching-delivery", (req, res) => { void delivery(req, res); });
         server.middlewares.use("/api/health", (req, res) => {
           void health(req, res);
         });
