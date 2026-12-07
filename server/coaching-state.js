@@ -18,7 +18,7 @@ export const coachingToken=x=>typeof x==="string"&&coachingUuid.test(x);
 /** @param {unknown} x */
 const iso=x=>typeof x==="string"&&x.length<=30&&Number.isFinite(Date.parse(x));
 const forbiddenKeys=new Set(["__proto__","constructor","prototype","track","cloudTrack","nativeDetailsDisabled","segmentReview","connections","dailyMetrics","recoveryMetrics","coachingSync"]);
-/** @param {unknown} x @param {number} depth @param {{nodes:number}} budget */
+/** @param {unknown} x @param {number} depth @param {{nodes:number}} budget @returns {boolean} */
 function safeJson(x,depth,budget){
   if(++budget.nodes>600000||depth>30)return false;
   if(x===null||x===undefined||typeof x==="boolean"||typeof x==="string")return x===undefined||typeof x!=="string"||x.length<=100000;
