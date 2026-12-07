@@ -93,6 +93,7 @@ import { addDays, dateKey, demoState } from "./lib/demo";
 import { getWeekStart, orderedWeekdays } from "./lib/week";
 import {
   AthleticArt,
+  BrandMark,
   Empty,
   Modal,
   SourceLink,
@@ -547,14 +548,10 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
             navigate("today");
           }}
         >
-          <span className="brand-mark">
-            <span />
-            <span />
-            <span />
-          </span>
+          <BrandMark />
           trainkit
         </a>
-        <div className="workspace-label">YOUR EVERYDAY ENDURANCE</div>
+        <div className="workspace-label">PLAN · TRAIN · PROGRESS</div>
         <nav aria-label="Main navigation">
           {navItems.map((n) => (
             <button
@@ -599,14 +596,10 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
       <div className="main-wrap">
         <header className="topbar">
           <span className="mobile-brand" aria-hidden="true">
-            <span className="brand-mark">
-              <span />
-              <span />
-              <span />
-            </span>
+            <BrandMark />
             trainkit
           </span>
-          <strong className="mobile-page-title">{navItems.find(n => n.id === page)?.label}</strong>
+          <strong className="mobile-page-title"><BrandMark className="mobile-title-mark"/><span>{navItems.find(n => n.id === page)?.label}</span></strong>
           <div className="breadcrumb">
             Your training space <span>/</span>{" "}
             {navItems.find((n) => n.id === page)?.label}

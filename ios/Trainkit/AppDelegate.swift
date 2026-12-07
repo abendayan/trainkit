@@ -51,7 +51,11 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
     private let launchLog = Logger(subsystem: "app.trainkit.companion", category: "Launch")
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
+        // Match the shared light training shell; do not alter account storage.
+        let brandBackground = UIColor(red: 244.0/255, green: 248.0/255, blue: 247.0/255, alpha: 1)
+        let brandPrimary = UIColor(red: 6.0/255, green: 75.0/255, blue: 67.0/255, alpha: 1)
+        view.backgroundColor = brandBackground
+        view.tintColor = brandPrimary
         do { try PrivateWebStorage.prepare() }
         catch {
             view.backgroundColor = .systemBackground
@@ -84,6 +88,7 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
         })();
         """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         webView = WKWebView(frame: .zero, configuration: config)
+        webView.underPageBackgroundColor = brandBackground
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.translatesAutoresizingMaskIntoConstraints = false
@@ -100,7 +105,20 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
         launchRetry.setTitle("Try again", for: .normal)
         launchRetry.titleLabel?.font = .preferredFont(forTextStyle: .headline)
         launchRetry.addTarget(self, action: #selector(retryLaunch), for: .touchUpInside)
-        for item in [launchSpinner, launchLabel, launchRetry] { launchPanel.addArrangedSubview(item) }
+        launchSpinner.color = brandPrimary
+        launchLabel.textColor = brandPrimary
+        launchRetry.tintColor = brandPrimary
+        let launchMark = UIImageView(image: UIImage(named: "BrandMark"))
+        launchMark.contentMode = .scaleAspectFit
+        launchMark.clipsToBounds = true
+        launchMark.layer.cornerRadius = 21
+        launchMark.isAccessibilityElement = false
+        launchMark.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            launchMark.widthAnchor.constraint(equalToConstant: 84),
+            launchMark.heightAnchor.constraint(equalToConstant: 84)
+        ])
+        for item in [launchMark, launchSpinner, launchLabel, launchRetry] { launchPanel.addArrangedSubview(item) }
         view.addSubview(launchPanel)
         NSLayoutConstraint.activate([
             launchPanel.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor),

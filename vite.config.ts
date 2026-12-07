@@ -65,10 +65,11 @@ export default defineConfig(({ mode }) => {
         const assets = Object.keys(bundle)
           .filter((name) => name.startsWith("assets/"))
           .map((name) => `/${name}`);
-        const build = createHash("sha256")
-          .update(assets.join("|"))
-          .digest("hex")
-          .slice(0, 12);
+        // Asset-only brand changes must also invalidate the installed web shell.
+        const brandFiles = ["trainkit-flow-favicon-48.png","trainkit-flow-192.png","trainkit-flow-512.png","trainkit-flow-apple-touch-180.png","trainkit-flow-maskable-512.png","manifest.webmanifest","icon.svg","apple-touch-icon.png","icon-192.png","icon-512.png"];
+        const hash = createHash("sha256").update(assets.sort().join("|"));
+        for (const file of brandFiles) hash.update(readFileSync(new URL("./public/"+file, import.meta.url)));
+        const build = hash.digest("hex").slice(0, 12);
         const source = readFileSync(
           new URL("./scripts/sw.template.js", import.meta.url),
           "utf8",

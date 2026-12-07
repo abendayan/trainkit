@@ -1,11 +1,12 @@
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import LegacyRecovery from "./LegacyRecovery";
+import {BrandMark} from "../../components/Primitives";
 import "./legacy-device-recovery.css";
 
 /** The old origin exposes only explicit recovery of unowned, pre-account data. */
 export default function LegacyDeviceRecovery() {
   return <main className="legacy-device-page">
-    <a className="legacy-device-brand" href="https://trainkit.dev/">trainkit</a>
+    <a className="legacy-device-brand" href="https://trainkit.dev/" aria-label="Trainkit home"><BrandMark/>trainkit</a>
     <header>
       <span className="legacy-device-eyebrow">PREVIOUS DEVICE DATA</span>
       <h1>Bring your earlier training log with you.</h1>

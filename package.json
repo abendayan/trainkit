@@ -4,11 +4,11 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "postbuild": "node scripts/check-auth-domain.mjs",
+    "postbuild": "node scripts/check-auth-domain.mjs && node scripts/check-brand-assets.mjs --dist",
     "dev": "vite --host 0.0.0.0",
     "build": "tsc -b && vite build && node scripts/build-coaching-worker.mjs",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "vitest run && node scripts/build-coaching-worker.mjs && node --experimental-strip-types scripts/check-health-api-runtime.mjs && node scripts/check-coaching-worker.mjs",
+    "test": "node scripts/check-brand-assets.mjs && vitest run && node scripts/build-coaching-worker.mjs && node --experimental-strip-types scripts/check-health-api-runtime.mjs && node scripts/check-coaching-worker.mjs",
     "typecheck": "tsc -b",
     "ios:prepare": "npm run build && node scripts/prepare-ios.mjs"
   },

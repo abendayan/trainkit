@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { ClerkFailed, ClerkLoaded, ClerkLoading, ClerkProvider, SignIn, SignUp, useAuth, useClerk } from "@clerk/react";
 import { ArrowRight, CalendarDays, ChartNoAxesColumnIncreasing, Leaf, LoaderCircle, LogOut, ShieldCheck } from "lucide-react";
 import App from "../../App";
+import { BrandMark } from "../../components/Primitives";
 import { setRequestSession } from "./session";
 import { readNativeSession, verifyNativeAccount } from "./nativeSession";
 import { nativeCall, nativeHealthAvailable } from "../connections/bridge";
@@ -11,7 +12,7 @@ import "./auth.css";
 type VerifiedAccount = { id: string; email: string; sessionId: string };
 
 function Brand() {
-  return <a className="auth-brand" href="/" aria-label="Trainkit home"><span className="brand-mark"><span /><span /><span /></span>trainkit</a>;
+  return <a className="auth-brand" href="/" aria-label="Trainkit home"><BrandMark/>trainkit</a>;
 }
 
 function AccountFrame({ children }: { children: ReactNode }) {
@@ -19,16 +20,16 @@ function AccountFrame({ children }: { children: ReactNode }) {
     <div className="auth-intro">
       <Brand />
       <div className="auth-story">
-        <span className="auth-eyebrow">RUNNING · CYCLING · SWIMMING</span>
-        <h1>Your training,<br />in one place.</h1>
-        <p>Plan your week, record your activities, and follow your training and recovery over time.</p>
+        <span className="auth-eyebrow">PLAN · TRAIN · PROGRESS</span>
+        <h1>Every session.<br />One direction.</h1>
+        <p>Bring your endurance, strength, recovery and training insights together. Build a plan that fits your life and follow your progress.</p>
         <div className="auth-benefits">
           <span><CalendarDays size={20} /> A plan that fits your week</span>
           <span><ChartNoAxesColumnIncreasing size={20} /> Activities and progress</span>
           <span><Leaf size={20} /> Sleep and recovery trends</span>
         </div>
       </div>
-      <p className="auth-intro-foot">Training plans for running, cycling and swimming.</p>
+      <p className="auth-intro-foot">Running · Cycling · Swimming · Strength</p>
     </div>
     <div className="auth-content">{children}<p className="auth-privacy"><ShieldCheck size={16} /> Your records are kept separate from other accounts on this device.</p></div>
   </main>;
@@ -65,7 +66,7 @@ function AuthScreens() {
     setMode(next);
   };
   const appearance = {
-    variables: { colorPrimary: "#153d37", colorText: "#253a35", colorBackground: "#ffffff", borderRadius: "12px", fontFamily: "Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" },
+    variables: { colorPrimary: "#064b43", colorText: "#153832", colorBackground: "#ffffff", borderRadius: "12px", fontFamily: "Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" },
     elements: { rootBox: "auth-clerk-root", cardBox: "auth-clerk-card-box", card: "auth-clerk-card", footerAction: "auth-clerk-footer-action" },
   };
   return <AccountFrame><section className="auth-form-panel" aria-label="Your Trainkit account">
