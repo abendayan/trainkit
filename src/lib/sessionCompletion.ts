@@ -32,7 +32,7 @@ export function completionFor(state:AppState,session:ScheduledSession,asOf:strin
   if(match.outcome==="substitution")return {...result,kind:"substitution",detail:"Substitution recorded; original workout completion is not assumed."};
   if(match.outcome==="partial")return {...result,kind:"partial",detail:"Partial workout recorded; full completion is not assumed."};
   if(session.progression==="skills")return {...result,kind:"manual-done",detail:"Lesson completion confirmed separately."};
-  return {...result,kind:"linked-full",detail:"Completed according to your accepted full-session link. Intensity is evaluated separately."};
+  return {...result,kind:"linked-full",detail:match.origin==="automatic"?"Automatically linked by matching day, sport and compatible volume. Review or confirm the recording; intensity and execution are not verified.":"Completed according to your accepted full-session link. Intensity is evaluated separately."};
 }
 export function completionIndex(state:AppState,schedule:ScheduledSession[],asOf:string){
   // Build lookups once; thousands of historical sessions must not repeatedly
@@ -68,3 +68,7 @@ export const completionLabels:Record<CompletionKind,string>={
   partial:"Partial workout","substitution":"Substitution recorded","skills-review":"Lesson review needed",
   "needs-review":"Needs review",skipped:"Skipped"
 };
+
+export function completionLabel(row:SessionCompletion){
+  return row.kind==="linked-full"&&row.match?.origin==="automatic"?"Completed · automatically linked":completionLabels[row.kind];
+}

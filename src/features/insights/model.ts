@@ -23,6 +23,8 @@ export interface SessionMatch {
   sessionId: string;
   workoutId: string;
   outcome: "full" | "partial" | "substitution";
+  /** Omitted for athlete-confirmed links, including legacy matches. */
+  origin?: "automatic";
 }
 export interface FtpEntry {
   id: string;
@@ -34,6 +36,10 @@ export interface FtpEntry {
 export interface InsightsState {
   matches: SessionMatch[];
   excludedWorkoutIds: string[];
+  /** Unlinking a recording is an explicit choice. Do not auto-link it again. */
+  autoMatchDismissedWorkoutIds?: string[];
+  /** Moving a booking must not turn an already-recorded destination activity into its completion. */
+  autoMatchBlockedPairs?: {sessionId:string;workoutId:string}[];
   perWorkout: Record<string, WorkoutDetail>;
   ftpHistory: FtpEntry[];
 }
@@ -133,9 +139,13 @@ export function validateInsights(v: unknown): v is InsightsState {
         id(m.sessionId) &&
         id(m.workoutId) &&
         typeof m.outcome === "string" &&
-        ["full", "partial", "substitution"].includes(m.outcome),
+        ["full", "partial", "substitution"].includes(m.outcome) &&
+        (m.origin === undefined || m.origin === "automatic" && m.outcome === "full"),
     ) ||
     !array(v.excludedWorkoutIds, 100000, id) ||
+    !optional(v.autoMatchDismissedWorkoutIds, x => array(x,100000,id) && new Set(x as string[]).size === (x as string[]).length) ||
+    !optional(v.autoMatchBlockedPairs, x => array(x,100000,p=>object(p)&&id(p.sessionId)&&id(p.workoutId)) &&
+      new Set((x as {sessionId:string;workoutId:string}[]).map(p=>JSON.stringify([p.sessionId,p.workoutId]))).size===(x as unknown[]).length) ||
     !object(v.perWorkout) ||
     Object.keys(v.perWorkout).length > 100000 ||
     !Object.entries(v.perWorkout).every(
@@ -203,6 +213,13 @@ export function matchWorkout(
       { sessionId: session.id, workoutId: workout.id, outcome },
     ],
   };
+}
+/** Manual unlink must also suppress future automatic matching for this recording. */
+export function unlinkWorkout(insights:InsightsState,sessionId:string):InsightsState{
+  const match=insights.matches.find(m=>m.sessionId===sessionId);
+  if(!match)return insights;
+  return {...insights,matches:insights.matches.filter(m=>m.sessionId!==sessionId),
+    autoMatchDismissedWorkoutIds:[...new Set([...(insights.autoMatchDismissedWorkoutIds??[]),match.workoutId])].slice(-100000)};
 }
 export function matchSuggestions(
   workout: Workout,

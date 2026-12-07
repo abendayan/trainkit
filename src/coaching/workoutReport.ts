@@ -78,7 +78,7 @@ function compareVolume(label:string,actual:number|undefined,planned:number|undef
   const delta=actual!-planned!,within=Math.abs(delta)<=Math.max(tolerance,planned!*P.volumeToleranceFraction);
   return {label,value:format(actual!)+" / "+format(planned!),note:(within?"Within volume tolerance":delta<0?"Below recorded target":"Above recorded target")+" · "+signed(delta/planned!*100,1)+"%"};
 }
-type PlanContext={session?:ScheduledSession;prescription?:WorkoutPrescription;outcome?:"full"|"partial"|"substitution";stale:boolean;differentSport:boolean};
+type PlanContext={session?:ScheduledSession;prescription?:WorkoutPrescription;outcome?:"full"|"partial"|"substitution";automatic?:boolean;stale:boolean;differentSport:boolean};
 function matchedPlan(state:AppState,schedule:ScheduledSession[],w:Workout):PlanContext{
   const match=state.insights?.matches.find(m=>m.workoutId===w.id);
   if(!match)return {stale:false,differentSport:false};
@@ -89,7 +89,7 @@ function matchedPlan(state:AppState,schedule:ScheduledSession[],w:Workout):PlanC
   // The accepted match does not freeze a historical plan version. Use only a
   // still-resolvable effective source, and explicitly disclose current schedule.
   const prescription=!differentSport&&session.progression!=="skills"&&source&&validatePrescription(source.prescription)?source.prescription:undefined;
-  return {session,prescription,outcome:match.outcome,stale:session.status==="skipped"||!!session.beforeContinuation,differentSport};
+  return {session,prescription,outcome:match.outcome,automatic:match.origin==="automatic",stale:session.status==="skipped"||!!session.beforeContinuation,differentSport};
 }
 function planSection(w:Workout,p:PlanContext,excluded:boolean,f:WorkoutFeedback|undefined){
   const facts:ReportFact[]=[],rows:ReportRow[]=[];
@@ -100,7 +100,7 @@ function planSection(w:Workout,p:PlanContext,excluded:boolean,f:WorkoutFeedback|
     headline=p.stale?"The accepted plan link no longer resolves.":"Recorded activity; no accepted plan match.";
     facts.push(fact("no-plan","limitation",p.stale?"Review the existing match; the original session is no longer in the current schedule.":"Link a planned session to compare the prescribed and recorded work."));
   }else{
-    facts.push(fact("plan-link","plan","Linked to "+p.session.title+" ("+p.session.date+"); accepted match: "+text(p.outcome??"unknown")+"."));
+    facts.push(fact("plan-link",p.automatic?"derived":"plan","Linked to "+p.session.title+" ("+p.session.date+"); "+(p.automatic?"automatic same-day, same-sport volume match":"accepted match: "+text(p.outcome??"unknown"))+"."));
     const contradictory=f?.execution==="unplanned"||(p.outcome==="full"&&(f?.execution==="stopped-early"||f?.execution==="modified"))||
       (p.outcome==="partial"&&f?.execution==="as-planned")||(p.outcome==="substitution"&&f?.execution==="as-planned")||
       (p.differentSport&&p.outcome!=="substitution");
@@ -108,7 +108,7 @@ function planSection(w:Workout,p:PlanContext,excluded:boolean,f:WorkoutFeedback|
     else if(p.differentSport||p.outcome==="substitution"){status="substitution";headline="A substitution was recorded; the original training stimulus is not established.";}
     else if(p.outcome==="partial"||f?.execution==="stopped-early"||f?.execution==="modified"){status="reported-partial";headline="A partial or modified session was reported.";}
     else if(f?.execution==="as-planned"&&p.outcome==="full"){status="reported-full";headline="You reported following the linked workout.";facts.push(fact("full-reported","athlete","Reported completion is not proof that the intended intensity or physiological stimulus was achieved.","positive"));}
-    else if(p.outcome==="full"&&p.session.progression!=="skills"){headline="Completed according to your accepted full-session link; intensity is unverified.";}
+    else if(p.outcome==="full"&&p.session.progression!=="skills"){headline=p.automatic?"Automatically linked by day, sport and compatible volume; actual execution and intensity are unverified.":"Completed according to your accepted full-session link; intensity is unverified.";}
     if(!p.differentSport&&p.outcome!=="substitution"&&!p.stale&&p.session.progression!=="skills"){
       rows.push(compareVolume("Distance",w.distanceKm===undefined?undefined:w.distanceKm*1000,p.session.distanceKm===undefined?undefined:p.session.distanceKm*1000,P.distanceToleranceM,n=>distance(n,w.sport)));
       rows.push(compareVolume("Recorded duration",w.durationMin*60,p.session.durationMin===undefined?undefined:p.session.durationMin*60,P.durationToleranceSec,reportClock));
@@ -303,7 +303,7 @@ function fuelSection(state:AppState,w:Workout,p:PlanContext):ReportSection{
   if(!review.plan&&p.session&&(state.athlete?.fuel??[]).some(e=>e.kind==="plan"&&e.sessionId===p.session!.id&&e.detail))
     facts.push(fact("fuel-match-review","limitation","A structured fueling preparation exists, but the current workout link is not eligible for target comparison. Review the linked workout before comparing intake."));
   if(review.plan){
-    facts.push(fact("fuel-plan","plan","Structured fueling preparation linked to the current accepted full-session match; it is not consumed intake."));
+    facts.push(fact("fuel-plan","plan",p.automatic?"Structured fueling preparation linked through an automatic volume match; confirm the recording if needed. It is not consumed intake.":"Structured fueling preparation linked to the current accepted full-session match; it is not consumed intake."));
     if(!review.currentPlan)facts.push(fact("fuel-plan-stale","limitation","The source workout changed. Target comparison withheld."));
     else{
       const d=review.plan.detail!,totals=fuelTotals(review.plan);

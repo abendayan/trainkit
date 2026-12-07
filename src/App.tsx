@@ -15,7 +15,11 @@ import {useNativeDetailSuppression} from "./features/connections/useNativeDetail
 import {useNativeWorkoutDetailSync,stopNativeDetails} from "./features/connections/useNativeWorkoutDetailSync";
 import FitnessProgressPanel from "./features/insights/FitnessProgressPanel";
 import TodayWorkouts from "./components/TodayWorkouts";
-import {completionIndex,displayCompletionSchedule,todayCompletionRows,completionLabels} from "./lib/sessionCompletion";
+import {completionIndex,displayCompletionSchedule,todayCompletionRows,completionLabel} from "./lib/sessionCompletion";
+import {reconcileAutomaticMatches,saveSessionLink,removeSessionLink} from "./lib/sessionLinking";
+import {currentSessionSchedule,canQuickMove,applyQuickMove} from "./lib/quickMove";
+import {SessionLinkPanel,WorkoutPlanPicker,QuickMovePanel} from "./components/SessionActionPanels";
+import type {SessionMatch} from "./features/insights/model";
 import type {SessionCompletion} from "./lib/sessionCompletion";
 import WorkoutReportPanel from "./features/insights/WorkoutReportPanel";
 import WorkoutFeedbackPanel from "./features/insights/WorkoutFeedbackPanel";
@@ -128,6 +132,9 @@ type Dialog =
   | { kind: "review-health"; enrollment: Enrollment }
   | { kind: "weekdays"; plan: PlanDefinition; enrollment: Enrollment }
   | { kind: "session"; session: ScheduledSession }
+  | { kind: "link-session"; sessionId:string; workoutId?:string }
+  | { kind: "link-workout"; workoutId:string }
+  | { kind: "move-session"; sessionId:string }
   | { kind: "edit"; workout: Workout }
   | { kind: "report"; workoutId: string }
   | { kind: "profile" }
@@ -193,6 +200,9 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
   const [toolkitSessionId, setToolkitSessionId] = useState<string>();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [week, setWeek] = useState(getWeekStart(today));
+  const [calendarFocus,setCalendarFocus]=useState<{date:string;nonce:number}>();
+  const [pendingSessionAction,setPendingSessionAction]=useState<{check:(state:AppState)=>boolean;message:string;finish:()=>void}>();
+  const [sessionActionError,setSessionActionError]=useState("");
   const pageDraftDirty = useRef(false);
   const confirmLeavePage = () => {
     if (pageDraftDirty.current && !window.confirm("Discard the unsaved entry on this screen?")) return false;
@@ -215,6 +225,12 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
   const scopeEpoch = useRef(getAccountScopeEpoch());
   const accountIsCurrent = () => mounted.current && scopeEpoch.current === getAccountScopeEpoch();
   const state = demo ?? real;
+  useEffect(()=>{
+    if(!pendingSessionAction)return;
+    setPendingSessionAction(undefined);
+    if(pendingSessionAction.check(state)){setNotice(pendingSessionAction.message);pendingSessionAction.finish();}
+    else setSessionActionError("The workout or calendar changed before saving. Review the current records and try again.");
+  },[state,pendingSessionAction]);
    const weekStartsOn = state.profile.weekStartsOn ?? 1;
   const previousWeek = useRef({ today, weekStartsOn });
   useEffect(() => {
@@ -294,7 +310,20 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
       ),
     [state.enrollments, state.overrides, state.personalPlans, state.planning],
   );
+  // Reconcile after the current import/sync batch and never while the
+  // athlete is selecting a link, editing a workout or moving a session.
+  useEffect(()=>{
+    if(!loaded||!persistenceReady||demo||dialog||pageDraftDirty.current)return;
+    const timer=window.setTimeout(()=>{
+      if(!accountIsCurrent()||pageDraftDirty.current)return;
+      setReal(current=>reconcileAutomaticMatches(current,currentSessionSchedule(current),today));
+    },500);
+    return()=>window.clearTimeout(timer);
+  },[loaded,persistenceReady,demo,dialog,today,page,real.workouts,real.insights,real.enrollments,real.overrides,real.personalPlans,real.planning]);
   const completion = useMemo(()=>completionIndex(state,baseSchedule,today),[state,baseSchedule,today]);
+  const linkedSessionIds=useMemo(()=>new Set((state.insights?.matches??[]).map(m=>m.sessionId)),[state.insights?.matches]);
+  const actionSession=dialog?.kind==="link-session"||dialog?.kind==="move-session"?baseSchedule.find(s=>s.id===dialog.sessionId):undefined;
+  const linkWorkout=dialog?.kind==="link-workout"?state.workouts.find(w=>w.id===dialog.workoutId):undefined;
   const schedule = useMemo(()=>displayCompletionSchedule(baseSchedule,completion),[baseSchedule,completion]);
   const todayRows = useMemo(()=>todayCompletionRows(state,baseSchedule,completion,today),[state,baseSchedule,completion,today]);
   const coachingRecommendations=useMemo(()=>page==="today"||page==="plan"&&planWorkspace==="journal"?evaluateCoachingRules(state,baseSchedule,today):[],[state,baseSchedule,today,page,planWorkspace]);
@@ -305,6 +334,23 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
     if (demo) setDemo((s) => fn(s!));
     else setReal(fn);
   };
+  const queueSessionAction=(action:(current:AppState)=>AppState,check:(current:AppState)=>boolean,message:string,finish:()=>void)=>{
+    if(pendingSessionAction)throw new Error("A workout change is already being saved.");
+    const next=action(state);
+    setSessionActionError("");
+    update(current=>{
+      if(current===state)return next;
+      try{return action(current);}catch{return current;}
+    });
+    setPendingSessionAction({check,message,finish});
+  };
+  const openSessionLink=(session:ScheduledSession,workoutId?:string)=>{setSessionActionError("");setDialog({kind:"link-session",sessionId:session.id,workoutId});};
+  const openWorkoutLink=(workout:Workout)=>{
+    const match=state.insights?.matches.find(m=>m.workoutId===workout.id);
+    const s=match?baseSchedule.find(s=>s.id===match.sessionId):undefined;
+    if(s)openSessionLink(s,workout.id);else{setSessionActionError("");setDialog({kind:"link-workout",workoutId:workout.id});}
+  };
+  const openQuickMove=(session:ScheduledSession)=>{setSessionActionError("");setDialog({kind:"move-session",sessionId:session.id});};
   useEffect(() => {
     let active = true;
     mounted.current = true;
@@ -700,7 +746,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                     <button className="button primary" onClick={() => setDialog({ kind: "log" })}><Plus size={17} /> Log activity</button>
                     <button className="button secondary" onClick={() => { setToolkitSection("review"); setPlanWorkspace("athlete"); navigate("plan"); }}>Review week</button>
                   </div>
-                  <TodayWorkouts today={today} sessions={todayRows.sessions} unlinked={todayRows.unlinked} onSession={session=>setDialog({kind:"session",session})} onReport={workout=>setDialog({kind:"report",workoutId:workout.id})}/>
+                  <TodayWorkouts today={today} sessions={todayRows.sessions} unlinked={todayRows.unlinked} onSession={session=>setDialog({kind:"session",session})} onReport={workout=>setDialog({kind:"report",workoutId:workout.id})} onLink={openSessionLink} onMove={openQuickMove} onLinkWorkout={openWorkoutLink}/>
                   {(state.athlete?.strength??[]).some(b=>b.date===today)&&<section className="panel"><p className="eyebrow">STRENGTH TODAY</p><h3>Strength sessions</h3>
                     {(state.athlete?.strength??[]).filter(b=>b.date===today).map(b=><div key={b.id} className="strength-booking-row"><div><strong>{strengthBookingTitle(b)}</strong><p>{b.durationMin} min booked · {strengthBookingStatus(b)}{b.log?.durationMin===undefined?"":" · "+b.log.durationMin+" min actual"}</p></div><button type="button" className="button secondary" onClick={()=>{if(confirmLeavePage()){setToolkitSection("strength");setToolkitSessionId(b.id);setPlanWorkspace("athlete");navigate("plan");}}}>{b.log?"View strength log":b.routine&&b.status!=="skipped"?"View / log sets":"View strength"}</button></div>)}
                   </section>}
@@ -742,6 +788,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                         week={week}
                         weekStartsOn={weekStartsOn}
                         onWeekStartChange={value => update(current => ({ ...current, profile: { ...current.profile, weekStartsOn: value } }))}
+                        focusDate={calendarFocus} linkedSessionIds={linkedSessionIds} onLink={openSessionLink} onMove={openQuickMove}
                         sessions={weekSessions}
                         onChange={setWeek}
                         onSession={(s) =>
@@ -999,6 +1046,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                           week={week}
                           weekStartsOn={weekStartsOn}
                           onWeekStartChange={value => update(current => ({ ...current, profile: { ...current.profile, weekStartsOn: value } }))}
+                          focusDate={calendarFocus} linkedSessionIds={linkedSessionIds} onLink={openSessionLink} onMove={openQuickMove}
                           sessions={weekSessions}
                           onChange={setWeek}
                           onSession={(s) =>
@@ -1672,7 +1720,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
       ) : null}
       {dialog?.kind==="report" ? (
         <Modal key={"report:"+dialog.workoutId} title="Workout report" subtitle="Recorded evidence, athlete feedback and current plan context." wide onClose={()=>setDialog(null)}>
-          {reportWorkout?<><WorkoutCloudPanel state={state} workout={reportWorkout} disabled={!!demo} onManage={()=>{setDialog(null);navigate("data");}} onDeleteLocal={id=>update(st=>({...st,workouts:st.workouts.map(w=>w.id===id?{...w,cloudTrack:undefined,...(isCloudBacked(w)?{track:undefined,nativeDetailsDisabled:true}:{})}:w)}))}/><section className="panel"><h3>Fueling and hydration</h3><button className="button secondary" type="button" onClick={()=>{setDialog(null);setToolkitSessionId(reportWorkout.id);setToolkitSection("fuel");setPlanWorkspace("athlete");navigate("plan");}}>Log or review actual intake</button></section><WorkoutReportPanel state={state} schedule={schedule} workoutId={reportWorkout.id} onSaveObservation={report=>{update(st=>recordWorkoutObservation(st,report));setNotice("Workout observation saved in Coaching journal.");}} onOpenJournal={()=>{setDialog(null);setPlanWorkspace("journal");navigate("plan");}} onEdit={()=>setDialog({kind:"edit",workout:reportWorkout})}/></>:<p>This activity is no longer available. Close this report and select another activity.</p>}
+          {reportWorkout?<><div className="button-row"><button className="button secondary" type="button" onClick={()=>openWorkoutLink(reportWorkout)}>{state.insights?.matches.some(m=>m.workoutId===reportWorkout.id)?"Manage plan link":"Link to planned workout"}</button></div><WorkoutCloudPanel state={state} workout={reportWorkout} disabled={!!demo} onManage={()=>{setDialog(null);navigate("data");}} onDeleteLocal={id=>update(st=>({...st,workouts:st.workouts.map(w=>w.id===id?{...w,cloudTrack:undefined,...(isCloudBacked(w)?{track:undefined,nativeDetailsDisabled:true}:{})}:w)}))}/><section className="panel"><h3>Fueling and hydration</h3><button className="button secondary" type="button" onClick={()=>{setDialog(null);setToolkitSessionId(reportWorkout.id);setToolkitSection("fuel");setPlanWorkspace("athlete");navigate("plan");}}>Log or review actual intake</button></section><WorkoutReportPanel state={state} schedule={schedule} workoutId={reportWorkout.id} onSaveObservation={report=>{update(st=>recordWorkoutObservation(st,report));setNotice("Workout observation saved in Coaching journal.");}} onOpenJournal={()=>{setDialog(null);setPlanWorkspace("journal");navigate("plan");}} onEdit={()=>setDialog({kind:"edit",workout:reportWorkout})}/></>:<p>This activity is no longer available. Close this report and select another activity.</p>}
         </Modal>
       ):null}
       {dialog?.kind === "edit" ? (
@@ -1822,15 +1870,46 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
           />
         </Modal>
       ) : null}
+      {dialog?.kind==="link-session" ? (
+        <Modal key={"link-session:"+dialog.sessionId} title="Link recorded workout" subtitle="Select the actual activity for this planned workout." onClose={()=>setDialog(null)}>
+          {guard=><>{sessionActionError&&<p className="alert error" role="alert">{sessionActionError}</p>}{actionSession?<SessionLinkPanel state={state} session={actionSession} today={today} initialWorkoutId={dialog.workoutId} busy={!!pendingSessionAction}
+            onSave={input=>queueSessionAction(current=>saveSessionLink(current,currentSessionSchedule(current),input,today),
+              current=>current.insights?.matches.some(m=>m.sessionId===input.sessionId&&m.workoutId===input.workoutId&&m.outcome===input.outcome&&!m.origin)===true,
+              "Workout linked.",()=>setDialog({kind:"session",session:actionSession}))}
+            onRemove={expected=>queueSessionAction(current=>removeSessionLink(current,expected),current=>!current.insights?.matches.some(m=>m.sessionId===expected.sessionId),"Workout unlinked.",()=>setDialog({kind:"session",session:actionSession}))}
+            onReport={id=>guard(()=>setDialog({kind:"report",workoutId:id}))}
+            onLog={()=>guard(()=>setDialog({kind:"log",sport:actionSession.sport,session:actionSession}))}/>:<p>This session is no longer on your calendar.</p>}</>}
+        </Modal>
+      ):null}
+      {dialog?.kind==="link-workout" ? (
+        <Modal key={"link-workout:"+dialog.workoutId} title="Link to planned workout" subtitle="Choose which planned workout this recording belongs to." onClose={()=>setDialog(null)}>
+          {sessionActionError&&<p className="alert error" role="alert">{sessionActionError}</p>}
+          {linkWorkout?<WorkoutPlanPicker state={state} schedule={baseSchedule} workout={linkWorkout} today={today} busy={!!pendingSessionAction}
+            onChoose={s=>openSessionLink(s,linkWorkout.id)}
+            onRemove={expected=>queueSessionAction(current=>removeSessionLink(current,expected),current=>!current.insights?.matches.some(m=>m.sessionId===expected.sessionId),"Old plan link removed.",()=>{})}/>:<p>This recording is no longer available.</p>}
+        </Modal>
+      ):null}
+      {dialog?.kind==="move-session" ? (
+        <Modal key={"move-session:"+dialog.sessionId} title="Reschedule workout" subtitle="Pick a new day. Review any calendar or training conflicts before saving." onClose={()=>setDialog(null)}>
+          {sessionActionError&&<p className="alert error" role="alert">{sessionActionError}</p>}
+          {actionSession?<QuickMovePanel state={state} schedule={baseSchedule} session={actionSession} today={today} busy={!!pendingSessionAction}
+            onMove={preview=>queueSessionAction(current=>applyQuickMove(current,preview,today),current=>current.overrides[preview.sessionId]?.date===preview.to,
+              "Workout moved to "+prettyDate(preview.to,{weekday:"short",month:"short",day:"numeric"})+".",()=>{
+                setWeek(getWeekStart(preview.to,weekStartsOn));setCalendarFocus(previous=>({date:preview.to,nonce:(previous?.nonce??0)+1}));setDialog(null);
+              })}/>:<p>This session is no longer on your calendar.</p>}
+        </Modal>
+      ):null}
       {dialog?.kind === "session" && editSession ? (
         <Modal key={"session:"+editSession.id}
           title={editSession.title}
-          subtitle={`${sportNames[dialog.session.sport]} · ${prettyDate(dialog.session.date, { weekday: "long", month: "long", day: "numeric" })}`}
+          subtitle={`${sportNames[editSession.sport]} · ${prettyDate(editSession.date, { weekday: "long", month: "long", day: "numeric" })}`}
           onClose={() => setDialog(null)}
         >
           {guard => <SessionForm
             session={editSession}
             completion={sessionCompletion}
+            onLink={editSession.status!=="skipped"||sessionCompletion?.match?()=>guard(()=>openSessionLink(editSession)):undefined}
+            onReschedule={canQuickMove(state,editSession)?()=>guard(()=>openQuickMove(editSession)):undefined}
             onReport={sessionCompletion?.workout ? ()=>guard(()=>setDialog({kind:"report",workoutId:sessionCompletion.workout!.id})) : undefined}
             plan={allPlans.find((p) =>
               state.enrollments.some(
@@ -1991,6 +2070,7 @@ function WeekCalendar({
   sessions,
   onChange,
   onSession,
+  onLink,onMove,linkedSessionIds,focusDate,
   expanded = false,
   weekStartsOn = 1,
   onWeekStartChange,
@@ -2001,10 +2081,15 @@ function WeekCalendar({
   sessions: ScheduledSession[];
   onChange: (d: string) => void;
   onSession: (s: ScheduledSession) => void;
+  onLink?: (s:ScheduledSession)=>void;
+  onMove?: (s:ScheduledSession)=>void;
+  linkedSessionIds?:Set<string>;
+  focusDate?:{date:string;nonce:number};
   expanded?: boolean;
 }) {
   const today = dateKey(new Date());
-  const [selectedDate, setSelectedDate] = useState(today);
+  const [selectedDate, setSelectedDate] = useState(focusDate?.date??today);
+  useEffect(()=>{if(focusDate)setSelectedDate(focusDate.date);},[focusDate]);
   const activeDate = selectedDate >= week && selectedDate <= addDays(week, 6) ? selectedDate : week;
   const daySessions = sessions.filter(session => session.date === activeDate);
   return (
@@ -2053,9 +2138,9 @@ function WeekCalendar({
         </div>
         <div className="day-agenda">
           <h3>{prettyDate(activeDate, { weekday: "long", month: "short", day: "numeric" })}</h3>
-          {daySessions.length ? daySessions.map(session => <button className={`agenda-session ${session.sport}`} key={session.id} onClick={() => onSession(session)}>
+          {daySessions.length ? daySessions.map(session => <div className="agenda-session-wrap" key={session.id}><button className={`agenda-session ${session.sport}`} onClick={() => onSession(session)}>
             <SportIcon sport={session.sport} /><span><strong>{session.title}</strong><small>{session.durationMin !== undefined ? minutes(session.durationMin) : "Duration not specified"} · {session.beforeContinuation && session.status === "planned" ? "Unconfirmed history" : session.status === "done" ? "Completed" : session.status === "skipped" ? "Skipped" : "Planned"}</small></span><ChevronRight size={18} />
-          </button>) : <p className="muted">No sessions scheduled for this day.</p>}
+          </button>{(onLink||onMove)&&<div className="agenda-quick-actions">{onLink&&(session.status!=="skipped"||linkedSessionIds?.has(session.id))&&<button type="button" className="text-button" onClick={()=>onLink(session)}>{linkedSessionIds?.has(session.id)?"Manage link":"Link workout"}</button>}{onMove&&session.status==="planned"&&!session.beforeContinuation&&!linkedSessionIds?.has(session.id)&&<button type="button" className="text-button" onClick={()=>onMove(session)}>Reschedule</button>}</div>}</div>) : <p className="muted">No sessions scheduled for this day.</p>}
         </div>
       </div>
       <div className="calendar-grid">
@@ -2953,7 +3038,7 @@ function SessionForm({
   session: s,
   plan,
   completion,
-  onReport,
+  onReport,onLink,onReschedule,
   onSave,
   onLog,
   onFuel,
@@ -2963,12 +3048,13 @@ function SessionForm({
   plan?: PlanDefinition;
   completion?: SessionCompletion;
   onReport?: ()=>void;
+  onLink?:()=>void;
+  onReschedule?:()=>void;
   onSave: (value: AppState["overrides"][string]) => void;
   onLog: () => void;
   onFuel: () => void;
   onChoosePlan: () => void;
 }) {
-  const [date, setDate] = useState(s.date);
   const [duration, setDuration] = useState(
     s.durationMin === undefined ? "" : String(s.durationMin),
   );
@@ -2996,12 +3082,8 @@ function SessionForm({
           return;
         }
         onSave({
-          date,
-          status,
-          ...(duration &&
-          (!s.substitutionSource || Number(duration) !== s.durationMin)
-            ? { durationMin: Number(duration) }
-            : {}),
+          ...(status!==s.status?{status}:{}),
+          ...(duration&&Number(duration)!==s.durationMin?{durationMin:Number(duration)}:{}),
         });
       }}
     >
@@ -3018,6 +3100,15 @@ function SessionForm({
       </div>
       {skills ? <SwimLessonContext /> : null}
       {s.beforeContinuation && s.status === "planned" ? <p className="info-strip">This workout comes before the point where you resumed the plan. Review your Apple Health activities or update its status to record what you completed.</p> : null}
+      {completion?.match&&<div className="info-strip"><strong>{completionLabel(completion)}</strong>
+        {completion.workout&&<p>{completion.workout.date} · {minutes(completion.workout.durationMin)}{completion.workout.distanceKm===undefined?"":" · "+distanceLabel(completion.workout.distanceKm,completion.workout.sport)}</p>}
+        {completion.detail&&<p className="tiny">{completion.detail}</p>}</div>}
+      <div className="session-primary-actions">
+        {onReport&&<button className="button primary" type="button" onClick={onReport}>View analysis <ArrowRight size={16}/></button>}
+        {onLink&&<button className={completion?.match?"button secondary":"button primary"} type="button" onClick={onLink}>{completion?.match?"Manage link":"Link recorded workout"}</button>}
+        {!completion?.match&&<button className="button secondary" type="button" onClick={onLog}><Plus size={17}/> Log manually</button>}
+        {onReschedule&&<button className="button secondary" type="button" onClick={onReschedule}><CalendarDays size={16}/> Reschedule</button>}
+      </div>
       <div className="session-guidance">
         <h3>
           {guideOnly
@@ -3059,25 +3150,10 @@ function SessionForm({
           ) : null}
         </details>
       </div>
-      {completion?.match?<div className="info-strip">
-        <strong>{completionLabels[completion.kind]}</strong>
-        {completion.workout&&<p>{completion.workout.date} · {minutes(completion.workout.durationMin)}{completion.workout.distanceKm===undefined?"":" · "+distanceLabel(completion.workout.distanceKm,completion.workout.sport)}</p>}
-        {completion.detail&&<p className="tiny">{completion.detail}</p>}
-        {onReport&&<button className="button primary" type="button" onClick={onReport}>View analysis <ArrowRight size={16}/></button>}
-        <p className="tiny muted">To change the accepted recording or its outcome, unlink or review it in Progress → Workout details & plan matches. A full link is separate from your saved calendar status.</p>
-      </div>:<button className="button primary" type="button" onClick={onLog}><Plus size={17} /> Record workout</button>}
       <button className="text-button" type="button" onClick={onFuel}>Plan fueling for this session <ArrowRight size={16} /></button>
-      <details className="advanced-section"><summary>Adjust date, time or calendar status</summary>
+      <details className="advanced-section"><summary>Adjust time block or calendar status</summary>
+      <p className="tiny muted">Scheduled for {prettyDate(s.date,{weekday:"long",month:"long",day:"numeric"})}. {onReschedule?"Use Reschedule above to move it.":"Linked or completed sessions must be reviewed before moving."}</p>
       <div className="form-grid">
-        <label>
-          Scheduled date
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            required
-          />
-        </label>
         <label>
           Your time block · minutes
           <input
@@ -3101,7 +3177,7 @@ function SessionForm({
       <p className="tiny muted">
         {skills
           ? "Move the date to repeat or rebook this skill. It stays your current lesson until you and your instructor are ready to advance. A time block reserves calendar time; it is not a required practice duration."
-          : "Changing the date or time block is your calendar adaptation. It does not change the publisher’s workout guidance. Moving runs can remove planned rest days."}
+          : "Changing the time block is your calendar adaptation. It does not change the publisher’s workout guidance."}
       </p>
       <fieldset>
         <legend>{skills ? "Lesson progress" : completion?.match ? "Saved calendar status" : "Calendar status"}</legend>
@@ -3151,7 +3227,7 @@ function SessionForm({
       </div>
       </details>
       <p className="tiny muted">
-        Saving a full workout marks this session complete. A partial workout links the activity without marking it complete. Swimming skills lessons require your instructor’s review.
+        Linking a full workout counts as completed. A partial workout or substitution remains separate. Swimming skills lessons require your instructor’s review.
       </p>
     </form>
   );

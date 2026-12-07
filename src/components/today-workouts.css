@@ -10,3 +10,5 @@
 .today-workout-status.is-completed{color:#27805b}
 .today-workout-actions{display:flex;flex-wrap:wrap;gap:8px}
 @media(max-width:480px){.today-workout-actions{width:100%}.today-workout-actions .button{flex:1;justify-content:center;min-width:0}.today-workout-row>.button{width:100%;justify-content:center}}
+
+.today-workout-actions .button{white-space:normal;min-height:42px;text-align:center}.today-workout-actions{max-width:100%}@media(max-width:480px){.today-workout-actions .button{flex:1 1 130px}}

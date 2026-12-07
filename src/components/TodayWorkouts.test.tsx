@@ -15,3 +15,10 @@ describe("today linked workout view",()=>{
     expect(html).not.toContain("Completed · linked activity");
   });
 });
+
+// Quick actions are visible before opening any advanced settings.
+it("exposes linking and reschedule directly on today's unfinished workouts",()=>{
+ const s:ScheduledSession={id:"quick",enrollmentId:"e",templateId:"t",sport:"run",date:"2026-12-07",week:1,sequence:1,title:"Easy run",distanceKm:8,detail:"",sourceUrl:"",status:"planned"};
+ const html=renderToStaticMarkup(<TodayWorkouts today={s.date} sessions={[{session:s,kind:"planned"}]} unlinked={[]} onSession={()=>{}} onReport={()=>{}} onLink={()=>{}} onMove={()=>{}}/>);
+ expect(html).toContain("Link workout");expect(html).toContain("Reschedule");
+});

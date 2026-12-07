@@ -21,6 +21,7 @@ import {
   includedWorkouts,
   matchSuggestions,
   matchWorkout,
+  unlinkWorkout,
   sourcePrescription,
   effectivePrescription,
   validateWorkoutDetail,
@@ -156,8 +157,7 @@ export default function InsightsHub({
       <section className="tk-card">
         <h3>Match a recorded activity</h3>
         <p>
-          Suggestions use the same sport within two calendar days. Review every
-          choice. An accepted full same-sport match is displayed as completed without overwriting the saved calendar status. Partial and substitution outcomes stay separate; skills lessons still require their own completion check.
+          Suggestions use the same sport within two calendar days. You can also link directly from the planned workout. Recent unambiguous same-day matches can link automatically; review all other choices. An accepted full same-sport match is displayed as completed without overwriting the saved calendar status. Partial and substitution outcomes stay separate; skills lessons still require their own completion check.
         </p>
         <label>
           Recorded activity
@@ -313,19 +313,14 @@ export default function InsightsHub({
                           </small>
                         )}
                       </td>
-                      <td>{m.outcome === "full" ? "Completed in full" : m.outcome === "partial" ? "Partially completed" : "Replacement workout"}</td>
+                      <td>{m.origin==="automatic"?"Automatically linked · compatible volume":m.outcome === "full" ? "Completed in full" : m.outcome === "partial" ? "Partially completed" : "Replacement workout"}</td>
                       <td>
                         <button
                           type="button"
                           onClick={() =>
                             save(
-                              {
-                                ...insights,
-                                matches: insights.matches.filter(
-                                  (x) => x.sessionId !== m.sessionId,
-                                ),
-                              },
-                              "Link removed. Linked completion is removed; your activity and independently saved calendar status are kept.",
+                              unlinkWorkout(insights,m.sessionId),
+                              "Link removed. Your activity and independently saved calendar status are kept. This recording will not be auto-linked again.",
                             )
                           }
                         >
@@ -761,7 +756,7 @@ function MatchingEditor({
     >
       <p className="tk-full">
         {suggestions.length > 1
-          ? `${suggestions.length} possible nearby sessions. Choose explicitly; no match is automatic.`
+          ? `${suggestions.length} possible nearby sessions. Choose explicitly.`
           : suggestions.length === 1
             ? "One nearby session suggested. Review the targets before accepting."
             : "No nearby same-sport suggestion. Leave unmatched or choose a session manually."}
