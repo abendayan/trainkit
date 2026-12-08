@@ -7,16 +7,22 @@ import UserNotifications
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
-    var window: UIWindow?
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        // Process-wide services must still start on a HealthKit background wake,
+        // when UIKit has not connected a window scene.
         NativeAccount.shared.configure()
         CoachingPush.shared.start()
         HealthSync.shared.start()
-        let window = UIWindow(frame: UIScreen.main.bounds)
-        window.rootViewController = CompanionViewController()
-        self.window = window
-        window.makeKeyAndVisible()
         return true
+    }
+
+    func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        // Keep one training window: the bundled loopback origin and account
+        // state are deliberately shared, not independent document windows.
+        let configuration = UISceneConfiguration(name: "Trainkit", sessionRole: connectingSceneSession.role)
+        configuration.sceneClass = UIWindowScene.self
+        configuration.delegateClass = SceneDelegate.self
+        return configuration
     }
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         CoachingPush.shared.registered(deviceToken)
@@ -25,6 +31,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         CoachingPush.shared.registrationFailed()
     }
     func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
+        Self.handleAuthCallback(url)
+    }
+    static func handleAuthCallback(_ url: URL) -> Bool {
         guard NativeAccount.shared.isConfigured,
               url.scheme == Bundle.main.bundleIdentifier, url.host == "callback" else { return false }
         Task { _ = try? await Clerk.shared.handle(url) }
@@ -48,6 +57,7 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
     private var launchTimeout: DispatchWorkItem?
     private var interfaceReady = false
     private var automaticReloads = 0
+    private var sceneDisconnected = false
     private let launchLog = Logger(subsystem: "app.trainkit.companion", category: "Launch")
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -126,17 +136,17 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
             launchPanel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -28),
             launchRetry.heightAnchor.constraint(greaterThanOrEqualToConstant: 48)
         ])
-        NotificationCenter.default.addObserver(self, selector: #selector(resume), name: UIApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(accountChanged), name: .trainkitAccountChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(healthSyncChanged), name: .trainkitHealthSyncChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(coachingPushOpened), name: .trainkitCoachingPushOpened, object: nil)
         startLocalServer()
     }
     private func startLocalServer() {
+        guard !sceneDisconnected else { return }
         showLaunchStatus("Opening Trainkit…", busy: true)
         server.start { [weak self] error in
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, !self.sceneDisconnected else { return }
                 if let error {
                     self.launchLog.error("Local server failed: \((error as NSError).code)")
                     self.showLaunchStatus("Trainkit could not start its local training screen. Your saved data is preserved. Try again.", busy: false)
@@ -156,7 +166,7 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
         showLaunchStatus("Opening Trainkit…", busy: true)
         launchTimeout?.cancel()
         let timeout = DispatchWorkItem { [weak self] in
-            guard let self, !self.interfaceReady else { return }
+            guard let self, !self.sceneDisconnected, !self.interfaceReady else { return }
             self.launchLog.error("Training interface did not render before launch timeout")
             self.showLaunchStatus("Trainkit could not finish opening its training screen. Your saved data is preserved. Try again.", busy: false)
         }
@@ -192,10 +202,31 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
             showLaunchStatus("Trainkit’s training screen stopped. Your saved data is preserved. Try again.", busy: false)
         }
     }
-    @objc private func resume() {
+    /// Foreground work follows the visible scene, rather than app-wide UI
+    /// lifecycle notifications. HealthSync's process-wide observer stays alive.
+    func sceneBecameActive() {
+        guard !sceneDisconnected else { return }
         HealthSync.shared.foreground()
         dispatchEvent("trainkit-foreground")
         Task { await NativeAccount.shared.refresh() }
+    }
+
+    /// UIKit may discard a background scene and later reconnect it. Release
+    /// the fixed-port listener and WebKit's retaining message handler, but
+    /// never clear IndexedDB, website data, Keychain, or HealthKit state.
+    func disconnectScene() {
+        guard !sceneDisconnected else { return }
+        sceneDisconnected = true
+        launchTimeout?.cancel()
+        launchTimeout = nil
+        documentID = UUID()
+        pendingRequests.removeAll()
+        NotificationCenter.default.removeObserver(self)
+        webView?.stopLoading()
+        webView?.navigationDelegate = nil
+        webView?.uiDelegate = nil
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: "trainkit")
+        server.stop()
     }
     @objc private func healthSyncChanged() { dispatchEvent("trainkit-health-sync") }
     @objc private func coachingPushOpened() { dispatchEvent("trainkit-coaching-push") }
@@ -207,7 +238,7 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
         if account.userID != nil { signInController?.dismiss(animated: true) }
     }
     private func dispatchEvent(_ name: String, detail: Any = NSNull()) {
-        guard let url = webView?.url, BundleServer.isLocal(url) else { return }
+        guard !sceneDisconnected, let url = webView?.url, BundleServer.isLocal(url) else { return }
         webView.callAsyncJavaScript("window.dispatchEvent(new CustomEvent(name, {detail}));", arguments: ["name": name, "detail": detail], in: nil, in: .page, completionHandler: nil)
     }
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -240,7 +271,7 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
             view.window != nil && presentedViewController == nil
     }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.webView === webView, message.frameInfo.isMainFrame,
+        guard !sceneDisconnected, message.webView === webView, message.frameInfo.isMainFrame,
               message.frameInfo.securityOrigin.protocol == "http", message.frameInfo.securityOrigin.host == "127.0.0.1", message.frameInfo.securityOrigin.port == 43127,
               let url = message.frameInfo.request.url, BundleServer.isLocal(url),
               let body = message.body as? [String: Any], let id = body["id"] as? String, !id.isEmpty, id.count <= 100,
@@ -422,7 +453,7 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
     }
     private func reply(_ id: String, document: UUID, result: Any?, error: Error?) {
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.documentID == document, self.pendingRequests.remove(id) != nil,
+            guard let self, !self.sceneDisconnected, self.documentID == document, self.pendingRequests.remove(id) != nil,
                   let url = self.webView.url, BundleServer.isLocal(url) else { return }
             let resolvedResult: Any
             if let session = result as? NativeSession {

@@ -108,6 +108,16 @@ jobs:
           build_number="$((1000 + GITHUB_RUN_NUMBER)).${GITHUB_RUN_ATTEMPT}"
           echo "IOS_BUILD_NUMBER=$build_number" >> "$GITHUB_ENV"
 
+      - name: Verify iOS 27 simulator launch and relaunch
+        timeout-minutes: 22
+        run: |
+          set -euo pipefail
+          xcodebuild -project ios/Trainkit.xcodeproj -scheme Trainkit \
+            -configuration Release -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/trainkit-simulator" \
+            CODE_SIGNING_ALLOWED=NO build
+          python3 -B ios/check_simulator_launch.py "$RUNNER_TEMP/trainkit-simulator/Build/Products/Release-iphonesimulator/Trainkit.app" | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Install signing credentials
         env:
           IOS_DISTRIBUTION_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}

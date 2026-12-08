@@ -14,6 +14,16 @@ def info(**changes):
         "DTSDKName": "iphoneos27.2",
         "MinimumOSVersion": "17.0",
         "UILaunchScreen": {},
+        "UIApplicationSceneManifest": {
+            "UIApplicationSupportsMultipleScenes": False,
+            "UISceneConfigurations": {
+                "UIWindowSceneSessionRoleApplication": [{
+                    "UISceneConfigurationName": "Trainkit",
+                    "UISceneClassName": "UIWindowScene",
+                    "UISceneDelegateClassName": "Trainkit.SceneDelegate",
+                }],
+            },
+        },
         "CFBundleExecutable": "Trainkit",
         **changes,
     }
@@ -48,6 +58,22 @@ class ReleaseSDKTests(unittest.TestCase):
         del missing_launch["UILaunchScreen"]
         with self.assertRaises(ValueError):
             check_plist(missing_launch)
+
+    def test_requires_scene_manifest_for_ios_27(self):
+        missing = info()
+        del missing["UIApplicationSceneManifest"]
+        with self.assertRaisesRegex(ValueError, "UIScene"):
+            check_plist(missing)
+        for manifest in (None, {}, {"UIApplicationSupportsMultipleScenes": True}, {
+            "UIApplicationSupportsMultipleScenes": False,
+            "UISceneConfigurations": {"UIWindowSceneSessionRoleApplication": []}
+        }):
+            with self.subTest(manifest=manifest), self.assertRaises(ValueError):
+                check_plist(info(UIApplicationSceneManifest=manifest))
+        wrong = info()
+        wrong["UIApplicationSceneManifest"]["UISceneConfigurations"]["UIWindowSceneSessionRoleApplication"][0]["UISceneDelegateClassName"] = "Trainkit.AppDelegate"
+        with self.assertRaisesRegex(ValueError, "scene delegate"):
+            check_plist(wrong)
 
     def test_executable_sdk(self):
         self.assertEqual(check_executable(macho()), ["27.2"])

@@ -48,6 +48,14 @@ final class BundleServer {
             listener.start(queue: queue)
         } catch { completion(error) }
     }
+    /// A disconnected scene must release the loopback port before reconnect.
+    /// This changes no persisted web data or origin.
+    func stop() {
+        listener?.cancel()
+        listener = nil
+    }
+    deinit { listener?.cancel() }
+
     private func receive(_ connection: NWConnection, buffered: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 16384) { [weak self] data, _, complete, error in
             var bytes = buffered

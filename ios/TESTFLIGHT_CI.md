@@ -10,6 +10,12 @@ Apple requires the iOS/iPadOS 27 SDK or newer for App Store Connect uploads star
 
 The workflow checks the actual `xcodebuild -version` and `xcrun --sdk iphoneos --show-sdk-version` before tests or signing. After export and before upload, `ios/check_release_sdk.py` checks the IPA's main application Info.plist and the executable's Mach-O build-version load commands using `vtool`. An old/missing SDK, simulator platform, unexpected deployment target, or missing launch-screen declaration fails the build before submission. The verified versions are written to the GitHub Actions summary. There is deliberately no fallback to Xcode 26. If the pinned path is removed by GitHub, update it to a supported stable Xcode 27-or-newer installation, keeping the SDK guard. Unit tests cover valid and stale release metadata and executable records.
 
+### Mandatory scene lifecycle and runtime launch gate
+
+Apple's [TN3187](https://developer.apple.com/documentation/technotes/tn3187-migrating-to-the-uikit-scene-based-life-cycle) documents the launch failure when an app linked against iOS 27 still uses the legacy app-delegate window lifecycle. The app now declares one UIWindowScene with Trainkit.SceneDelegate; the app delegate initializes Clerk, HealthKit, and push services at process launch, while the scene delegate owns the window, foreground callbacks and auth callback URLs. Scene disconnection releases the loopback listener and WebKit bridge without deleting user data.
+
+After bundling and before installing release signing credentials, CI builds the actual Release simulator app with Xcode 27.2 and launches it twice on a disposable iOS 27.2 iPhone simulator. The check requires the connected window scene, rendered bundled training interface, and surviving process. A build that cannot launch, or a runner with no usable simulator, cannot upload. No authentication bypass, account fixture or Health permission grant is used. The exported IPA is also checked for the expected scene manifest. This is launch coverage, not a physical-device sign-in or HealthKit test.
+
 The minimum deployment target remains iOS 17.0; SDK and deployment target are separate. Bundle ID, signing, entitlements, build numbering, and internal TestFlight group remain unchanged. No certificate/profile rotation is required solely for this SDK update. Install the new build on a physical device to verify behavior under the new SDK.
 
 ## One-time repository setup

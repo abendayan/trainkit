@@ -195,3 +195,9 @@ The already uploaded build 5 predates this key and is unchanged. Its pending App
 
 - [x] Signed Release Simulator app installed and launched on iPhone 17 Pro / iOS 26.3; welcome/account gate visible. Source-filter interaction changed the synthetic average HR from 160 bpm (two sources) to 140 bpm (Watch A only). Five original-research links visible; 320 px view had no page overflow. Native journal, identity, private WebKit storage and real-TCP bundle server regressions pass.
 - [x] Exact reviewed source and per-file hashes retained beside the IPA in ignored release artifacts (`reviewed-source.tar.gz`, `source-manifest.json`); no environment files, credentials or personal samples included. Later workspace copy edits are preserved and do not retroactively change this tested upload.
+
+## iOS 27 launch regression
+
+- [ ] Verify the new Release simulator cold launch and relaunch gate passes.
+- [ ] Verify exported IPA's scene manifest, iOS 27 SDK and iOS 17 minimum deployment target.
+- [ ] Install the next signed TestFlight build over the existing app on an iOS 27 device (do not uninstall). Open, terminate, reopen, background and resume. Confirm existing account-local records and settings remain; verify sign-in callback, Health foreground catch-up and optional notification opening. Physical launch remains unverified until a tester confirms.

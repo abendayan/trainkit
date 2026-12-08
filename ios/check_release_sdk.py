@@ -48,10 +48,26 @@ def check_plist(info):
         "UILaunchScreen", "UILaunchScreens", "UILaunchStoryboardName", "UILaunchStoryboards"
     )):
         raise ValueError("The exported app is missing the required launch-screen declaration.")
+    check_scene_manifest(info)
     executable = info.get("CFBundleExecutable")
     if executable != "Trainkit":
         raise ValueError("Unexpected main executable in exported app.")
     return sdk, executable
+
+
+def check_scene_manifest(info):
+    manifest = info.get("UIApplicationSceneManifest")
+    if not isinstance(manifest, dict) or manifest.get("UIApplicationSupportsMultipleScenes") is not False:
+        raise ValueError("The exported app must adopt the single-window UIScene lifecycle.")
+    configurations = manifest.get("UISceneConfigurations")
+    scenes = configurations.get("UIWindowSceneSessionRoleApplication") if isinstance(configurations, dict) else None
+    if not isinstance(scenes, list) or len(scenes) != 1 or not isinstance(scenes[0], dict):
+        raise ValueError("Missing main application window scene configuration.")
+    scene = scenes[0]
+    if (scene.get("UISceneConfigurationName") != "Trainkit"
+            or scene.get("UISceneClassName") != "UIWindowScene"
+            or scene.get("UISceneDelegateClassName") != "Trainkit.SceneDelegate"):
+        raise ValueError("Missing or incorrect Trainkit window scene delegate.")
 
 
 def check_executable(output):
