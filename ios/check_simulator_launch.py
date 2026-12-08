@@ -12,6 +12,8 @@ import time
 
 BUNDLE_ID = "app.trainkit.companion"
 DEVICE_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
+PREFERRED_DEVICES = ("iPhone 18 Pro", "iPhone 18", "iPhone 17 Pro", "iPhone 17")
+SETUP_ATTEMPTS = 2
 RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 PREDICATE = 'subsystem == "app.trainkit.companion" AND category == "Launch"'
 
@@ -20,6 +22,95 @@ def sim(*args, timeout=90):
     return subprocess.check_output(
         ["xcrun", "simctl", *args], text=True, stderr=subprocess.STDOUT, timeout=timeout
     ).strip()
+
+
+def note(message):
+    print(message, flush=True)
+
+
+def select_device(excluded=()):
+    """Prefer an existing runner device instead of creating a new data image."""
+    runtimes = json.loads(sim("list", "runtimes", "-j", timeout=180))["runtimes"]
+    if not any(r.get("identifier") == RUNTIME and r.get("isAvailable") is True for r in runtimes):
+        raise RuntimeError("The expected iOS 27.2 simulator runtime is unavailable.")
+    devices = json.loads(sim("list", "devices", "available", "-j", timeout=180))["devices"]
+    candidates = [
+        d for d in devices.get(RUNTIME, [])
+        if d.get("isAvailable") is True and d.get("udid") not in excluded
+        and d.get("name", "").startswith("iPhone")
+        and d.get("state") in ("Booted", "Shutdown")
+    ]
+    def rank(d):
+        name = d.get("name")
+        return (d.get("state") != "Booted",
+                PREFERRED_DEVICES.index(name) if name in PREFERRED_DEVICES else len(PREFERRED_DEVICES),
+                name, d["udid"])
+    if candidates:
+        chosen = min(candidates, key=rank)
+        note(f"Using runner simulator {chosen['name']} ({chosen['udid']}).")
+        return chosen["udid"], False
+    device = sim("create", "Trainkit Release Smoke", DEVICE_TYPE, RUNTIME, timeout=180)
+    note(f"Created disposable simulator {device}.")
+    return device, True
+
+
+def wait_for_install_service(device):
+    # Boot completion alone does not prove the app installer is responding.
+    # listapps exercises the simulator's app registry without installing or
+    # launching Trainkit. Every attempt is time bounded.
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
+        try:
+            sim("listapps", device, timeout=30)
+            note("Simulator app registry is responsive.")
+            return
+        except (OSError, subprocess.SubprocessError):
+            time.sleep(5)
+    raise RuntimeError("Simulator app registry did not become responsive.")
+
+
+def boot_and_install(device, app):
+    note("Waiting for simulator boot and data migration.")
+    # -b boots a shutdown device and waits; avoid a second competing boot call.
+    sim("bootstatus", device, "-b", timeout=300)
+    wait_for_install_service(device)
+    note("Installing the Release simulator build (five-minute timeout).")
+    sim("install", device, str(app), timeout=300)
+    # Do not accept a timed-out install or a stale launch of a different app.
+    installed = pathlib.Path(sim("get_app_container", device, BUNDLE_ID, "app", timeout=60))
+    if not (installed / "Trainkit").is_file():
+        raise RuntimeError("Installation did not produce the expected Trainkit executable.")
+    note("Simulator installation verified.")
+
+
+def cleanup(device, created):
+    if not device:
+        return
+    for action in (("shutdown", "delete") if created else ("shutdown",)):
+        try:
+            sim(action, device, timeout=45)
+        except (OSError, subprocess.SubprocessError):
+            note(f"Simulator {action} did not complete during runner cleanup.")
+
+
+def prepare_device(app):
+    """Retry setup only, never a crash or failed render after launch."""
+    excluded = set()
+    for attempt in range(1, SETUP_ATTEMPTS + 1):
+        device, created = None, False
+        try:
+            note(f"Simulator preparation attempt {attempt}/{SETUP_ATTEMPTS}.")
+            device, created = select_device(excluded)
+            excluded.add(device)
+            boot_and_install(device, app)
+            return device, created
+        except (OSError, KeyError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            note(f"Simulator preparation attempt {attempt} failed: {error}")
+            cleanup(device, created)
+            if attempt == SETUP_ATTEMPTS:
+                raise RuntimeError("Simulator preparation exhausted its retries; no launch test or upload permitted.") from error
+            time.sleep(5)
+    raise AssertionError("Unreachable simulator preparation state.")
 
 
 def alive(pid):
@@ -43,17 +134,25 @@ def launch_and_check(device, name):
     if not match:
         raise RuntimeError("Could not obtain Trainkit's simulator process ID.")
     pid = int(match.group(1))
-    deadline = time.monotonic() + 75
-    marker = re.compile(r"Trainkit\[" + str(pid) + r":")
+    deadline = time.monotonic() + 120
+    marker = re.compile(r"\bTrainkit\[" + str(pid) + r"(?::|\])")
     started = False
+    rendered = False
+    note(f"{name}: checking PID {pid} and launch log markers.")
     while time.monotonic() < deadline:
         if not alive(pid):
             raise RuntimeError(f"{name}: Trainkit exited during launch (PID {pid}).")
-        logs = launch_logs(device)
+        try:
+            logs = launch_logs(device)
+        except (OSError, subprocess.SubprocessError):
+            # A temporarily slow log service is not evidence of a successful
+            # launch. Keep checking the process and require both real markers.
+            time.sleep(2)
+            continue
         lines = [line for line in logs.splitlines() if marker.search(line)]
-        if any("Training window scene connected" in line for line in lines):
-            started = True
-        if started and any("Training interface rendered" in line for line in lines):
+        started = started or any("Training window scene connected" in line for line in lines)
+        rendered = rendered or any("Training interface rendered" in line for line in lines)
+        if started and rendered:
             # Catch delayed crashes immediately after the first render.
             time.sleep(3)
             if not alive(pid):
@@ -70,28 +169,18 @@ def main():
     args = parser.parse_args()
     if not (args.app / "Trainkit").is_file():
         parser.exit(1, "Missing built simulator application.\n")
-    device = None
+    device, created = None, False
     try:
-        available = json.loads(sim("list", "runtimes", "-j"))["runtimes"]
-        if not any(r.get("identifier") == RUNTIME and r.get("isAvailable") is True for r in available):
-            raise RuntimeError("The expected iOS 27.2 simulator runtime is unavailable; do not upload without a launch test.")
-        device = sim("create", "Trainkit Release Smoke", DEVICE_TYPE, RUNTIME)
-        sim("boot", device, timeout=120)
-        sim("bootstatus", device, "-b", timeout=180)
-        sim("install", device, str(args.app), timeout=120)
+        device, created = prepare_device(args.app)
+        # Once preparation succeeded, any launch/exit/render failure is fatal.
         launch_and_check(device, "Cold launch")
         sim("terminate", device, BUNDLE_ID)
         launch_and_check(device, "Relaunch")
-        print("iOS 27.2 simulator release launch checks passed.", flush=True)
+        note("iOS 27.2 simulator release launch checks passed.")
     except (OSError, KeyError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Simulator release verification failed: {error}\n")
     finally:
-        if device:
-            for action in ("shutdown", "delete"):
-                try:
-                    sim(action, device, timeout=60)
-                except (OSError, subprocess.SubprocessError):
-                    pass
+        cleanup(device, created)
 
 
 if __name__ == "__main__":
