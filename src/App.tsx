@@ -1,3 +1,8 @@
+import RunningPerformancePanel,{RaceResultForm,RunningSettingsForm,RunningTargetCard} from "./features/insights/RunningPerformancePanel";
+import {buildRunningPerformance,sessionRunningTarget} from "./coaching/runningPerformance";
+import type {RunTarget} from "./coaching/runningPerformance";
+import {emptyRunningCalibration,upsertRaceResult,validateRunningCalibration} from "./coaching/runningCalibration";
+import {emptyInsights} from "./features/insights/model";
 import WeekCalendar from "./components/WeekCalendar";
 import {normalizeExplPlanDistances} from "./lib/explDistance";
 import {metricKm} from "./lib/distanceUnits";
@@ -141,6 +146,8 @@ type Dialog =
   | { kind: "move-session"; sessionId:string }
   | { kind: "edit"; workout: Workout }
   | { kind: "report"; workoutId: string }
+  | {kind:"running-race";workoutId?:string;raceId?:string}
+  | {kind:"running-settings"}
   | { kind: "profile" }
   | { kind: "checkin"; date?: string }
   | { kind: "personal" }
@@ -217,7 +224,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [sportFilter, setSportFilter] = useState<Sport | "all">("all");
-  const [progressWorkspace,setProgressWorkspace]=useState<"overview"|"fitness">("overview");
+  const [progressWorkspace,setProgressWorkspace]=useState<"overview"|"fitness"|"running">("overview");
   const [librarySport, setLibrarySport] = useState<Sport | "all">("all");
   const [libraryMulti, setLibraryMulti] = useState(false);
   const [planSearch, setPlanSearch] = useState("");
@@ -325,6 +332,8 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
     return()=>window.clearTimeout(timer);
   },[loaded,persistenceReady,demo,dialog,today,page,real.workouts,real.insights,real.enrollments,real.overrides,real.personalPlans,real.planning]);
   const completion = useMemo(()=>completionIndex(state,baseSchedule,today),[state,baseSchedule,today]);
+  const runningPerformance=useMemo(()=>buildRunningPerformance(state,baseSchedule,today),[state.workouts,state.insights,baseSchedule,today]);
+  const runningCalibration=state.insights?.runningCalibration??emptyRunningCalibration();
   const actionSession=dialog?.kind==="link-session"||dialog?.kind==="move-session"?baseSchedule.find(s=>s.id===dialog.sessionId):undefined;
   const linkWorkout=dialog?.kind==="link-workout"?state.workouts.find(w=>w.id===dialog.workoutId):undefined;
   const schedule = useMemo(()=>displayCompletionSchedule(baseSchedule,completion),[baseSchedule,completion]);
@@ -741,7 +750,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                     <button className="button primary" onClick={() => setDialog({ kind: "log" })}><Plus size={17} /> Log activity</button>
                     <button className="button secondary" onClick={() => { setToolkitSection("review"); setPlanWorkspace("athlete"); navigate("plan"); }}>Review week</button>
                   </div>
-                  <TodayWorkouts today={today} sessions={todayRows.sessions} unlinked={todayRows.unlinked} onSession={session=>setDialog({kind:"session",session})} onReport={workout=>setDialog({kind:"report",workoutId:workout.id})} onLink={openSessionLink} onMove={openQuickMove} onLinkWorkout={openWorkoutLink}/>
+                  <TodayWorkouts today={today} sessions={todayRows.sessions} unlinked={todayRows.unlinked} runningPerformance={runningPerformance} onSession={session=>setDialog({kind:"session",session})} onReport={workout=>setDialog({kind:"report",workoutId:workout.id})} onLink={openSessionLink} onMove={openQuickMove} onLinkWorkout={openWorkoutLink}/>
                   {(state.athlete?.strength??[]).some(b=>b.date===today)&&<section className="panel"><p className="eyebrow">STRENGTH TODAY</p><h3>Strength sessions</h3>
                     {(state.athlete?.strength??[]).filter(b=>b.date===today).map(b=><div key={b.id} className="strength-booking-row"><div><strong>{strengthBookingTitle(b)}</strong><p>{b.durationMin} min booked · {strengthBookingStatus(b)}{b.log?.durationMin===undefined?"":" · "+b.log.durationMin+" min actual"}</p></div><button type="button" className="button secondary" onClick={()=>{if(confirmLeavePage()){setToolkitSection("strength");setToolkitSessionId(b.id);setPlanWorkspace("athlete");navigate("plan");}}}>{b.log?"View strength log":b.routine&&b.status!=="skipped"?"View / log sets":"View strength"}</button></div>)}
                   </section>}
@@ -1338,8 +1347,12 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
                   <div className="workspace-tabs" role="group" aria-label="Progress workspace">
                     <button type="button" className={`button ${progressWorkspace==="overview"?"primary":"secondary"}`} aria-pressed={progressWorkspace==="overview"} onClick={()=>{if(confirmLeavePage())setProgressWorkspace("overview");}}>Overview</button>
                     <button type="button" className={`button ${progressWorkspace==="fitness"?"primary":"secondary"}`} aria-pressed={progressWorkspace==="fitness"} onClick={()=>{if(confirmLeavePage())setProgressWorkspace("fitness");}}>Fitness</button>
+                    <button type="button" className={`button ${progressWorkspace==="running"?"primary":"secondary"}`} aria-pressed={progressWorkspace==="running"} onClick={()=>{if(confirmLeavePage())setProgressWorkspace("running");}}>Running</button>
                   </div>
-                  {progressWorkspace==="fitness"?<FitnessProgressPanel state={state} schedule={schedule} today={today} onReport={workoutId=>setDialog({kind:"report",workoutId})}/>:<>
+                  {progressWorkspace==="running"?<RunningPerformancePanel performance={runningPerformance} calibration={runningCalibration}
+                    onAdd={()=>setDialog({kind:"running-race"})} onEdit={raceId=>setDialog({kind:"running-race",raceId})}
+                    onRemove={id=>{if(window.confirm("Remove this race reference? Your recorded activity stays unchanged.")){update(current=>{const insights=current.insights??emptyInsights(),calibration=insights.runningCalibration??emptyRunningCalibration();return {...current,insights:{...insights,runningCalibration:{...calibration,races:calibration.races.filter(r=>r.id!==id)}}};});setNotice("Race reference removed.");}}}
+                    onSettings={()=>setDialog({kind:"running-settings"})}/>:progressWorkspace==="fitness"?<FitnessProgressPanel state={state} schedule={schedule} today={today} onReport={workoutId=>setDialog({kind:"report",workoutId})}/>:<>
                   <SportFilters value={sportFilter} onChange={setSportFilter} />
                   <Progress
                     activityTools={<>
@@ -1693,7 +1706,7 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
       ) : null}
       {dialog?.kind==="report" ? (
         <Modal key={"report:"+dialog.workoutId} title="Workout report" subtitle="Recorded evidence, athlete feedback and current plan context." wide onClose={()=>setDialog(null)}>
-          {reportWorkout?<><div className="button-row"><button className="button secondary" type="button" onClick={()=>openWorkoutLink(reportWorkout)}>{state.insights?.matches.some(m=>m.workoutId===reportWorkout.id)?"Manage plan link":"Link to planned workout"}</button></div><WorkoutCloudPanel state={state} workout={reportWorkout} disabled={!!demo} onManage={()=>{setDialog(null);navigate("data");}} onDeleteLocal={id=>update(st=>({...st,workouts:st.workouts.map(w=>w.id===id?{...w,cloudTrack:undefined,...(isCloudBacked(w)?{track:undefined,nativeDetailsDisabled:true}:{})}:w)}))}/><section className="panel"><h3>Fueling and hydration</h3><button className="button secondary" type="button" onClick={()=>{setDialog(null);setToolkitSessionId(reportWorkout.id);setToolkitSection("fuel");setPlanWorkspace("athlete");navigate("plan");}}>Log or review actual intake</button></section><WorkoutReportPanel state={state} schedule={schedule} workoutId={reportWorkout.id} onSaveObservation={report=>{update(st=>recordWorkoutObservation(st,report));setNotice("Workout observation saved in Coaching journal.");}} onOpenJournal={()=>{setDialog(null);setPlanWorkspace("journal");navigate("plan");}} onEdit={()=>setDialog({kind:"edit",workout:reportWorkout})}/></>:<p>This activity is no longer available. Close this report and select another activity.</p>}
+          {reportWorkout?<><div className="button-row"><button className="button secondary" type="button" onClick={()=>openWorkoutLink(reportWorkout)}>{state.insights?.matches.some(m=>m.workoutId===reportWorkout.id)?"Manage plan link":"Link to planned workout"}</button>{reportWorkout.sport==="run"&&reportWorkout.source!=="demo"&&reportWorkout.date<=today&&!state.insights?.excludedWorkoutIds.includes(reportWorkout.id)&&<button className="button secondary" type="button" onClick={()=>setDialog({kind:"running-race",workoutId:reportWorkout.id,raceId:runningCalibration.races.find(r=>r.workoutId===reportWorkout.id)?.id})}>Use as race reference</button>}</div><WorkoutCloudPanel state={state} workout={reportWorkout} disabled={!!demo} onManage={()=>{setDialog(null);navigate("data");}} onDeleteLocal={id=>update(st=>({...st,workouts:st.workouts.map(w=>w.id===id?{...w,cloudTrack:undefined,...(isCloudBacked(w)?{track:undefined,nativeDetailsDisabled:true}:{})}:w)}))}/><section className="panel"><h3>Fueling and hydration</h3><button className="button secondary" type="button" onClick={()=>{setDialog(null);setToolkitSessionId(reportWorkout.id);setToolkitSection("fuel");setPlanWorkspace("athlete");navigate("plan");}}>Log or review actual intake</button></section><WorkoutReportPanel state={state} schedule={schedule} workoutId={reportWorkout.id} onSaveObservation={report=>{update(st=>recordWorkoutObservation(st,report));setNotice("Workout observation saved in Coaching journal.");}} onOpenJournal={()=>{setDialog(null);setPlanWorkspace("journal");navigate("plan");}} onEdit={()=>setDialog({kind:"edit",workout:reportWorkout})}/></>:<p>This activity is no longer available. Close this report and select another activity.</p>}
         </Modal>
       ):null}
       {dialog?.kind === "edit" ? (
@@ -1881,6 +1894,8 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
           {guard => <SessionForm
             session={editSession}
             completion={sessionCompletion}
+            runningTarget={(!sessionCompletion||sessionCompletion.kind==="planned")?sessionRunningTarget(editSession,runningPerformance):undefined}
+            onRunningProfile={()=>guard(()=>{setDialog(null);setProgressWorkspace("running");navigate("progress");})}
             onLink={editSession.status!=="skipped"||sessionCompletion?.match?()=>guard(()=>openSessionLink(editSession)):undefined}
             onReschedule={canQuickMove(state,editSession)?()=>guard(()=>openQuickMove(editSession)):undefined}
             onReport={sessionCompletion?.workout ? ()=>guard(()=>setDialog({kind:"report",workoutId:sessionCompletion.workout!.id})) : undefined}
@@ -1910,6 +1925,30 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
           />}
         </Modal>
       ) : null}
+      {dialog?.kind==="running-race"&&<Modal key={"running-race:"+(dialog.raceId??dialog.workoutId??"manual")} title={dialog.raceId?"Edit race reference":"Add race result"} subtitle="Calibrate your current running fitness." onClose={()=>setDialog(null)}>
+        {dialog.raceId&&!runningCalibration.races.some(r=>r.id===dialog.raceId)?<p>This race reference was removed.</p>:<RaceResultForm state={state} today={today} existing={runningCalibration.races.find(r=>r.id===dialog.raceId)} workout={state.workouts.find(w=>w.id===dialog.workoutId)}
+          onSave={race=>{
+            const expected=state.insights?.runningCalibration;
+            const next=upsertRaceResult(runningCalibration,race);
+            queueSessionAction(current=>{
+              if(current.insights?.runningCalibration!==expected)throw new Error("Running references changed. Reopen and review them.");
+              if(race.workoutId&&current.insights?.excludedWorkoutIds.includes(race.workoutId))throw new Error("The recording was excluded.");
+              return {...current,insights:{...(current.insights??emptyInsights()),runningCalibration:next}};
+            },current=>current.insights?.runningCalibration===next,"Race reference saved.",()=>{setDialog(null);setProgressWorkspace("running");navigate("progress");});
+          }}/>}
+        {sessionActionError&&<p role="alert" className="alert error">{sessionActionError}</p>}
+      </Modal>}
+      {dialog?.kind==="running-settings"&&<Modal key="running-settings" title="Running references" subtitle="Optional heart-rate and mileage anchors." onClose={()=>setDialog(null)}>
+        <RunningSettingsForm calibration={runningCalibration} performance={runningPerformance} today={today} onSave={settings=>{
+          const expected=state.insights?.runningCalibration,next={...runningCalibration,...settings};
+          if(!validateRunningCalibration(next))throw new Error("Invalid running references.");
+          queueSessionAction(current=>{
+            if(current.insights?.runningCalibration!==expected)throw new Error("Running references changed. Reopen and review them.");
+            return {...current,insights:{...(current.insights??emptyInsights()),runningCalibration:next}};
+          },current=>current.insights?.runningCalibration===next,"Running references saved.",()=>setDialog(null));
+        }}/>
+        {sessionActionError&&<p role="alert" className="alert error">{sessionActionError}</p>}
+      </Modal>}
       {dialog?.kind === "profile" ? (
         <Modal
           title="Profile & settings"
@@ -2863,7 +2902,7 @@ function SwimLessonContext() {
 function SessionForm({
   session: s,
   plan,
-  completion,
+  completion,runningTarget,onRunningProfile,
   onReport,onLink,onReschedule,
   onSave,
   onLog,
@@ -2873,6 +2912,8 @@ function SessionForm({
   session: ScheduledSession;
   plan?: PlanDefinition;
   completion?: SessionCompletion;
+  runningTarget?:RunTarget;
+  onRunningProfile?:()=>void;
   onReport?: ()=>void;
   onLink?:()=>void;
   onReschedule?:()=>void;
@@ -2929,6 +2970,7 @@ function SessionForm({
       {completion?.match&&<div className="info-strip"><strong>{completionLabel(completion)}</strong>
         {completion.workout&&<p>{completion.workout.date} · {minutes(completion.workout.durationMin)}{completion.workout.distanceKm===undefined?"":" · "+distanceLabel(completion.workout.distanceKm,completion.workout.sport)}</p>}
         {completion.detail&&<p className="tiny">{completion.detail}</p>}</div>}
+      {!guideOnly&&runningTarget&&<RunningTargetCard target={runningTarget} onProfile={onRunningProfile}/>}
       <div className="session-primary-actions">
         {onReport&&<button className="button primary" type="button" onClick={onReport}>View analysis <ArrowRight size={16}/></button>}
         {onLink&&<button className={completion?.match?"button secondary":"button primary"} type="button" onClick={onLink}>{completion?.match?"Manage link":"Link recorded workout"}</button>}

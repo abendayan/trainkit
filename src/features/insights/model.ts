@@ -1,3 +1,5 @@
+import {validateRunningCalibration} from "../../coaching/runningCalibration";
+import type {RunningCalibration} from "../../coaching/runningCalibration";
 import {normalizeExplPlanDistances} from "../../lib/explDistance";
 import type { AppState, ScheduledSession, Workout } from "../../types";
 import { civilDay } from "../../lib/planner";
@@ -43,6 +45,7 @@ export interface InsightsState {
   autoMatchBlockedPairs?: {sessionId:string;workoutId:string}[];
   perWorkout: Record<string, WorkoutDetail>;
   ftpHistory: FtpEntry[];
+  runningCalibration?:RunningCalibration;
 }
 export const emptyInsights = (): InsightsState => ({
   matches: [],
@@ -146,6 +149,7 @@ export function validateInsights(v: unknown): v is InsightsState {
     !optional(v.autoMatchDismissedWorkoutIds, x => array(x,100000,id) && new Set(x as string[]).size === (x as string[]).length) ||
     !optional(v.autoMatchBlockedPairs, x => array(x,100000,p=>object(p)&&id(p.sessionId)&&id(p.workoutId)) &&
       new Set((x as {sessionId:string;workoutId:string}[]).map(p=>JSON.stringify([p.sessionId,p.workoutId]))).size===(x as unknown[]).length) ||
+    !optional(v.runningCalibration,validateRunningCalibration) ||
     !object(v.perWorkout) ||
     Object.keys(v.perWorkout).length > 100000 ||
     !Object.entries(v.perWorkout).every(
