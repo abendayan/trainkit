@@ -19,6 +19,7 @@ on:
       - 'tsconfig*.json'
       - 'vite.config.*'
       - '.github/workflows/testflight.yml'
+      - '.github/workflows/verify-ios-release.yml'
   workflow_dispatch:
 
 permissions:
@@ -30,8 +31,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
+  verify:
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+    uses: ./.github/workflows/verify-ios-release.yml
+    with:
+      allow_runner_retry: true
+
+  verify_retry:
+    name: Retry verification on a fresh runner
+    needs: verify
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.verify.outputs.launch_status == 'retry' }}
+    uses: ./.github/workflows/verify-ios-release.yml
+    with:
+      allow_runner_retry: false
+
+  publish:
+    needs: [verify, verify_retry]
+    # A skipped optional retry is normal. The explicit gate below rejects
+    # every missing/failed verification result before credentials or upload.
+    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') }}
     # Apple requires the iOS 27 SDK for uploads starting April 2027.
     runs-on: xcode-27
     timeout-minutes: 120
@@ -47,6 +65,25 @@ jobs:
       FASTLANE_OPT_OUT_USAGE: 'true'
 
     steps:
+      - name: Require successful same-commit launch verification
+        env:
+          PRIMARY_RESULT: ${{ needs.verify.result }}
+          PRIMARY_STATUS: ${{ needs.verify.outputs.launch_status }}
+          PRIMARY_SHA: ${{ needs.verify.outputs.verified_sha }}
+          RETRY_RESULT: ${{ needs.verify_retry.result }}
+          RETRY_STATUS: ${{ needs.verify_retry.outputs.launch_status }}
+          RETRY_SHA: ${{ needs.verify_retry.outputs.verified_sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$PRIMARY_RESULT" == "success" && "$PRIMARY_STATUS" == "passed" && "$PRIMARY_SHA" == "$GITHUB_SHA" && "$RETRY_RESULT" == "skipped" ]]; then
+            echo "Primary runner verified both launches for $GITHUB_SHA."
+          elif [[ "$PRIMARY_RESULT" == "success" && "$PRIMARY_STATUS" == "retry" && "$RETRY_RESULT" == "success" && "$RETRY_STATUS" == "passed" && "$RETRY_SHA" == "$GITHUB_SHA" ]]; then
+            echo "Fresh runner verified both launches for $GITHUB_SHA."
+          else
+            echo "::error::No successful launch verification for this exact commit. TestFlight upload blocked."
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -54,7 +91,8 @@ jobs:
       - name: Verify release toolchain
         run: |
           set -euo pipefail
-          python3 -B -m unittest discover -s ios/Tests -p 'test_*.py'
+          # All regression tests have already passed on the verified commit.
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
           python3 -B ios/check_release_sdk.py toolchain | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Check release credentials
@@ -84,17 +122,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Test web app
-        run: npm test
-
-      - name: Test native services
-        run: |
-          for service in NativeAccountIdentity HealthSyncJournal PrivateWebStorage BundleServer; do
-            swiftc "ios/Trainkit/$service.swift" "ios/Tests/${service}Checks.swift" \
-              -o "$RUNNER_TEMP/$service-checks"
-            "$RUNNER_TEMP/$service-checks"
-          done
-
       - name: Prepare bundled app
         run: |
           if ! command -v xcodegen >/dev/null; then
@@ -107,19 +134,6 @@ jobs:
           # Reserve a range above the existing manual builds; reruns get a new suffix.
           build_number="$((1000 + GITHUB_RUN_NUMBER)).${GITHUB_RUN_ATTEMPT}"
           echo "IOS_BUILD_NUMBER=$build_number" >> "$GITHUB_ENV"
-
-      - name: Verify iOS 27 simulator launch and relaunch
-        timeout-minutes: 45
-        run: |
-          set -euo pipefail
-          # Warm CoreSimulator before the build; actual boot/install and the
-          # bounded retry are handled by the mandatory smoke test below.
-          python3 -B -c 'import subprocess; subprocess.run(["xcrun","simctl","list","runtimes"],check=True,timeout=180)'
-          xcodebuild -project ios/Trainkit.xcodeproj -scheme Trainkit \
-            -configuration Release -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/trainkit-simulator" \
-            CODE_SIGNING_ALLOWED=NO build
-          python3 -B ios/check_simulator_launch.py "$RUNNER_TEMP/trainkit-simulator/Build/Products/Release-iphonesimulator/Trainkit.app" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Install signing credentials
         env:

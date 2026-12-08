@@ -24,7 +24,7 @@ class SimulatorGateTests(unittest.TestCase):
         ]}})
         with patch.object(launch, "sim", side_effect=[runtimes, devices, runtimes, devices]) as sim:
             self.assertEqual(launch.select_device(), ("booted", False))
-            self.assertEqual(launch.select_device({"booted"}), ("first", False))
+            self.assertEqual(launch.select_device({"booted"}), ("next", False))
             self.assertTrue(all(call.args[0] == "list" for call in sim.call_args_list))
 
     def test_setup_timeout_retries_other_device_only(self):
@@ -40,8 +40,30 @@ class SimulatorGateTests(unittest.TestCase):
         with patch.object(launch, "select_device", side_effect=[("first", False), ("second", False)]), \
              patch.object(launch, "boot_and_install", side_effect=RuntimeError("installer unavailable")), \
              patch.object(launch, "cleanup"), patch.object(launch.time, "sleep"):
-            with self.assertRaisesRegex(RuntimeError, "exhausted its retries"):
+            with self.assertRaisesRegex(launch.SimulatorPreparationError, "exhausted its retries"):
                 launch.prepare_device(pathlib.Path("/app"))
+
+    def test_cli_only_returns_retry_code_for_preparation_exhaustion(self):
+        argv = ["check_simulator_launch.py", "/app"]
+        with patch.object(sys, "argv", argv), patch.object(pathlib.Path, "is_file", return_value=True), \
+             patch.object(launch, "prepare_device", side_effect=launch.SimulatorPreparationError("installer unavailable")), \
+             patch.object(launch, "launch_and_check") as launch_check, patch.object(launch, "cleanup"):
+            with self.assertRaises(SystemExit) as failure:
+                launch.main()
+            self.assertEqual(failure.exception.code, launch.TEMPORARY_FAILURE)
+            launch_check.assert_not_called()
+
+    def test_cli_runtime_failure_never_requests_another_runner(self):
+        argv = ["check_simulator_launch.py", "/app"]
+        with patch.object(sys, "argv", argv), patch.object(pathlib.Path, "is_file", return_value=True), \
+             patch.object(launch, "prepare_device", return_value=("device", False)), \
+             patch.object(launch, "launch_and_check", side_effect=RuntimeError("app crashed")) as launch_check, \
+             patch.object(launch, "cleanup") as cleanup:
+            with self.assertRaises(SystemExit) as failure:
+                launch.main()
+            self.assertEqual(failure.exception.code, 1)
+            launch_check.assert_called_once_with("device", "Cold launch")
+            cleanup.assert_called_once_with("device", False)
 
     def test_real_process_exit_is_fatal(self):
         with patch.object(launch, "sim", return_value=launch.BUNDLE_ID + ": 123"), \

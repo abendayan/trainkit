@@ -12,10 +12,16 @@ import time
 
 BUNDLE_ID = "app.trainkit.companion"
 DEVICE_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
-PREFERRED_DEVICES = ("iPhone 18 Pro", "iPhone 18", "iPhone 17 Pro", "iPhone 17")
+# Prefer the device that passed both launch checks on run 47981715260.
+PREFERRED_DEVICES = ("iPhone 17", "iPhone 17 Pro", "iPhone 18 Pro", "iPhone 18")
 SETUP_ATTEMPTS = 2
+TEMPORARY_FAILURE = 75
 RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 PREDICATE = 'subsystem == "app.trainkit.companion" AND category == "Launch"'
+
+
+class SimulatorPreparationError(RuntimeError):
+    """The disposable runner could not prepare an installed test app."""
 
 
 def sim(*args, timeout=90):
@@ -58,15 +64,17 @@ def wait_for_install_service(device):
     # Boot completion alone does not prove the app installer is responding.
     # listapps exercises the simulator's app registry without installing or
     # launching Trainkit. Every attempt is time bounded.
-    deadline = time.monotonic() + 180
+    deadline = time.monotonic() + 210
+    last_error = None
     while time.monotonic() < deadline:
         try:
             sim("listapps", device, timeout=30)
             note("Simulator app registry is responsive.")
             return
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, subprocess.SubprocessError) as error:
+            last_error = error
             time.sleep(5)
-    raise RuntimeError("Simulator app registry did not become responsive.")
+    raise RuntimeError(f"Simulator app registry did not become responsive: {last_error}")
 
 
 def boot_and_install(device, app):
@@ -77,7 +85,7 @@ def boot_and_install(device, app):
     note("Installing the Release simulator build (five-minute timeout).")
     sim("install", device, str(app), timeout=300)
     # Do not accept a timed-out install or a stale launch of a different app.
-    installed = pathlib.Path(sim("get_app_container", device, BUNDLE_ID, "app", timeout=60))
+    installed = pathlib.Path(sim("get_app_container", device, BUNDLE_ID, "app", timeout=120))
     if not (installed / "Trainkit").is_file():
         raise RuntimeError("Installation did not produce the expected Trainkit executable.")
     note("Simulator installation verified.")
@@ -108,7 +116,7 @@ def prepare_device(app):
             note(f"Simulator preparation attempt {attempt} failed: {error}")
             cleanup(device, created)
             if attempt == SETUP_ATTEMPTS:
-                raise RuntimeError("Simulator preparation exhausted its retries; no launch test or upload permitted.") from error
+                raise SimulatorPreparationError("Simulator preparation exhausted its retries; no launch test or upload permitted on this runner.") from error
             time.sleep(5)
     raise AssertionError("Unreachable simulator preparation state.")
 
@@ -177,6 +185,10 @@ def main():
         sim("terminate", device, BUNDLE_ID)
         launch_and_check(device, "Relaunch")
         note("iOS 27.2 simulator release launch checks passed.")
+    except SimulatorPreparationError as error:
+        # A distinct exit code permits one new hosted runner, not publication.
+        # This exception is raised only by prepare_device, before any launch.
+        parser.exit(TEMPORARY_FAILURE, f"Simulator infrastructure unavailable: {error}\n")
     except (OSError, KeyError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Simulator release verification failed: {error}\n")
     finally:

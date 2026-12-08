@@ -1,0 +1,109 @@
+# Reusable verification runs on a disposable runner with no release signing
+# credentials. An infrastructure-only failure can request exactly one fresh
+# runner; it never counts as a successful launch.
+name: Verify iOS release
+on:
+  workflow_call:
+    inputs:
+      allow_runner_retry:
+        description: Permit a fresh-runner retry for simulator preparation only
+        required: true
+        type: boolean
+    outputs:
+      launch_status:
+        description: passed or retry (never a pass on an unavailable simulator)
+        value: ${{ jobs.verify.outputs.launch_status }}
+      verified_sha:
+        description: Source commit that passed both simulator launches
+        value: ${{ jobs.verify.outputs.verified_sha }}
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: xcode-27
+    timeout-minutes: 65
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    outputs:
+      launch_status: ${{ steps.launch.outputs.status }}
+      verified_sha: ${{ steps.launch.outputs.verified_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify release toolchain
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s ios/Tests -p 'test_*.py'
+          python3 -B ios/check_release_sdk.py toolchain | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test web app
+        run: npm test
+
+      - name: Test native services
+        run: |
+          for service in NativeAccountIdentity HealthSyncJournal PrivateWebStorage BundleServer; do
+            swiftc "ios/Trainkit/$service.swift" "ios/Tests/${service}Checks.swift" \
+              -o "$RUNNER_TEMP/$service-checks"
+            "$RUNNER_TEMP/$service-checks"
+          done
+
+      - name: Prepare bundled app
+        run: |
+          if ! command -v xcodegen >/dev/null; then
+            brew install xcodegen
+          fi
+          export NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=$(/usr/libexec/PlistBuddy \
+            -c 'Print :ClerkPublishableKey' ios/Trainkit/Info.plist)
+          npm run ios:prepare
+
+      - name: Build iOS 27 Release simulator app
+        timeout-minutes: 22
+        run: |
+          set -euo pipefail
+          xcodebuild -project ios/Trainkit.xcodeproj -scheme Trainkit \
+            -configuration Release -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/trainkit-simulator" \
+            CODE_SIGNING_ALLOWED=NO build
+
+      - name: Verify iOS 27 simulator launch and relaunch
+        id: launch
+        timeout-minutes: 38
+        env:
+          ALLOW_RUNNER_RETRY: ${{ inputs.allow_runner_retry }}
+        run: |
+          set -euo pipefail
+          # Capture Python and tee's exit codes separately. A script failure
+          # must never become a successful verification through the pipe.
+          set +e
+          python3 -B ios/check_simulator_launch.py "$RUNNER_TEMP/trainkit-simulator/Build/Products/Release-iphonesimulator/Trainkit.app" | tee -a "$GITHUB_STEP_SUMMARY"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          if [[ "${statuses[1]}" -ne 0 ]]; then
+            exit "${statuses[1]}"
+          fi
+          if [[ "${statuses[0]}" -eq 0 ]]; then
+            verified_sha=$(git rev-parse HEAD)
+            [[ "$verified_sha" == "$GITHUB_SHA" ]]
+            echo "status=passed" >> "$GITHUB_OUTPUT"
+            echo "verified_sha=$verified_sha" >> "$GITHUB_OUTPUT"
+          elif [[ "${statuses[0]}" -eq 75 && "$ALLOW_RUNNER_RETRY" == "true" ]]; then
+            echo "::warning::Simulator setup failed before launch; retry on a fresh runner. No verification pass has been recorded."
+            echo "Simulator setup unavailable; a fresh runner must pass both launches before publishing." >> "$GITHUB_STEP_SUMMARY"
+            echo "status=retry" >> "$GITHUB_OUTPUT"
+          else
+            exit "${statuses[0]}"
+          fi
