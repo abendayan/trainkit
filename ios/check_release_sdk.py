@@ -10,6 +10,7 @@ import zipfile
 MINIMUM_SDK_MAJOR = 27
 DEPLOYMENT_TARGET = (17, 0)
 BUNDLE_ID = "app.trainkit.companion"
+TEAM_ID = "B39Q295P7G"
 APP_PATH = "Payload/Trainkit.app"
 
 
@@ -70,6 +71,21 @@ def check_scene_manifest(info):
         raise ValueError("Missing or incorrect Trainkit window scene delegate.")
 
 
+def check_push_configuration(info, signed, profile):
+    if info.get("TrainkitPushEnabled") is not True:
+        raise ValueError("The exported app must enable native push notifications.")
+    expected = f"{TEAM_ID}.{BUNDLE_ID}"
+    if profile.get("TeamIdentifier") != [TEAM_ID]:
+        raise ValueError("The push provisioning profile belongs to a different team.")
+    for source, entitlements in (("signature", signed), ("profile", profile.get("Entitlements", {}))):
+        if entitlements.get("aps-environment") != "production":
+            raise ValueError(f"The exported app {source} must support production APNs.")
+        if entitlements.get("application-identifier") != expected:
+            raise ValueError(f"The exported app {source} belongs to a different app.")
+        if entitlements.get("get-task-allow"):
+            raise ValueError(f"The exported app {source} allows development debugging.")
+
+
 def check_executable(output):
     # vtool prints LC_BUILD_VERSION for each Mach-O slice. Require each
     # reported slice to be an iOS device binary with SDK >= 27.
@@ -98,12 +114,18 @@ def command(*args):
 
 def inspect_ipa(path):
     with zipfile.ZipFile(path) as ipa:
-        sdk, executable = check_plist(plistlib.loads(ipa.read(f"{APP_PATH}/Info.plist")))
+        info = plistlib.loads(ipa.read(f"{APP_PATH}/Info.plist"))
+        sdk, executable = check_plist(info)
         with tempfile.TemporaryDirectory() as temp:
             # Extract only the expected executable, not arbitrary archive paths.
             binary = pathlib.Path(temp) / "Trainkit"
             binary.write_bytes(ipa.read(f"{APP_PATH}/{executable}"))
             sdks = check_executable(command("xcrun", "vtool", "-show-build", str(binary)))
+            signed = plistlib.loads(command("codesign", "-d", "--entitlements", "-", "--xml", str(binary)).encode())
+            profile_path = pathlib.Path(temp) / "embedded.mobileprovision"
+            profile_path.write_bytes(ipa.read(f"{APP_PATH}/embedded.mobileprovision"))
+            profile = plistlib.loads(command("security", "cms", "-D", "-i", str(profile_path)).encode())
+            check_push_configuration(info, signed, profile)
         if any(version(value) != version(sdk) for value in sdks):
             raise ValueError("IPA Info.plist SDK does not match the executable's SDK.")
     return sdk, sdks
@@ -125,7 +147,7 @@ def main():
             print(f"Verified release toolchain: Xcode {xcode}, iOS SDK {sdk}.")
         else:
             sdk, sdks = inspect_ipa(args.path)
-            print(f"Verified exported IPA: iOS SDK {sdk}; Mach-O SDKs {', '.join(sdks)}; minimum iOS 17.0.")
+            print(f"Verified exported IPA: iOS SDK {sdk}; Mach-O SDKs {', '.join(sdks)}; minimum iOS 17.0; signed production APNs enabled.")
     except (ValueError, OSError, KeyError, zipfile.BadZipFile, plistlib.InvalidFileException, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Release SDK verification failed: {error}\n")
 

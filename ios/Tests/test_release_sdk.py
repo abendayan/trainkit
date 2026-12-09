@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from check_release_sdk import check_toolchain, check_plist, check_executable
+from check_release_sdk import check_toolchain, check_plist, check_executable, check_push_configuration
 
 
 def info(**changes):
@@ -38,6 +38,29 @@ def macho(platform="IOS", sdk="27.2", minos="17.0"):
 
 
 class ReleaseSDKTests(unittest.TestCase):
+    def test_requires_signed_production_push(self):
+        entitlements = {
+            "aps-environment": "production",
+            "application-identifier": "B39Q295P7G.app.trainkit.companion",
+            "get-task-allow": False,
+        }
+        profile = {"TeamIdentifier": ["B39Q295P7G"], "Entitlements": entitlements.copy()}
+        enabled = info(TrainkitPushEnabled=True)
+        check_push_configuration(enabled, entitlements, profile)
+        for flag in (None, False, "true"):
+            with self.subTest(flag=flag), self.assertRaisesRegex(ValueError, "enable native push"):
+                check_push_configuration(info(TrainkitPushEnabled=flag), entitlements, profile)
+        for changes in (
+            {"aps-environment": None}, {"aps-environment": "development"},
+            {"application-identifier": "B39Q295P7G.other.app"}, {"get-task-allow": True},
+        ):
+            with self.subTest(signature=changes), self.assertRaises(ValueError):
+                check_push_configuration(enabled, {**entitlements, **changes}, profile)
+            with self.subTest(profile=changes), self.assertRaises(ValueError):
+                check_push_configuration(enabled, entitlements, {**profile, "Entitlements": {**entitlements, **changes}})
+        with self.assertRaisesRegex(ValueError, "different team"):
+            check_push_configuration(enabled, entitlements, {**profile, "TeamIdentifier": ["OTHERTEAM1"]})
+
     def test_toolchain(self):
         self.assertEqual(check_toolchain("Xcode 27.2\nBuild version 27B52\n", "27.2\n"), ("27.2", "27.2"))
         self.assertEqual(check_toolchain("Xcode 28\n", "28.0"), ("28", "28.0"))

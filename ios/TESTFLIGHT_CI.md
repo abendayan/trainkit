@@ -22,6 +22,8 @@ The minimum deployment target remains iOS 17.0; SDK and deployment target are se
 
 All six repository secrets below were configured on 6 December 2026. API authentication, access to **Trainkit Internal**, the distribution signing identity and the profile's Trainkit/HealthKit entitlements were verified. The certificate and provisioning profile expire on 6 December 2027. Protected local backups are in `~/.config/trainkit-ci`, outside the repository. The first GitHub Actions upload remains to be verified after committing/pushing the workflow.
 
+On 9 December 2026, the existing distribution profile was regenerated with production Push Notifications and its Actions secret replaced after checking the matching certificate, team, bundle ID and retained HealthKit/background delivery. Distributed builds now require production APNs; CI also inspects the exported IPA's signed entitlement, embedded profile and native push feature flag before uploading. The unsigned simulator verification still uses the checked-in push-disabled configuration. See [notification provisioning](../docs/COACHING_PUSH.md).
+
 Add these six **repository Actions secrets** in [GitHub settings](https://github.com/abendayan/trainkit/settings/secrets/actions):
 
 | Secret | Value |
