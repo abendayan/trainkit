@@ -8,6 +8,14 @@ Create a Trainkit account or sign in with your email through Clerk, and verify y
 
 Each account has separate local training records, recovery points and a saved pairing code in this browser profile. Signing in on another device does not automatically bring those records across. Signing out locks access without deleting your saved records. Local records are not encrypted against someone with access to browser storage; use encrypted backup export for a protected portable copy.
 
+## Enable iPhone coaching notifications
+
+Update Trainkit through TestFlight to a push-enabled build. Sign in, then open **Your data → Coaching sync** to explicitly connect the coaching records used for reviews. In **Coaching delivery**, choose your timezone and desired review times, review the separate consent, and enable scheduled coaching. Including existing cloud Health summaries is optional.
+
+Under **iPhone notifications**, select the device-token consent checkbox, tap **Enable notifications**, and allow notifications in the iOS prompt. Confirm **Enabled on this iPhone**. If permission was previously denied, allow Trainkit notifications in iOS Settings and refresh the notification status in the app. Web and older non-push iPhone builds cannot register for these alerts.
+
+Alerts say only that a coaching review is available. They cover new reviews created after registration, so enabling notifications does not send earlier inbox entries. Scheduled reviews are checked about every 15 minutes; delivery is best effort. Open **Today → Scheduled reviews** to read the private content. Keep the device signed in and open the app periodically to renew its 14-day registration. Use **Disable on this device** to stop alerts.
+
 ## Set up your calendar
 
 Choose **Week starts → Sunday** in either calendar, or set **Start of your week** in your time and preferences. The setting is saved to your account's local training state and included in backups. Calendars, weekly totals, availability reviews and weekly-review exports use the selected boundary; changing it does not move scheduled workouts.

@@ -1,5 +1,23 @@
 # Trainkit TestFlight release
 
+## Native coaching notifications, 9 December 2026
+
+### Prepared and configured
+
+- [x] Enabled Push Notifications on the existing `app.trainkit.companion` App ID. Regenerated the existing CI distribution profile with production APNs; verified the matching team/certificate and retained HealthKit/background delivery; updated the GitHub signing secret.
+- [x] Account holder explicitly approved creation and production Vercel storage of **Trainkit Production Notifications**. Created a production-only APNs key restricted to the Trainkit topic. Private key and profile backups are protected outside the checkout.
+- [x] Configured all three APNs values as production-only sensitive environment variables. Deployed commit `41a63389f9171e4c7563b742b94a6523013f58e8` at `https://trainkit.dev`, deployment `dpl_BKnre4uLzpx3UHYQBzJvJt1xhvxh`, **READY**. Scheduler, Clerk and private Blob configuration already exist. Unauthenticated push/delivery/cron requests return `401` and `no-store`.
+- [x] APNs provider connection check using an intentionally unregistered all-zero device token returned the expected invalid-token outcome. No athlete token or review content was used. This does not prove device receipt.
+- [x] All 551 JavaScript tests, Node API/worker checks and production build pass. Twelve Python release regressions pass. CI now requires a production-push profile and checks the exported IPA's native feature flag, signed APNs entitlement and embedded profile before upload.
+
+### Distribution and device verification
+
+The first verification runner could not prepare either simulator because its app registry was unresponsive before launch. The workflow requested its single fresh-runner retry; signing and upload remain gated on successful same-commit launch verification.
+
+- [ ] TestFlight workflow `48360921688` builds commit `41a6338` as `0.1.0` (`1047.1`), passes simulator launch/relaunch and signed export checks, completes Apple processing and assigns the build to the existing **Trainkit Internal** group.
+- [ ] Install the push-enabled update on a physical iPhone. Sign in, explicitly enable coaching sync and scheduled reviews, then opt in under **Coaching delivery → iPhone notifications** and grant iOS authorization. Confirm **Enabled on this iPhone**.
+- [ ] Generate a new review after registration, verify the private inbox, APNs acceptance and actual generic device alert separately; test notification opening, disable, permission denial and sign-out. Synthetic checks and APNs provider authentication do not establish physical receipt.
+
 ## Automatic TestFlight publishing, 6 December 2026
 
 - [x] Prepared `.github/workflows/testflight.yml` for app changes on `main` (the current default) or `master`, plus manual runs. It tests, bundles, signs, uploads, waits for Apple processing and distributes to the existing **Trainkit Internal** group.
