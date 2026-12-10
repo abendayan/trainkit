@@ -5,7 +5,7 @@ import type {DeliveryController} from "./useCoachingDelivery";
 import type {DeliverySettings} from "./coachingDelivery";
 
 const settings:DeliverySettings={timezone:"Asia/Jerusalem",morning:"05:00",evening:"18:00",weekly:"16:00",postWorkout:true,includeHealth:false};
-const noop=()=>{};
+const noop=()=>undefined;
 function render(settings:DeliverySettings|null){
   const controller:DeliveryController={
     view:{version:1,cloudEnabled:true,generation:"generation",revision:settings?"revision":null,settings,entries:[],schedulerConfigured:true},
