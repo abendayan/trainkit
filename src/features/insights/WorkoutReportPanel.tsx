@@ -54,24 +54,27 @@ export function WorkoutReportContent({report,onEdit}:{report:WorkoutReport;onEdi
   </article>;
 }
 type Input={state:AppState;schedule:ScheduledSession[];workoutId:string};
-type Result={input:Input;report?:WorkoutReport;error?:string;basic?:boolean};
+type Result={input:Input;epoch:number;attempt:number;basic:boolean;report?:WorkoutReport;error?:string};
+type SuccessfulResult=Result&{report:WorkoutReport};
 export default function WorkoutReportPanel({state,schedule,workoutId,onEdit,onSaveObservation,onOpenJournal}:{state:AppState;schedule:ScheduledSession[];workoutId:string;onEdit?:()=>void;onSaveObservation?:(report:WorkoutReport)=>void;onOpenJournal?:()=>void}){
   const input=useMemo(()=>({state,schedule,workoutId}),[state,schedule,workoutId]);
+  const epoch=getAccountScopeEpoch();
   const [result,setResult]=useState<Result>();
+  const [lastGood,setLastGood]=useState<SuccessfulResult>();
   const [attempt,setAttempt]=useState(0);
   const [basic,setBasic]=useState(false);
   useEffect(()=>{
     let active=true;
-    const epoch=getAccountScopeEpoch();
     const current=()=>active&&getAccountScopeEpoch()===epoch;
     let worker:Worker|undefined;
     let timer:ReturnType<typeof setTimeout>|undefined;
     const cleanup=()=>{worker?.terminate();if(timer!==undefined)clearTimeout(timer);};
-    const fail=(message:string)=>{cleanup();if(current())setResult({input,error:message,basic});};
+    const complete=(report:WorkoutReport)=>{if(current()){const next={input,epoch,attempt,basic,report};setResult(next);setLastGood(next);}};
+    const fail=(message:string)=>{cleanup();if(current())setResult({input,epoch,attempt,error:message,basic});};
     if(basic){
       // Explicit fallback for environments that cannot run workers. The costly
       // GPS history scan is withheld and disclosed inside the report.
-      try { const report=buildWorkoutReport(input.state,input.schedule,input.workoutId,{scanRoutes:false});if(current())setResult({input,report,basic}); }
+      try { const report=buildWorkoutReport(input.state,input.schedule,input.workoutId,{scanRoutes:false});complete(report); }
       catch {fail("A basic report could not be generated from this activity.");}
     }else{
       try{
@@ -79,8 +82,8 @@ export default function WorkoutReportPanel({state,schedule,workoutId,onEdit,onSa
         worker.onmessage=(event:MessageEvent<{report?:WorkoutReport;error?:string}>)=>{
           cleanup();if(!current())return;
           const r=event.data;
-          if(r.report?.workoutId===input.workoutId)setResult({input,report:r.report,basic:false});
-          else setResult({input,error:r.error??"The report could not be generated.",basic:false});
+          if(r.report?.workoutId===input.workoutId)complete(r.report);
+          else fail(r.error??"The report could not be generated.");
         };
         worker.onerror=()=>fail("The local report worker could not complete.");
         worker.onmessageerror=()=>fail("The local report response could not be read.");
@@ -89,13 +92,26 @@ export default function WorkoutReportPanel({state,schedule,workoutId,onEdit,onSa
       }catch{fail("The local report worker is unavailable.");}
     }
     return()=>{active=false;cleanup();};
-  },[input,attempt,basic]);
-  const shown=result?.input===input&&result.basic===basic?result:undefined;
-  if(!shown)return <section className="panel" role="status" aria-live="polite"><h3>Preparing workout report</h3><p>Analyzing your saved activity and earlier records locally.</p></section>;
-  if(!shown.report)return <section className="panel"><h3>Workout report unavailable</h3><p role="alert">{shown.error}</p><div className="button-row">
-    <button className="button secondary" type="button" onClick={()=>{setResult(undefined);setAttempt(n=>n+1);}}>Retry</button>
-    {!basic&&<button className="button secondary" type="button" onClick={()=>{setResult(undefined);setBasic(true);}}>Open basic report without GPS history scan</button>}
+  },[input,attempt,basic,epoch]);
+  const currentResult=result?.epoch===epoch&&result.input===input&&result.basic===basic&&result.attempt===attempt?result:undefined;
+  // Background Health sync can change AppState repeatedly while a report is
+  // being read. Keep the existing article mounted, including its expanded
+  // sections and scroll position, until a new report is ready. Never reuse
+  // one across accounts or workouts, or after removal/exclusion of its input.
+  const live=state.workouts.find(w=>w.id===workoutId);
+  const previous=lastGood?.epoch===epoch&&lastGood.input.workoutId===workoutId?lastGood:undefined;
+  const priorWorkout=previous?.input.state.workouts.find(w=>w.id===workoutId);
+  const canRetain=!!live&&!!priorWorkout&&(!priorWorkout.track||!!live.track)&&
+    !live.nativeDetailsDisabled&&
+    !!previous&&previous.input.state.insights?.excludedWorkoutIds.includes(workoutId)===state.insights?.excludedWorkoutIds.includes(workoutId);
+  const shown=currentResult?.report?currentResult:canRetain?previous:undefined;
+  const fresh=!!currentResult?.report&&shown===currentResult;
+  const report=shown?.report;
+  const errorPanel=currentResult?.error?<section className="panel"><h3>{report?"Could not update workout report":"Workout report unavailable"}</h3><p role="alert">{currentResult.error}</p><div className="button-row">
+    <button className="button secondary" type="button" onClick={()=>setAttempt(n=>n+1)}>Retry</button>
+    {!basic&&<button className="button secondary" type="button" onClick={()=>setBasic(true)}>Open basic report without GPS history scan</button>}
     {onEdit&&<button className="text-button" type="button" onClick={onEdit}>Review workout data</button>}
-  </div></section>;
-  return <><WorkoutReportContent report={shown.report} onEdit={onEdit}/>{shown.report.status!=="excluded"&&onSaveObservation&&<section className="panel"><h3>Coaching journal</h3><p>Save a dated snapshot of this analysis to use as evidence in a training decision.</p><div className="button-row"><button type="button" className="button secondary" onClick={()=>onSaveObservation(shown.report!)}>Save observation</button>{onOpenJournal&&<button type="button" className="text-button" onClick={onOpenJournal}>Open journal</button>}</div></section>}{basic&&<p className="tiny muted">Basic report: shared GPS route history was not scanned. <button className="text-button" type="button" onClick={()=>{setResult(undefined);setBasic(false);}}>Retry full report</button></p>}</>;
+  </div></section>:null;
+  if(!report)return errorPanel??<section className="panel" role="status" aria-live="polite"><h3>Preparing workout report</h3><p>Analyzing your saved activity and earlier records locally.</p></section>;
+  return <><WorkoutReportContent report={report} onEdit={onEdit}/>{report.status!=="excluded"&&onSaveObservation&&<section className="panel"><h3>Coaching journal</h3><p>Save a dated snapshot of this analysis to use as evidence in a training decision.</p><div className="button-row"><button type="button" className="button secondary" disabled={!fresh} onClick={()=>{if(fresh)onSaveObservation(report);}}>Save observation</button>{onOpenJournal&&<button type="button" className="text-button" onClick={onOpenJournal}>Open journal</button>}</div></section>}{shown?.basic&&<p className="tiny muted">Basic report: shared GPS route history was not scanned. <button className="text-button" type="button" disabled={!basic} onClick={()=>setBasic(false)}>Retry full report</button></p>}{!fresh&&<p role="status" className="tiny muted">{currentResult?.error?"Showing the previous analysis.":"Updating analysis with newly saved data…"}</p>}{errorPanel}</>;
 }
