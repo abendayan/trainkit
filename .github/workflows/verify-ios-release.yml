@@ -89,7 +89,7 @@ jobs:
           # Capture Python and tee's exit codes separately. A script failure
           # must never become a successful verification through the pipe.
           set +e
-          python3 -B ios/check_simulator_launch.py "$RUNNER_TEMP/trainkit-simulator/Build/Products/Release-iphonesimulator/Trainkit.app" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -B ios/check_simulator_launch.py --recover-ci-service "$RUNNER_TEMP/trainkit-simulator/Build/Products/Release-iphonesimulator/Trainkit.app" | tee -a "$GITHUB_STEP_SUMMARY"
           statuses=("${PIPESTATUS[@]}")
           set -e
           if [[ "${statuses[1]}" -ne 0 ]]; then

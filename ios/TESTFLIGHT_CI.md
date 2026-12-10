@@ -18,6 +18,12 @@ After bundling and before installing release signing credentials, CI builds the 
 
 The minimum deployment target remains iOS 17.0; SDK and deployment target are separate. Bundle ID, signing, entitlements, build numbering, and internal TestFlight group remain unchanged. No certificate/profile rotation is required solely for this SDK update. Install the new build on a physical device to verify behavior under the new SDK.
 
+### Stuck CoreSimulator registry recovery
+
+Run `48360921688` first exhausted simulator setup, then GitHub abandoned the replacement job before assigning a runner. On 10 December, rerunning that job acquired a runner but reproduced the registry timeouts on both devices, including a shutdown timeout. Changing devices alone left the shared CoreSimulator service in place.
+
+CI now explicitly passes `--recover-ci-service` to permit one bounded restart of that service between failed setup attempts, before selecting the other device. This option is rejected outside GitHub Actions and is off by default for local invocations. It does not erase simulator data or retry an app crash, failed render or process exit. Both actual launches and the same-commit upload gate remain required; exhausted preparation still fails or requests the existing single fresh-runner retry. Sixteen Python release regressions cover these boundaries. This is a recovery attempt for the observed shared-service failure, not proof of a hosted image root cause.
+
 ## One-time repository setup
 
 All six repository secrets below were configured on 6 December 2026. API authentication, access to **Trainkit Internal**, the distribution signing identity and the profile's Trainkit/HealthKit entitlements were verified. The certificate and provisioning profile expire on 6 December 2027. Protected local backups are in `~/.config/trainkit-ci`, outside the repository. Workflow run `47990454494` subsequently completed upload, Apple processing and assignment to Trainkit Internal. Physical-device checks remain separate.

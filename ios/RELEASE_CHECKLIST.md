@@ -1,5 +1,13 @@
 # Trainkit TestFlight release
 
+## CI simulator recovery, 10 December 2026
+
+- [x] Diagnosed run `48360921688`: app tests/compilation passed; the first runner's simulator registry stalled, and the replacement job was abandoned without a runner. The upload guard rejected the missing launch result.
+- [x] Reran only the cancelled verification job. Its new runner again timed out querying both devices' registries and could not shut down the first device. No Trainkit launch or upload occurred.
+- [x] Added an explicitly opted-in, GitHub Actions-only CoreSimulator service restart between setup attempts. Local runs do not restart the service. Launch/render/process failures remain fatal, and the signed production APNs guard is unchanged.
+- [x] Sixteen Python release regressions and workflow YAML syntax checks pass locally.
+- [ ] New CI run passes actual cold launch/relaunch, signed APNs export verification, Apple processing and internal TestFlight distribution. The service recovery remains unverified on a hosted runner until this completes.
+
 ## Native coaching notifications, 9 December 2026
 
 ### Prepared and configured

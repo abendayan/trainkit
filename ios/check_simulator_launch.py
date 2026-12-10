@@ -5,6 +5,7 @@ The app's existing native OSLog marker means the local web interface rendered.
 """
 import argparse
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -101,7 +102,22 @@ def cleanup(device, created):
             note(f"Simulator {action} did not complete during runner cleanup.")
 
 
-def prepare_device(app):
+def restart_ci_simulator_service():
+    """Recover the shared daemon only on an explicitly opted-in CI runner."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        raise RuntimeError("CoreSimulator recovery is restricted to disposable GitHub runners.")
+    note("Restarting the CI CoreSimulator service before the final setup attempt.")
+    result = subprocess.run(
+        ["killall", "-9", "com.apple.CoreSimulator.CoreSimulatorService"],
+        capture_output=True, text=True, timeout=30,
+    )
+    # killall returns 1 when no matching service remains. The next simctl
+    # command starts it through launchd; neither case proves an app launch.
+    if result.returncode not in (0, 1):
+        raise RuntimeError(f"CoreSimulator service restart failed ({result.returncode}).")
+
+
+def prepare_device(app, recover_service=False):
     """Retry setup only, never a crash or failed render after launch."""
     excluded = set()
     for attempt in range(1, SETUP_ATTEMPTS + 1):
@@ -117,6 +133,13 @@ def prepare_device(app):
             cleanup(device, created)
             if attempt == SETUP_ATTEMPTS:
                 raise SimulatorPreparationError("Simulator preparation exhausted its retries; no launch test or upload permitted on this runner.") from error
+            if recover_service:
+                # Devices share CoreSimulatorService. Selecting another device
+                # alone cannot recover a hung registry/shutdown request.
+                try:
+                    restart_ci_simulator_service()
+                except (OSError, RuntimeError, subprocess.SubprocessError) as recovery_error:
+                    note(f"Simulator service recovery did not complete: {recovery_error}")
             time.sleep(5)
     raise AssertionError("Unreachable simulator preparation state.")
 
@@ -174,12 +197,16 @@ def launch_and_check(device, name):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=pathlib.Path)
+    parser.add_argument("--recover-ci-service", action="store_true",
+                        help="Restart CoreSimulator once between failed setup attempts on a disposable GitHub runner.")
     args = parser.parse_args()
+    if args.recover_ci_service and os.environ.get("GITHUB_ACTIONS") != "true":
+        parser.error("--recover-ci-service is restricted to disposable GitHub runners.")
     if not (args.app / "Trainkit").is_file():
         parser.exit(1, "Missing built simulator application.\n")
     device, created = None, False
     try:
-        device, created = prepare_device(args.app)
+        device, created = prepare_device(args.app, recover_service=args.recover_ci_service)
         # Once preparation succeeded, any launch/exit/render failure is fatal.
         launch_and_check(device, "Cold launch")
         sim("terminate", device, BUNDLE_ID)
