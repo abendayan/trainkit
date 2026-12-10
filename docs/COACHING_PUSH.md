@@ -27,6 +27,10 @@ Only one generic alert for a batch of new inbox entries is attempted per device,
 - All 551 JavaScript tests across 89 files pass, including registration, consent, token binding, duplicate claims, invalid-token removal, revocation and APNs signing checks; Node API and scheduled-worker runtime checks also pass. These synthetic checks do not establish physical delivery.
 - Production deployment is ready at `https://trainkit.dev`, deployment `dpl_BKnre4uLzpx3UHYQBzJvJt1xhvxh`, commit `41a6338`. New TestFlight distribution and physical-device receipt are tracked in the [release checklist](../ios/RELEASE_CHECKLIST.md). APNs acceptance and physical receipt remain separate checks.
 
+### Push-enabled TestFlight build, 10 December 2026
+
+[CI run 48465650023](https://github.com/abendayan/trainkit/actions/runs/48465650023) completed successfully for commit `6e850a1`. It passed real simulator cold launch/relaunch and verified production APNs in the exported app's signed entitlements, native feature flag and embedded profile. Apple processed **0.1.0 (1048.1)** and the existing **Trainkit Internal** group received the build. Update through TestFlight, then follow the device opt-in steps above. Installation, registration and actual iPhone receipt still require a physical-device check.
+
 Verify the backend and TestFlight CI, inspect the signed app entitlement, and install a fresh build on a physical iPhone. Sign in, enable coaching sync and scheduled delivery, opt in to notifications, confirm device status, generate a new review and verify the generic APNs alert and inbox. Test permission denial, token rotation, duplicate cron, invalid tokens, sign-out/another account, device disable, scheduled-coaching deletion and cloud deletion. Verify APNs acceptance and actual device receipt independently. Credentials and Apple portal access are not supplied by this repository. No actual delivery is claimed until these checks pass.
 
 References: https://developer.apple.com/documentation/usernotifications/registering-your-app-with-apns and https://developer.apple.com/documentation/usernotifications/sending-notification-requests-to-apns .

@@ -6,7 +6,9 @@
 - [x] Reran only the cancelled verification job. Its new runner again timed out querying both devices' registries and could not shut down the first device. No Trainkit launch or upload occurred.
 - [x] Added an explicitly opted-in, GitHub Actions-only CoreSimulator service restart between setup attempts. Local runs do not restart the service. Launch/render/process failures remain fatal, and the signed production APNs guard is unchanged.
 - [x] Sixteen Python release regressions and workflow YAML syntax checks pass locally.
-- [ ] New CI run passes actual cold launch/relaunch, signed APNs export verification, Apple processing and internal TestFlight distribution. The service recovery remains unverified on a hosted runner until this completes.
+- [x] Run `48465650023` for commit `6e850a1d2f8c14e29209ed37ae24d10a1882cdb1` passed actual cold launch/relaunch, signed production APNs export verification and upload. Apple processed **0.1.0 (1048.1)** on 10 December, and Fastlane confirmed distribution to the existing **Trainkit Internal** group.
+
+The successful hosted runner prepared its first simulator without restarting the service. The recovery branch is covered by regression tests; a real hosted service restart was not exercised in this successful run.
 
 ## Native coaching notifications, 9 December 2026
 
@@ -20,9 +22,9 @@
 
 ### Distribution and device verification
 
-The first verification runner could not prepare either simulator because its app registry was unresponsive before launch. The workflow requested its single fresh-runner retry; signing and upload remain gated on successful same-commit launch verification.
+Original run `48360921688` and its rerun did not publish builds 1047.1/1047.2 because simulator verification could not complete. The CI recovery change and successful release below supersede those attempts.
 
-- [ ] TestFlight workflow `48360921688` builds commit `41a6338` as `0.1.0` (`1047.1`), passes simulator launch/relaunch and signed export checks, completes Apple processing and assigns the build to the existing **Trainkit Internal** group.
+- [x] TestFlight workflow `48465650023` built commit `6e850a1` as **0.1.0 (1048.1)**, passed simulator launch/relaunch and signed production APNs checks, completed Apple processing and distributed to **Trainkit Internal**. No new testers were invited. Installation and actual notification receipt remain unverified.
 - [ ] Install the push-enabled update on a physical iPhone. Sign in, explicitly enable coaching sync and scheduled reviews, then opt in under **Coaching delivery → iPhone notifications** and grant iOS authorization. Confirm **Enabled on this iPhone**.
 - [ ] Generate a new review after registration, verify the private inbox, APNs acceptance and actual generic device alert separately; test notification opening, disable, permission denial and sign-out. Synthetic checks and APNs provider authentication do not establish physical receipt.
 
@@ -33,7 +35,7 @@ The first verification runner could not prepare either simulator because its app
 - [x] On 6 December 2026, configured and verified all six repository Actions secrets documented in [TESTFLIGHT_CI.md](TESTFLIGHT_CI.md). Secret values were passed directly to GitHub without printing them or committing them.
 - [x] Account holder accepted Apple's API access terms and explicitly approved CI credential creation. API access was approved; created **Trainkit GitHub Actions** team key with App Manager access and verified it can access the existing **Trainkit Internal** group. This team key covers all apps in the Apple account.
 - [x] Created a dedicated Apple Distribution identity and **Trainkit GitHub Actions App Store** profile for `app.trainkit.companion`; both expire 6 December 2027. Verified matching certificate, team, bundle ID, HealthKit/background entitlements, P12 password and valid signing private key using a temporary keychain. Protected backups are outside the repository in `~/.config/trainkit-ci`; temporary signing files/keychain were removed.
-- [ ] Merge/push the workflow, complete its first authenticated GitHub Actions run, verify the matching build in **Trainkit Internal**, and install through TestFlight for a device smoke test. No CI upload is claimed yet.
+- [x] Workflow pushed and authenticated upload/processing/internal distribution verified in successful runs `47990454494` and `48465650023`. Physical-device installation and smoke checks remain separately tracked below.
 
 Target: internal TestFlight beta, not public App Store submission. Updated 5 December 2026.
 
