@@ -56,6 +56,16 @@ export function WorkoutReportContent({report,onEdit}:{report:WorkoutReport;onEdi
 type Input={state:AppState;schedule:ScheduledSession[];workoutId:string};
 type Result={input:Input;epoch:number;attempt:number;basic:boolean;report?:WorkoutReport;error?:string};
 type SuccessfulResult=Result&{report:WorkoutReport};
+/** A previous report is a temporary display fallback, never current evidence. */
+export function retainedWorkoutReport(input:Input,previous:SuccessfulResult|undefined,epoch:number){
+  if(!previous||previous.epoch!==epoch||previous.input.workoutId!==input.workoutId)return undefined;
+  const live=input.state.workouts.find(w=>w.id===input.workoutId);
+  const priorWorkout=previous.input.state.workouts.find(w=>w.id===input.workoutId);
+  if(!live||!priorWorkout||priorWorkout.track&&!live.track||
+    live.nativeDetailsDisabled&&!priorWorkout.nativeDetailsDisabled||
+    !!previous.input.state.insights?.excludedWorkoutIds.includes(input.workoutId)!==!!input.state.insights?.excludedWorkoutIds.includes(input.workoutId))return undefined;
+  return previous;
+}
 export default function WorkoutReportPanel({state,schedule,workoutId,onEdit,onSaveObservation,onOpenJournal}:{state:AppState;schedule:ScheduledSession[];workoutId:string;onEdit?:()=>void;onSaveObservation?:(report:WorkoutReport)=>void;onOpenJournal?:()=>void}){
   const input=useMemo(()=>({state,schedule,workoutId}),[state,schedule,workoutId]);
   const epoch=getAccountScopeEpoch();
@@ -98,13 +108,8 @@ export default function WorkoutReportPanel({state,schedule,workoutId,onEdit,onSa
   // being read. Keep the existing article mounted, including its expanded
   // sections and scroll position, until a new report is ready. Never reuse
   // one across accounts or workouts, or after removal/exclusion of its input.
-  const live=state.workouts.find(w=>w.id===workoutId);
-  const previous=lastGood?.epoch===epoch&&lastGood.input.workoutId===workoutId?lastGood:undefined;
-  const priorWorkout=previous?.input.state.workouts.find(w=>w.id===workoutId);
-  const canRetain=!!live&&!!priorWorkout&&(!priorWorkout.track||!!live.track)&&
-    !live.nativeDetailsDisabled&&
-    !!previous&&previous.input.state.insights?.excludedWorkoutIds.includes(workoutId)===state.insights?.excludedWorkoutIds.includes(workoutId);
-  const shown=currentResult?.report?currentResult:canRetain?previous:undefined;
+  const previous=retainedWorkoutReport(input,lastGood,epoch);
+  const shown=currentResult?.report?currentResult:previous;
   const fresh=!!currentResult?.report&&shown===currentResult;
   const report=shown?.report;
   const errorPanel=currentResult?.error?<section className="panel"><h3>{report?"Could not update workout report":"Workout report unavailable"}</h3><p role="alert">{currentResult.error}</p><div className="button-row">
