@@ -122,6 +122,7 @@ import ConnectionsHub, {
 import { clearSyncPairing } from "./features/connections/cloud";
 import {useCoachingSync} from "./features/connections/useCoachingSync";
 import {useCoachingDelivery} from "./features/connections/useCoachingDelivery";
+import {nativeCall,nativeHealthAvailable} from "./features/connections/bridge";
 import {CoachingInbox} from "./features/connections/CoachingDeliverySettings";
 import { pauseHealthCloud } from "./features/connections/healthCloud";
 import { defaultConnections } from "./features/connections/model";
@@ -251,16 +252,26 @@ function App({ accountEmail, onSignOut }: { accountEmail: string; onSignOut: () 
   }, [weekStartsOn, today]);
   const coachingSync=useCoachingSync(real,setReal,!loaded||!persistenceReady||!!demo,!!dialog||pageDraftDirty.current);
   const coachingDelivery=useCoachingDelivery(!loaded||!persistenceReady||!!demo,real.coachingSync?.generation);
+  const notificationDialog=useRef(dialog);
+  notificationDialog.current=dialog;
   useEffect(()=>{
+    if(demo||!loaded||!persistenceReady||!nativeHealthAvailable())return;
+    let active=true;
     const opened=()=>{
-      if(demo||!loaded||!persistenceReady)return;
-      if(pageDraftDirty.current||dialog){setNotice("A coaching review is available on Today. Finish your current entry before opening it.");return;}
-      setPage("today");
-      window.scrollTo({top:0,behavior:"instant"});
+      // Pull a queued native signal only after authenticated state and local
+      // persistence are ready. The same path handles a live event and a cold
+      // launch where the event preceded this listener.
+      void nativeCall<boolean>("consumeCoachingPushOpen").then(pending=>{
+        if(!pending||!active||!accountIsCurrent())return;
+        if(pageDraftDirty.current||notificationDialog.current){setNotice("A coaching review is available on Today. Finish your current entry before opening it.");return;}
+        setPage("today");
+        window.scrollTo({top:0,behavior:"instant"});
+      }).catch(()=>{/* Older native bridges or a reloading document cannot route; the inbox remains available on Today. */});
     };
     window.addEventListener("trainkit-coaching-push",opened);
-    return()=>window.removeEventListener("trainkit-coaching-push",opened);
-  },[demo,loaded,persistenceReady,dialog]);
+    opened();
+    return()=>{active=false;window.removeEventListener("trainkit-coaching-push",opened);};
+  },[demo,loaded,persistenceReady]);
   useConnections(
     real,
     setReal,
