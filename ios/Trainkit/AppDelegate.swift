@@ -295,6 +295,8 @@ final class CompanionViewController: UIViewController, WKScriptMessageHandler, W
                 showLaunchStatus("Trainkit could not load its training interface. Your saved data is preserved. Try again.", busy: false)
             }
             respond(true, nil)
+        case "consumeCoachingPushOpen":
+            respond(CoachingPush.shared.consumeOpen(), nil)
         case "getNativeSession":
             Task {
                 do { respond(try await NativeAccount.shared.currentSession(), nil) }
@@ -490,6 +492,10 @@ final class CoachingPush: NSObject, UNUserNotificationCenterDelegate {
     private var pending: CheckedContinuation<String, Error>?
     private var timeout: Task<Void, Never>?
     private var requestID: UUID?
+    // A notification can launch the process before its scene or authenticated
+    // web interface exists. Keep only an in-memory, content-free route signal.
+    private var pendingOpen = false
+    private var lastOpenedNotification: String?
     var available: Bool { Bundle.main.object(forInfoDictionaryKey: "TrainkitPushEnabled") as? Bool == true }
 
     func start() {
@@ -562,6 +568,8 @@ final class CoachingPush: NSObject, UNUserNotificationCenterDelegate {
         UserDefaults.standard.set(["userId": identity.userId, "sessionId": identity.sessionId, "registrationId": id], forKey: preference)
     }
     func disableLocal() {
+        pendingOpen = false
+        lastOpenedNotification = nil
         UserDefaults.standard.removeObject(forKey: preference)
         finish(.failure(CompanionError.message("Notification registration stopped.")))
         if available { UIApplication.shared.unregisterForRemoteNotifications() }
@@ -590,17 +598,48 @@ final class CoachingPush: NSObject, UNUserNotificationCenterDelegate {
             _ = try await URLSession.shared.data(for: request)
         } catch { /* Session checks and the server lease provide an additional fence. */ }
     }
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        return await MainActor.run {
+    func recordOpen(action: String, identifier: String, deliveredAt: Date) {
+        guard action == UNNotificationDefaultActionIdentifier, saved != nil else { return }
+        // UIKit may supply the same response through scene connection and the
+        // notification delegate. Do not route twice; the delivery date also
+        // distinguishes successive alerts that reuse an identifier.
+        let key = "\(identifier):\(deliveredAt.timeIntervalSinceReferenceDate)"
+        guard lastOpenedNotification != key else { return }
+        lastOpenedNotification = key
+        pendingOpen = true
+        NotificationCenter.default.post(name: .trainkitCoachingPushOpened, object: nil)
+    }
+
+    func consumeOpen() -> Bool {
+        guard pendingOpen else { return false }
+        pendingOpen = false
+        guard let saved,
+              saved["userId"] == NativeAccount.shared.userID,
+              saved["sessionId"] == NativeAccount.shared.sessionID else { return false }
+        return true
+    }
+
+    // Use the Objective-C completion-handler forms explicitly. The async
+    // delegate bridge can invoke UIKit's completion off the main thread even
+    // when the method body uses MainActor.run, crashing on a notification tap.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void) {
+        DispatchQueue.main.async {
             guard let saved = self.saved,
                   saved["userId"] == NativeAccount.shared.userID,
-                  saved["sessionId"] == NativeAccount.shared.sessionID else { return [] }
-            return [.banner, .list, .sound]
+                  saved["sessionId"] == NativeAccount.shared.sessionID else {
+                completionHandler([])
+                return
+            }
+            completionHandler([.banner, .list, .sound])
         }
     }
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        await MainActor.run {
-            NotificationCenter.default.post(name: .trainkitCoachingPushOpened, object: nil)
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
+        let action = response.actionIdentifier
+        let identifier = response.notification.request.identifier
+        let deliveredAt = response.notification.date
+        DispatchQueue.main.async {
+            self.recordOpen(action: action, identifier: identifier, deliveredAt: deliveredAt)
+            completionHandler()
         }
     }
 }

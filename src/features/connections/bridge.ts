@@ -46,6 +46,7 @@ export function nativeCall<T>(
     | "coachingPushStatus"
     | "coachingPushToken"
     | "confirmCoachingPush"
+    | "consumeCoachingPushOpen"
     | "disableCoachingPush",
   payload?: unknown,
 ): Promise<T> {

@@ -1,5 +1,6 @@
 import UIKit
 import OSLog
+import UserNotifications
 
 /// iOS 27 requires scene-based UIKit lifecycle for apps linked against its SDK.
 /// Keep the app single-window so its persistent loopback web origin and account
@@ -16,6 +17,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         self.window = window
         window.makeKeyAndVisible()
         log.notice("Training window scene connected")
+        // A cold notification launch can arrive through the scene rather
+        // than an already connected notification delegate observer.
+        if let response = connectionOptions.notificationResponse {
+            CoachingPush.shared.recordOpen(action: response.actionIdentifier,
+                identifier: response.notification.request.identifier,
+                deliveredAt: response.notification.date)
+        }
         // Clerk callback URLs can launch a new scene as well as arrive in an
         // existing one. Preserve the same scheme/host validation as before.
         for context in connectionOptions.urlContexts {
