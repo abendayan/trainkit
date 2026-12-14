@@ -145,6 +145,41 @@ enum HealthSyncJournalChecks {
         migration.scheduleWorkoutMetricBackfill(version: 2, sampleTypes: [workoutType, batch.sampleType], workoutType: workoutType, force: true)
         precondition(migration.checkpoints[workoutType] == nil, "Manual repair can retry after permission changes")
 
+        // Recent workout delivery is independent of an unfinished historical scan.
+        var priority = HealthSyncConnection(accountId: "account-a", generation: UUID().uuidString, consentId: UUID().uuidString, historyStart: Date(timeIntervalSince1970: 0), enabled: true)
+        priority.scan = HealthSyncScan(types: [workoutType, "sleep"])
+        priority.checkpoints[workoutType] = HealthSyncCheckpoint(anchor: firstAnchor)
+        let now = Date(timeIntervalSince1970: 2_000_000)
+        priority.prepareRecentWorkouts(at: now)
+        precondition(priority.recentWorkoutStart == now.addingTimeInterval(-7 * 86400))
+        priority.prepareRecentWorkouts(at: now.addingTimeInterval(86400))
+        precondition(priority.recentWorkoutStart == now.addingTimeInterval(-7 * 86400), "Reusing an anchor requires a fixed predicate")
+        let recentKey = HealthSyncConnection.recentWorkoutKey
+        let recent = HealthSyncBatch(batchId: UUID().uuidString, sequence: 1, sampleType: recentKey, nextAnchor: nextAnchor, rawCount: 20, skippedCount: 0, records: [measuredRun], deletedIds: [], pageLimit: 20)
+        precondition(!recent.exhausted && batch.exhausted)
+        priority.pending = recent
+        priority = try JSONDecoder().decode(HealthSyncConnection.self, from: JSONEncoder().encode(priority))
+        precondition(priority.pending?.pageLimit == 20 && priority.checkpoints[recentKey] == nil)
+        try priority.acknowledge(HealthSyncAcknowledgement(accepted: true, batchId: recent.batchId, sequence: 1), at: now)
+        precondition(priority.checkpoints[recentKey]?.anchor == nextAnchor)
+        precondition(priority.checkpoints[workoutType]?.anchor == firstAnchor)
+        precondition(priority.scan?.isComplete == false && priority.scan?.nextType() == workoutType)
+        precondition(priority.nextSequence == 2)
+        // Reset both workout anchors only on an explicit/authorized re-import.
+        priority.workoutMetricsEnabled = true
+        priority.scheduleWorkoutMetricBackfill(version: 2, sampleTypes: [workoutType, "sleep"], workoutType: workoutType, force: true)
+        precondition(priority.checkpoints[recentKey] == nil && priority.checkpoints[workoutType] == nil)
+        let laterStart = now.addingTimeInterval(-3600)
+        var limited = HealthSyncConnection(accountId: "account-a", generation: UUID().uuidString, consentId: UUID().uuidString, historyStart: laterStart, enabled: true)
+        limited.prepareRecentWorkouts(at: now)
+        precondition(limited.recentWorkoutStart == laterStart, "The priority lane cannot expand consented history")
+        // Small historic workout pages must not be marked exhausted prematurely.
+        let fullPage = HealthSyncBatch(batchId: UUID().uuidString, sequence: 1, sampleType: workoutType, nextAnchor: firstAnchor, rawCount: 20, skippedCount: 0, records: [], deletedIds: [], pageLimit: 20)
+        limited.scan = HealthSyncScan(types: [workoutType])
+        limited.pending = fullPage
+        try limited.acknowledge(HealthSyncAcknowledgement(accepted: true, batchId: fullPage.batchId, sequence: 1), at: now)
+        precondition(limited.scan?.isComplete == false)
+
         // Existing summary consent never implies native raw-data consent.
         precondition(legacy.connection?.detailSettings == nil)
         var details = legacy.connection!
