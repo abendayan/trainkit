@@ -34,6 +34,27 @@ describe("automatic Health download coordinator", () => {
     expect(read).toHaveBeenCalledTimes(1);
     controller.stop();
   });
+  it("downloads acknowledged recent workouts while historic HealthKit pages are still uploading", async () => {
+    let status: NativeHealthStatus = { ...ready(), status: "syncing", pending: true, historyImportComplete: false, recentWorkoutsReady: false };
+    const { controller, read, apply } = setup({ status: async () => status });
+    controller.trigger(); await flush();
+    expect(read).not.toHaveBeenCalled();
+    status = { ...status, recentWorkoutsReady: true };
+    controller.poll(); await flush();
+    expect(read).toHaveBeenCalledTimes(1); expect(apply).toHaveBeenCalledTimes(1);
+    status = { ...status, uploadedSamples: 13 };
+    controller.poll(); await flush();
+    expect(read).toHaveBeenCalledTimes(2);
+    controller.stop();
+  });
+  it("can refresh acknowledged data when an unfinished native history import is paused", async () => {
+    const { controller, read, apply } = setup({ status: async () => ({
+      ...ready(), status: "waiting", historyImportComplete: false, pending: true, recentWorkoutsReady: false,
+    }) });
+    controller.trigger(); await flush();
+    expect(read).toHaveBeenCalledTimes(1); expect(apply).toHaveBeenCalledTimes(1);
+    controller.stop();
+  });
   it("retries a racing snapshot shortly after failure without waiting five minutes", async () => {
     const { controller, read, apply, publish } = setup();
     read.mockRejectedValueOnce(new Error("Health records changed during sync. Retry shortly."));
@@ -112,6 +133,7 @@ describe("automatic Health download coordinator", () => {
   it("validates native progress hints before scheduling with them", () => {
     expect(() => parseNativeHealthStatus({ ...ready(), uploadedSamples: -1 })).toThrow("progress");
     expect(() => parseNativeHealthStatus({ ...ready(), historyImportComplete: "yes" })).toThrow("progress");
+    expect(() => parseNativeHealthStatus({ ...ready(), recentWorkoutsReady: "yes" })).toThrow("progress");
     expect(() => parseNativeHealthStatus({ ...ready(), historyStart: "tomorrow" })).toThrow("progress");
   });
 });
