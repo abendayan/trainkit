@@ -63,6 +63,7 @@ final class HealthSync {
     static let shared = HealthSync()
     private let store = HKHealthStore()
     private let pageSize = 200
+    private let workoutPageSize = 20
     private let workoutMetricImportVersion = 2
     private let stoppedKey = "trainkit.healthSync.explicitlyStopped.v1"
     private let endpoint = URL(string: "https://trainkit.dev/api/health")!
@@ -95,8 +96,11 @@ final class HealthSync {
     private var detailBusy = false
     private var backgroundDeliveryEnabled = false
     private var backgroundTypes = Set<String>()
+    private var backgroundTypesInFlight = Set<String>()
     private var retryCount = 0
     private var catchupRequested = false
+    private var recentWorkoutsPending = true
+    private var recentWorkoutsReady = false
 
     private init() {}
 
@@ -138,6 +142,8 @@ final class HealthSync {
         if !started { start() }
         if !storageLoaded { loadJournal() }
         installObservers()
+        recentWorkoutsPending = true
+        recentWorkoutsReady = false
         requestSync()
     }
 
@@ -152,6 +158,7 @@ final class HealthSync {
             "backgroundDeliveryEnabled": backgroundDeliveryEnabled,
             "readAccess": "unknown", "historyDays": 365,
             "historyImportComplete": connection?.historyImportComplete == true,
+            "recentWorkoutsReady": enabled && recentWorkoutsReady,
             "workoutMetricsEnabled": connection?.workoutMetricsEnabled == true,
             "historyStart": ISO8601DateFormatter().string(from: connection?.workoutHistoryStart ?? connection?.historyStart ?? Date()),
             "uploadedSamples": connection?.uploadedSamples ?? 0,
@@ -258,6 +265,8 @@ final class HealthSync {
         guard journal.connection?.enabled == true else { throw HealthSyncError.stopped }
         journal.connection?.detailAttempts = nil
         try saveJournal()
+        recentWorkoutsPending = true
+        recentWorkoutsReady = false
         requestSync()
         // The bridge starts one owned drain; progress/completion arrive separately.
         // A large history must not hold a JavaScript bridge request open for minutes.
@@ -345,10 +354,12 @@ final class HealthSync {
     }
 
     private func installObservers() {
-        guard observers.isEmpty, journal.connection?.enabled == true,
+        guard journal.connection?.enabled == true,
               !UserDefaults.standard.bool(forKey: stoppedKey), HKHealthStore.isHealthDataAvailable() else { return }
         let revision = lifecycle
+        if observers.isEmpty {
         for type in HealthReader.sampleTypes {
+            let isWorkout = type == HKObjectType.workoutType()
             let observer = HKObserverQuery(sampleType: type, predicate: nil) { [weak self] _, completion, error in
                 // Always complete, including permission/locked-store errors, cancellation,
                 // sign-out and observer callbacks racing with coordinator shutdown.
@@ -361,16 +372,28 @@ final class HealthSync {
                         return
                     }
                     self.observerCompletions[UUID()] = completion
+                    if isWorkout {
+                        self.recentWorkoutsPending = true
+                        self.recentWorkoutsReady = false
+                    }
                     self.requestSync()
                 }
             }
             observers.append(observer)
             store.execute(observer)
+        }
+        }
+        // A temporary registration failure must not permanently disable automatic
+        // delivery. Retry only missing registrations on subsequent foregrounds.
+        for type in HealthReader.sampleTypes {
+            let identifier = type.identifier
+            guard !backgroundTypes.contains(identifier), backgroundTypesInFlight.insert(identifier).inserted else { continue }
             store.enableBackgroundDelivery(for: type, frequency: .immediate) { [weak self] success, _ in
                 Task { @MainActor in
                     guard let self, self.lifecycle == revision else { return }
+                    self.backgroundTypesInFlight.remove(identifier)
                     if success {
-                        self.backgroundTypes.insert(type.identifier)
+                        self.backgroundTypes.insert(identifier)
                         self.backgroundDeliveryEnabled = self.backgroundTypes.count == HealthReader.sampleTypes.count
                     } else {
                         self.backgroundDeliveryEnabled = false
@@ -389,6 +412,8 @@ final class HealthSync {
         retryTask?.cancel()
         retryTask = nil
         catchupRequested = false
+        recentWorkoutsPending = true
+        recentWorkoutsReady = false
         let id = UUID()
         let revision = lifecycle
         runId = id
@@ -440,6 +465,10 @@ final class HealthSync {
                     self.journal.connection?.scheduleWorkoutMetricBackfill(version: self.workoutMetricImportVersion, sampleTypes: HealthReader.sampleTypes.map(\.identifier), workoutType: HKObjectType.workoutType().identifier)
                     try self.saveJournal()
                 }
+                if self.journal.connection?.enabled == true && self.journal.connection?.recentWorkoutStart == nil {
+                    self.journal.connection?.prepareRecentWorkouts(at: Date())
+                    try self.saveJournal()
+                }
                 if self.journal.connection?.scan == nil || self.journal.connection?.scan?.isComplete == true {
                     self.journal.connection?.scan = HealthSyncScan(types: HealthReader.sampleTypes.map(\.identifier))
                     try self.saveJournal()
@@ -450,12 +479,15 @@ final class HealthSync {
                     guard self.lifecycle == revision else { return }
                     self.lastError = nil
                     self.retryCount = 0
-                    if UIApplication.shared.applicationState != .active { return }
+                    // The watchdog and iOS expiration handler bound background
+                    // time. Do not abandon a scan just because one slice ended.
                     if !more {
                         guard self.catchupRequested else { return }
                         // An observer/foreground event received during the scan
                         // requests one more pass; it cannot be lost at completion.
                         self.catchupRequested = false
+                        self.recentWorkoutsPending = true
+                        self.recentWorkoutsReady = false
                         self.journal.connection?.scan = HealthSyncScan(types: HealthReader.sampleTypes.map(\.identifier))
                         try self.saveJournal()
                     }
@@ -494,11 +526,18 @@ final class HealthSync {
             let batch: HealthSyncBatch
             if let pending = journal.connection?.pending { batch = pending }
             else {
-                guard let identifier = journal.connection?.scan?.nextType(),
-                      let type = HealthReader.sampleTypes.first(where: { $0.identifier == identifier }) else {
-                    return await performDetailSlice(revision: revision, accountId: account.userId, deadline: deadline)
+                if recentWorkoutsPending, let start = journal.connection?.recentWorkoutStart {
+                    // Clear before awaiting; an observer arriving during the query
+                    // can set this again, and an exhausted page won't erase it.
+                    recentWorkoutsPending = false
+                    batch = try await readPage(type: HKObjectType.workoutType(), checkpointKey: HealthSyncConnection.recentWorkoutKey, startOverride: start, revision: revision)
+                } else {
+                    guard let identifier = journal.connection?.scan?.nextType(),
+                          let type = HealthReader.sampleTypes.first(where: { $0.identifier == identifier }) else {
+                        return await performDetailSlice(revision: revision, accountId: account.userId, deadline: deadline)
+                    }
+                    batch = try await readPage(type: type, checkpointKey: identifier, revision: revision)
                 }
-                batch = try await readPage(type: type, revision: revision)
                 try checkLifecycle(revision, accountId: account.userId)
                 journal.connection?.pending = batch
                 try saveJournal()
@@ -512,14 +551,24 @@ final class HealthSync {
             journal.connection = acknowledged
             do { try saveJournal() }
             catch { journal.connection = current; throw error }
-            if acknowledged.scan?.isComplete == true {
-                return await performDetailSlice(revision: revision, accountId: account.userId, deadline: deadline)
+            if batch.sampleType == HealthSyncConnection.recentWorkoutKey {
+                if !batch.exhausted || acknowledged.checkpoints[HealthSyncConnection.recentWorkoutKey] == nil {
+                    recentWorkoutsPending = true
+                }
+                recentWorkoutsReady = !recentWorkoutsPending
+                if recentWorkoutsReady {
+                    NotificationCenter.default.post(name: .trainkitHealthSyncChanged, object: nil)
+                }
             }
-            // On a background workout wake, try a missing original as soon as
-            // the summary batch is acknowledged and there is remaining time.
-            if UIApplication.shared.applicationState != .active,
+            // Prefer new workout details without requiring the entire historic
+            // import to settle first. A detail failure never moves summary anchors.
+            if !recentWorkoutsPending,
+               (batch.sampleType == HealthSyncConnection.recentWorkoutKey || UIApplication.shared.applicationState != .active),
                batch.records.contains(where: { $0.type == "workout" }), Date().addingTimeInterval(5) < deadline {
                 _ = await performDetailSlice(revision: revision, accountId: account.userId, deadline: deadline)
+            }
+            if acknowledged.scan?.isComplete == true && !recentWorkoutsPending {
+                return await performDetailSlice(revision: revision, accountId: account.userId, deadline: deadline)
             }
         }
         return true
@@ -614,21 +663,23 @@ final class HealthSync {
         return try JSONDecoder().decode(T.self, from: data)
     }
 
-    private func readPage(type: HKSampleType, revision: UUID) async throws -> HealthSyncBatch {
+    private func readPage(type: HKSampleType, checkpointKey: String, startOverride: Date? = nil, revision: UUID) async throws -> HealthSyncBatch {
         guard let connection = journal.connection else { throw HealthSyncError.stopped }
         let anchor: HKQueryAnchor?
-        if let data = connection.checkpoints[type.identifier]?.anchor {
+        if let data = connection.checkpoints[checkpointKey]?.anchor {
             // A corrupt anchor fails closed; silently resetting could duplicate history.
             guard let decoded = try NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: data) else { throw HealthSyncError.storage }
             anchor = decoded
         } else { anchor = nil }
-        let start = type == HKObjectType.workoutType() ? connection.workoutHistoryStart ?? connection.historyStart : connection.historyStart
+        let workout = type == HKObjectType.workoutType()
+        let start = startOverride ?? (workout ? connection.workoutHistoryStart ?? connection.historyStart : connection.historyStart)
+        let limit = workout ? workoutPageSize : pageSize
         let predicate = HKQuery.predicateForSamples(withStart: start, end: nil, options: .strictStartDate)
         let queryId = UUID()
         let page: RawHealthPage = try await withTaskCancellationHandler(operation: {
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation { continuation in
-                let query = HKAnchoredObjectQuery(type: type, predicate: predicate, anchor: anchor, limit: pageSize) { [weak self] _, samples, deleted, nextAnchor, error in
+                let query = HKAnchoredObjectQuery(type: type, predicate: predicate, anchor: anchor, limit: limit) { [weak self] _, samples, deleted, nextAnchor, error in
                     Task { @MainActor in
                         guard let self, let (_, continuation) = self.activeQueries.removeValue(forKey: queryId) else { return }
                         guard self.lifecycle == revision else { continuation.resume(throwing: HealthSyncError.stopped); return }
@@ -646,13 +697,16 @@ final class HealthSync {
             Task { @MainActor [weak self] in self?.cancelQuery(queryId) }
         })
         var records: [HealthSyncRecord] = []
-        for sample in page.samples {
+        // HealthKit anchored queries do not provide a sort descriptor. Prefer
+        // the newest entries within each bounded page without altering its anchor.
+        let samples = workout ? page.samples.sorted { $0.startDate > $1.startDate } : page.samples
+        for sample in samples {
             try Task.checkCancellation()
             if let record = try await HealthReader.enrichedRecord(for: sample, store: store, includeWorkoutMetrics: connection.workoutMetricsEnabled == true) { records.append(record) }
         }
         try checkLifecycle(revision, accountId: connection.accountId)
         let encoded = try NSKeyedArchiver.archivedData(withRootObject: page.anchor, requiringSecureCoding: true)
-        return HealthSyncBatch(batchId: UUID().uuidString.lowercased(), sequence: connection.nextSequence, sampleType: type.identifier, nextAnchor: encoded, rawCount: page.samples.count + page.deleted.count, skippedCount: page.samples.count - records.count, records: records, deletedIds: page.deleted.map { $0.uuid.uuidString.lowercased() })
+        return HealthSyncBatch(batchId: UUID().uuidString.lowercased(), sequence: connection.nextSequence, sampleType: checkpointKey, nextAnchor: encoded, rawCount: page.samples.count + page.deleted.count, skippedCount: page.samples.count - records.count, records: records, deletedIds: page.deleted.map { $0.uuid.uuidString.lowercased() }, pageLimit: limit)
     }
 
     private func finishRevocation(accountId: String, revision: UUID) async throws {
@@ -733,6 +787,8 @@ final class HealthSync {
         retryTask?.cancel()
         retryTask = nil
         catchupRequested = false
+        recentWorkoutsPending = true
+        recentWorkoutsReady = false
         detailBusy = false
         detailError = nil
         cancelQueries()
@@ -740,6 +796,7 @@ final class HealthSync {
         observers.removeAll()
         backgroundDeliveryEnabled = false
         backgroundTypes.removeAll()
+        backgroundTypesInFlight.removeAll()
         // Limit to these four types, and issue disables before a future enable so
         // HealthKit receives operations in lifecycle order.
         for type in HealthReader.sampleTypes { store.disableBackgroundDelivery(for: type) { _, _ in } }
