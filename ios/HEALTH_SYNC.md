@@ -50,7 +50,7 @@ while rejecting changes to known base contents and conflicting known distance.
 Unsupported or malformed/out-of-range samples are omitted and counted in the
 native status's `skippedSamples`; their values are never logged.
 
-Each query reads at most 200 objects. A tentative anchor, tombstones, sequence and
+Each query reads at most 200 objects (20 for workouts, whose metrics may require additional queries). A tentative anchor, tombstones, sequence and
 batch ID are written atomically before upload. Only a matching server
 acknowledgement commits the anchor. A crash/offline failure therefore replays the
 same idempotent batch. Server generation and consent checks prevent pending
@@ -62,6 +62,8 @@ It can be accessed after the first device unlock, including later locked periods
 HealthKit itself may still deny access while locked. An unreadable/corrupt journal
 fails closed instead of resetting an anchor. Tokens are obtained from native
 Clerk's device-only Keychain credentials and are not stored in this journal.
+
+A separate recent-workout lane starts at the later of the existing consented history boundary and seven days before its first use. Its date predicate remains fixed and its own anchor follows new changes. Each automatic wake and foreground resume prioritizes that lane ahead of the historic round-robin cursor; an already persisted unacknowledged payload must replay first. Workout pages are enriched newest-first within the page, not by assuming that HealthKit orders anchored results by workout date. The server deduplicates immutable UUIDs and gives tombstones precedence. Existing consent, historic checkpoints and queued batches survive upgrades.
 
 A durable round-robin scan records unfinished types and the next type cursor.
 Completion is committed with the acknowledged anchor, including skipped/empty
@@ -80,8 +82,7 @@ account. Deleting cloud Health does not delete Apple Health data or the training
 plan.
 
 The web interface uses one account-fenced snapshot reader shared by manual and
-automatic refresh. Native status polling and a completion event defer downloads
-until uploading settles, then refresh analysis automatically. Racing or failed
+automatic refresh. Native status polling and a completion event refresh analysis automatically when the recent lane is acknowledged, even if historical backfill continues. On older native builds, downloads still wait for the existing import-completion signal. Racing or failed
 downloads retry with delays while retaining prior records. Sequence-only and
 no-op batch acknowledgements save durable sender checkpoints without changing the
 record snapshot revision, so they cannot starve pagination. Real record changes
@@ -110,7 +111,7 @@ Before TestFlight release, validate on a signed physical iPhone:
 3. Deny one/all types and confirm the UI reports unknown read access or empty
    data, without claiming Apple permission was granted.
 4. Add/delete a workout, sleep interval and recovery reading in Health while
-   Trainkit is backgrounded. Confirm updates/tombstones after iOS delivery.
+   Trainkit is backgrounded. Confirm updates/tombstones after iOS delivery. With an unfinished history import, record a new workout, reopen Trainkit without tapping Sync now, and verify it appears before the old history finishes. Test a second workout during backfill and a failed background registration followed by foreground resume.
 5. Go offline, add data, terminate/relaunch, reconnect and verify durable replay
    without duplicate totals. Lock/unlock and confirm catch-up after unavailable
    Health data becomes readable.
