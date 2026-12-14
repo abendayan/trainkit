@@ -53,6 +53,9 @@ struct HealthSyncBatch: Codable {
     let skippedCount: Int
     let records: [HealthSyncRecord]
     let deletedIds: [String]
+    // Older durable batches used the original 200-object query limit.
+    var pageLimit: Int? = nil
+    var exhausted: Bool { rawCount < (pageLimit ?? 200) }
 }
 
 struct HealthSyncAcknowledgement: Decodable {
@@ -93,6 +96,10 @@ struct HealthSyncConnection: Codable {
     var workoutHistoryStart: Date?
     var needsWorkoutBackfill: Bool?
     var workoutMetricImportVersion: Int?
+    // The recent lane keeps its own immutable query predicate and anchor.
+    // Never move its date boundary while reusing an anchor.
+    static let recentWorkoutKey = "trainkit.recentWorkouts.v1"
+    var recentWorkoutStart: Date?
     var detailSettings: NativeDetailSettings?
     var detailAttempts: [String: Date]?
     var detailLastSyncedAt: Date?
@@ -127,6 +134,12 @@ struct HealthSyncConnection: Codable {
 
     /// Restart only the workout cursor. Existing consent and recovery history
     /// stay intact, and a pending upload must replay byte-for-byte first.
+    mutating func prepareRecentWorkouts(at now: Date) {
+        if recentWorkoutStart == nil {
+            recentWorkoutStart = max(workoutHistoryStart ?? historyStart, now.addingTimeInterval(-7 * 86400))
+        }
+    }
+
     mutating func scheduleWorkoutMetricBackfill(version: Int, sampleTypes: [String], workoutType: String, force: Bool = false) {
         guard enabled, workoutMetricsEnabled == true,
               force || (workoutMetricImportVersion ?? 1) < version else { return }
@@ -138,6 +151,7 @@ struct HealthSyncConnection: Codable {
             needsWorkoutBackfill = true
         } else {
             checkpoints.removeValue(forKey: workoutType)
+            checkpoints.removeValue(forKey: Self.recentWorkoutKey)
             needsWorkoutBackfill = false
         }
     }
@@ -151,11 +165,12 @@ struct HealthSyncConnection: Codable {
               acknowledgement.sequence == batch.sequence,
               batch.sequence == nextSequence else { throw HealthSyncJournalError.invalidAcknowledgement }
         checkpoints[batch.sampleType] = HealthSyncCheckpoint(anchor: batch.nextAnchor)
-        scan?.acknowledge(type: batch.sampleType, exhausted: batch.rawCount < 200)
+        scan?.acknowledge(type: batch.sampleType, exhausted: batch.exhausted)
         if needsWorkoutBackfill == true {
             // Never mutate an already queued payload; finish it before restarting
             // the workout query with its expanded permission/history scope.
             checkpoints.removeValue(forKey: "HKWorkoutTypeIdentifier")
+            checkpoints.removeValue(forKey: Self.recentWorkoutKey)
             scan?.reopen(type: "HKWorkoutTypeIdentifier")
             historyImportComplete = false
             needsWorkoutBackfill = false

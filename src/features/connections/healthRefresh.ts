@@ -9,6 +9,7 @@ export type NativeHealthStatus = {
   lastAttemptAt?: string|null;
   uploadedSamples?: number; skippedSamples?: number;
   historyImportComplete?: boolean; historyStart?: string; workoutMetricsEnabled?: boolean;
+  recentWorkoutsReady?: boolean;
   detailSyncEnabled?: boolean; detailSyncBusy?: boolean; detailSyncRoute?: boolean;
   detailSyncConsentId?: string|null; detailSyncHistoryDays?: number;
   detailUploadedWorkouts?: number; detailLastSyncedAt?: string|null; detailLastError?: string|null;
@@ -25,6 +26,12 @@ export const emptyHealthProgress = (): HealthRefreshProgress => ({
 export const healthImportInProgress = (status: NativeHealthStatus | null) => !!status?.enabled &&
   ((status.status === "syncing" && status.detailSyncBusy !== true) || status.pending || status.historyImportComplete === false);
 
+// New native builds expose an independently acknowledged recent-workout lane.
+// Keep the original wait behavior for older installed app versions.
+const deferHealthDownload = (status: NativeHealthStatus | null) =>
+  status?.recentWorkoutsReady === undefined ? healthImportInProgress(status) :
+    !!status.enabled && status.status === "syncing" && !status.recentWorkoutsReady;
+
 /** Native bridge data is checked before it influences scheduling or rendering. */
 export function parseNativeHealthStatus(value: unknown): NativeHealthStatus {
   if (!value || typeof value !== "object") throw new Error("Could not check Health upload progress.");
@@ -34,6 +41,7 @@ export function parseNativeHealthStatus(value: unknown): NativeHealthStatus {
       !(status.lastSyncedAt === null || typeof status.lastSyncedAt === "string") ||
       !(status.lastError === null || typeof status.lastError === "string") ||
       (status.historyImportComplete !== undefined && typeof status.historyImportComplete !== "boolean") ||
+      (status.recentWorkoutsReady !== undefined && typeof status.recentWorkoutsReady !== "boolean") ||
       (status.workoutMetricsEnabled !== undefined && typeof status.workoutMetricsEnabled !== "boolean") ||
       (status.historyStart !== undefined && (typeof status.historyStart !== "string" || !Number.isFinite(Date.parse(status.historyStart)))) ||
       [status.detailSyncEnabled,status.detailSyncBusy,status.detailSyncRoute].some(v=>v!==undefined&&typeof v!=="boolean") ||
@@ -99,10 +107,10 @@ export function createHealthRefresh(options: Options) {
       if (options.status) {
         const status = await options.status();
         if (!current()) return;
-        const version = `${status.lastSyncedAt ?? ""}/${status.uploadedSamples ?? ""}/${status.historyImportComplete ?? ""}`;
+        const version = `${status.lastSyncedAt ?? ""}/${status.uploadedSamples ?? ""}/${status.historyImportComplete ?? ""}/${status.recentWorkoutsReady ?? ""}/${status.status}`;
         if (uploadVersion !== version) { wanted = true; uploadVersion = version; }
         publish({ nativeStatus: status });
-        if (healthImportInProgress(status)) return;
+        if (deferHealthDownload(status)) return;
       }
       if ((!manual && !options.allowed()) || !wanted) return;
       wanted = false;
@@ -125,7 +133,7 @@ export function createHealthRefresh(options: Options) {
     } finally {
       running = false;
       publish({ downloading: false });
-      if (!failed && wanted && current() && (manual || options.allowed()) && !healthImportInProgress(progress.nativeStatus)) {
+      if (!failed && wanted && current() && (manual || options.allowed()) && !deferHealthDownload(progress.nativeStatus)) {
         // A trigger received during a read gets one follow-up, never a parallel read.
         if (!retryTimer) retryTimer = setTimeout(() => { retryTimer = undefined; void tick(); }, 250);
       }
@@ -141,7 +149,7 @@ export function createHealthRefresh(options: Options) {
       const promise = new Promise<void>((resolve, reject) => {
         const waiter = { resolve, reject, timer: setTimeout(() => {
           waiters.delete(waiter);
-          reject(new Error(healthImportInProgress(progress.nativeStatus)
+          reject(new Error(deferHealthDownload(progress.nativeStatus)
             ? "Health history is still uploading. Import and download will continue automatically while Trainkit is open."
             : "Health download is taking longer than expected. Automatic retries will continue; your saved records are unchanged."));
         }, 60000) };
